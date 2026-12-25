@@ -1,4 +1,5 @@
 import { formatBytes } from './formatBytes.js';
+import { TOO_SLOW } from '../shared/modelAdvice.js';
 import type { Computer, FoundModel } from '../shared/types.js';
 
 /** What a speed means on this computer. */
@@ -14,7 +15,7 @@ export function ModelFacts({ model, computer }: { model: FoundModel; computer: P
   const { bytes, repo, speed, context, isUntested, quantizedBy, original, page, license, matches } = model;
   return (
     <span className="small muted">
-      <span className={`speed ${speed}`}>{speedText(model, computer)}.</span> {formatBytes(bytes)}. Quantized by <b>{quantizedBy}</b>{original && ` from ${original}`}.{' '}
+      <span className={`speed ${speed}`}>{speedText(model, computer)}.</span>{speed === 'slow' && <b className="error"> {TOO_SLOW}</b>} {formatBytes(bytes)}. Quantized by <b>{quantizedBy}</b>{original && ` from ${original}`}.{' '}
       {context !== undefined && context > 0 && `Made for up to ${context >= 1024 ** 2 ? `${Math.round(context / 1024 ** 2)}M` : `${Math.round(context / 1024)}K`} tokens of context. `}
       {isUntested && 'This type of model was not tested in the app. '}
       {matches && matches.length > 0 && `Fits “${matches.join(', ')}”. `}

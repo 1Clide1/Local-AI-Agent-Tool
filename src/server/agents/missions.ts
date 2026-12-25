@@ -32,6 +32,8 @@ import { givesOrders, wrapOutside } from './untrusted.js';
 /** Rounds in a row in which the agent only talked, or failed. */
 const MAX_IDLE = 3;
 const MAX_ERRORS = 3;
+/** The second look can be wrong too. After this many doubts in a row, the user decides. A check command is never wrong, so it counts on. */
+const MAX_DOUBTS = 3;
 /** Failed or refused actions in a row before a round ends. The next one starts with a fresh hint. */
 const MAX_FAILURES = 8;
 const SAVE_MS = 5_000;
@@ -66,6 +68,7 @@ export interface Steps {
 export async function pursue(mission: Mission, prompt: string, { round, verify, maxRounds, onChange }: Steps): Promise<void> {
   let idle = 0;
   let errors = 0;
+  let doubts = 0;
   const end = async (state: Mission['state'], note: string) => {
     Object.assign(mission, { state, note });
     await onChange(mission);
@@ -86,10 +89,12 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     if (report) {
       const verdict = await verify(report.summary);
       if (verdict.reached) return end('done', report.summary);
+      if (mission.check === undefined && ++doubts >= MAX_DOUBTS) return end('needs-you', `The agents say that the goal is reached, but the second look has doubts: ${verdict.missing || 'the proof is missing.'} Look at the result, and say what is missing or that it is fine.`);
       prompt = nextRound(mission, verdict.missing || 'the proof is missing.');
       idle = 0;
       continue;
     }
+    doubts = 0;
     idle = usedTools ? 0 : idle + 1;
     if (idle >= MAX_IDLE) return end('needs-you', 'The agents stopped making progress. Tell them what to do next.');
     prompt = nextRound(mission, 'you stopped without a report.');
@@ -291,7 +296,7 @@ export class Missions {
         if (failures >= MAX_FAILURES) round.abort.abort();
       });
       try {
-        await relay(query({ prompt, options: agentOptions(chat, round, deps, role) }), round, (id) => (chat.sessionId = id));
+        await relay(query({ prompt, options: agentOptions(chat, round, deps, role) }), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined);
       } catch (error) {
         if (run.abort.signal.aborted || failures < MAX_FAILURES) throw error;
       } finally {

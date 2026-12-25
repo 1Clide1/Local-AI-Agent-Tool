@@ -62,6 +62,7 @@ export class LlamaServer {
   /** Runs once the server answers and before it counts as ready. */
   warmUp?: () => Promise<void>;
   private current?: Launch;
+  private reservedGb = 0;
 
   /** `role` tells the files of a second engine apart from those of the first. */
   constructor(private readonly port = LLAMA_PORT, private readonly role = '') {
@@ -69,10 +70,11 @@ export class LlamaServer {
   }
 
   /** Starts loading the model. Progress and failures are reported through `state` and `detail`. */
-  start(model: Model, contextTokens: number): void {
+  start(model: Model, contextTokens: number, reservedGb = 0): void {
     if (this.state === 'ready' || this.state === 'starting') return;
     this.model = model;
     this.contextTokens = contextTokens;
+    this.reservedGb = reservedGb;
     this.launch(model, contextTokens, 0);
   }
 
@@ -147,6 +149,7 @@ export class LlamaServer {
       alias: MODEL_ALIAS,
       port: this.port,
       contextTokens,
+      reservedGb: this.reservedGb,
     });
     const child = spawn(executable, args, {
       stdio: ['ignore', 'pipe', 'pipe'],

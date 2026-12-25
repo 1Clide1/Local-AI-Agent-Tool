@@ -7,7 +7,9 @@ import { modelDirs } from '../modelFolders.js';
 import { readModelFacts } from './gguf.js';
 import { readGraphics } from './hardware.js';
 
-export interface Model extends ModelInfo {
+/** A model with everything that its files say. Its speed depends on the computer and is added for the page. */
+export interface Model extends Omit<ModelInfo, 'tokensPerSecond' | 'isMeasured' | 'speed'> {
+  architecture?: string;
   path: string;
   /** All files of a split model. */
   parts: string[];
@@ -41,13 +43,24 @@ async function findFiles(dir: string, depth: number): Promise<string[]> {
 /** Models that stayed fully on the graphics card with a large context when they were measured. */
 const FAST_WHEN_LARGE = /gemma-4-E4B/i;
 
+/** What the system, the engine and the free reserve take on the graphics card next to a model. Measured on an RTX 3070. */
+const GPU_OVERHEAD_GB = 2.35;
+/** Tested well in long work. Larger ones cost more than half of the speed. */
+const LARGE_CONTEXT = 131_072;
+
 /**
- * Default context: large when the model shares RAM anyway, small enough to stay on the GPU when it does not.
- * A processor alone reads a long conversation too slowly, so it gets the smallest one.
+ * The largest context that costs no speed. As long as a model and the whole conversation fit on the graphics card, the size does not
+ * matter. One step too much, and the model writes at a third of the speed: 44 instead of 121 tokens per second with Llama 3.2 3B.
+ * Models that share RAM anyway only lose a little, and a processor alone reads a long conversation too slowly.
  */
-function defaultContext(id: string, hasGpu: boolean, fitsGpu: boolean, maxContext: number): number {
-  if (!hasGpu) return CONTEXT.min;
-  return Math.min(fitsGpu && !FAST_WHEN_LARGE.test(id) ? 65536 : 131072, maxContext);
+export function defaultContext(model: { id: string; sizeGb: number; fitsGpu: boolean; maxContext: number; bytesPerToken?: number }, gpuGb: number): number {
+  const { id, sizeGb, fitsGpu, maxContext, bytesPerToken } = model;
+  if (gpuGb === 0) return CONTEXT.min;
+  if (!fitsGpu || FAST_WHEN_LARGE.test(id)) return Math.min(LARGE_CONTEXT, maxContext);
+  if (!bytesPerToken) return CONTEXT.min;
+  const room = Math.max(0, gpuGb - GPU_OVERHEAD_GB - sizeGb) * 1024 ** 3;
+  const tokens = Math.floor(room / bytesPerToken / CONTEXT.step) * CONTEXT.step;
+  return Math.min(Math.max(tokens, CONTEXT.min), LARGE_CONTEXT, maxContext);
 }
 
 /** Models in the project's folder and in the Hugging Face download cache, fastest first. */
@@ -85,12 +98,13 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
         parts,
         isShared: !own.some((dir) => !/^\.\.|:/.test(path.relative(dir, file))),
         predictsAhead: facts.predictsAhead,
+        ...(facts.architecture ? { architecture: facts.architecture } : {}),
         hasGpu: gpuGb > 0,
         vision: findVision(file),
         sizeGb,
         fitsGpu,
         maxContext,
-        defaultContext: defaultContext(path.basename(prefix), gpuGb > 0, fitsGpu, maxContext),
+        defaultContext: defaultContext({ id: path.basename(prefix), sizeGb, fitsGpu, maxContext, bytesPerToken: facts.bytesPerToken }, gpuGb),
       };
     }),
   );

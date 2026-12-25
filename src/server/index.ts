@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { warmUp } from './agent/agent.js';
 import { Login } from './access/login.js';
+import { Wifi } from './access/wifi.js';
 import { createApp } from './app.js';
 import { ChatStore } from './chats/chatStore.js';
 import { removeChatFiles } from './chats/chatFiles.js';
@@ -28,7 +29,9 @@ const chats = new ChatStore(CHATS_DIR);
 llama.warmUp = () => warmUp({ llama, library, chats, memory, settings: loadSettings() });
 const memory = new Memory(MEMORY_FILE);
 const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings, helperLlama);
-const app = createApp({ chats, library, llama, engines, login: new Login(LOGIN_FILE), memory, helperLlama, shutDown: () => void shutdown() });
+const login = new Login(LOGIN_FILE);
+const wifi = new Wifi({ port: APP_PORT, isAllowed: () => loadSettings().wifi && login.isOn });
+const app = createApp({ wifi, chats, library, llama, engines, login, memory, helperLlama, shutDown: () => void shutdown() });
 
 /** Chats that were in the recycle bin for too long, with their files. */
 async function emptyRecycleBin(): Promise<void> {
@@ -63,6 +66,11 @@ await Promise.all([waitForOldEngines(), readComputer()]);
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
   if (SYSTEM === 'linux') console.log(canSandbox() ? 'Commands of the agents are closed off.' : 'Commands of the agents are not closed off here. docs/SERVER.md explains how to change that.');
+  void wifi.start(app).then(() => {
+    if (wifi.url) console.log(`On your Wi-Fi, for phones: ${wifi.url}`);
+    else if (wifi.asksFor) console.log(`The link for phones is closed, because this network is not marked as private: ${wifi.asksFor}`);
+    else if (wifi.problem) console.log(wifi.problem);
+  });
   writeFileSync(ADDRESS_FILE, url);
   if (!process.env.NO_OPEN) showApp(url);
   // Set by the start button and the desktop shortcut, so that one click makes everything ready.
@@ -75,6 +83,7 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   server.close();
+  void wifi.stop();
   rmSync(ADDRESS_FILE, { force: true });
   await engines.stop();
   process.exit(0);

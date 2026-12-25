@@ -4,6 +4,7 @@ import type { AgentAction, AgentSettings } from '../../shared/agents.js';
 import { featuresOf } from '../agent/features.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { textOf } from '../../shared/textOf.js';
+import { OwnFiles } from './ownFiles.js';
 
 export const ACTION_NAMES: Record<AgentAction, string> = {
   read: 'Reading files', files: 'Creating and editing files', commands: 'Running commands', web: 'Searching and reading the web', browser: 'Using the browser', media: 'Making pictures and videos',
@@ -39,6 +40,7 @@ export function riskOf(command: string, folder: string, hasReadWeb: boolean): st
 /** The rules for one mission. Shared by the main agent and its sub-agents. */
 export class AgentPolicy {
   hasReadWeb = false;
+  readonly ownFiles = new OwnFiles();
   /** A website tried to give orders. From then on, every action asks. */
   isWary = false;
   /** Kinds of actions that the user allowed until the work ends. */

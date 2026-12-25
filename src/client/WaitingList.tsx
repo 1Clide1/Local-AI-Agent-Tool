@@ -1,4 +1,3 @@
-import { ENGINE_LABELS } from '../shared/media.js';
 import type { Waiting } from './queue.js';
 
 interface Props {
@@ -22,7 +21,7 @@ export function WaitingList({ waiting, isPaused, openChat, onOpen, onRemove, onR
       <ol>
         {waiting.map((m) => (
           <li key={m.id}>
-            <span className="what" title={m.text}>{m.engine !== 'chat' && <b>{ENGINE_LABELS[m.engine]}: </b>}{m.text}</span>
+            <span className="what" title={m.text}>{m.text}</span>
             {m.chatId === openChat ? <span className="small muted">This chat</span> : <button className="small" onClick={() => onOpen(m.chatId)}>Other chat</button>}
             <button className="small" aria-label={`Remove "${m.text.slice(0, 40)}" from the queue`} title="Remove" onClick={() => onRemove(m.id)}>✕</button>
           </li>

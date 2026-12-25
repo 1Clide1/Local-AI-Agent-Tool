@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { Run } from '../src/server/agent/run.js';
+import { UPLOADS_DIR } from '../src/server/config.js';
+import { createMedia, type Assistant } from '../src/server/media/createMedia.js';
+import { Interpreter } from '../src/server/media/interpret.js';
+import { judgePrompt } from '../src/server/media/mature.js';
+import { isModelInstalled } from '../src/server/media/mediaModels.js';
+import type { Model } from '../src/server/llama/models.js';
+import type { ModelState, RunEvent } from '../src/shared/types.js';
+
+const MODEL = { id: 'reader' } as Model;
+let server: Server;
+let url: string;
+/** What the pretend model answers next, and what it was asked. */
+let replies: unknown[] = [];
+const wishes: string[] = [];
+let stops = 0;
+
+before(async () => {
+  server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk))).on('end', () => {
+      wishes.push((JSON.parse(body) as { messages: { content: string }[] }).messages.at(-1)?.content ?? '');
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(replies.shift()) } }] }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => void server.close());
+
+function reader(): Interpreter {
+  const engine = { state: 'stopped' as ModelState, url, apiKey: 'x', start: () => (engine.state = 'ready'), stop: async () => { stops++; engine.state = 'stopped'; } };
+  return new Interpreter(engine, () => MODEL);
+}
+
+async function order(prompt: string, assistant: Assistant, reply: (title: string, options: string[]) => string[]) {
+  const made: string[] = [];
+  const asked: string[] = [];
+  const run = new Run((event: RunEvent) => {
+    if (event.type !== 'prompt') return;
+    asked.push(event.prompt.title);
+    setImmediate(() => assert.ok(run.answer(event.prompt.id, reply(event.prompt.title, event.prompt.options.map((o) => o.value)))));
+  });
+  let references = 0;
+  const engines = { isLoaded: () => true, create: async (...[, model, text, , , , pictures = []]: Parameters<Parameters<typeof createMedia>[0]['create']>) => { made.push(`${model}: ${text}`); references = pictures.length; throw new Error('pretend engine'); } };
+  await createMedia(engines, { kind: 'image', prompt }, 'interpret-test', run, { saved: 'off', save: () => undefined }, assistant).catch(() => undefined);
+  return { made, asked, references };
+}
+
+test('asks when something important is open, and puts the answer into the description', async () => {
+  replies = [{ thoughts: '', questions: [{ question: 'Which crane?', options: ['The bird', 'The machine'] }] }, { words: 'crane: the machine', meaning: 'A machine', prompt: 'A tall crane.' }];
+  const { made, asked } = await order('a crane', { interpreter: reader() }, (_title, options) => [options[1] ?? '']);
+  assert.deepEqual([asked, made], [['Which crane?'], ['image: A tall crane.']]);
+  assert.match(wishes.at(-1) ?? '', /a crane\n\(Which crane\? The machine\)/);
+});
+
+test('keeps the words of the user when they mean what they say, and frees the graphics card before drawing', async () => {
+  replies = [{ thoughts: '', questions: [] }, { words: 'none', meaning: 'Apples', prompt: 'Three apples.' }];
+  const before = stops;
+  const { made } = await order('3 red apples', { interpreter: reader() }, () => []);
+  assert.deepEqual([made, stops], [['image: Three apples. 3 red apples'], before + 1]);
+});
+
+test('without a usable answer, the words of the user are used', async () => {
+  replies = ['nonsense'];
+  assert.deepEqual((await order('a red fox', { interpreter: reader() }, () => [])).made, ['image: a red fox']);
+});
+
+test('a description that turns into something forbidden is not drawn', async () => {
+  replies = [{ thoughts: '', questions: [] }, { words: 'x', meaning: 'x', prompt: 'a nude teen' }];
+  assert.deepEqual((await order('a painting', { interpreter: reader() }, () => [])).made, []);
+  assert.equal(judgePrompt('nude', true).kind, 'refused');
+  assert.equal(judgePrompt('a red hat', true).kind, 'normal');
+});
+
+test('reference pictures are asked for first, and only files of this chat are read', { skip: !isModelInstalled('reference') }, async () => {
+  const folder = path.join(UPLOADS_DIR, 'interpret-test');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'a.png'), 'picture');
+  try {
+    const picked = await order('red hat', { asksReference: true }, () => ['add', path.join(folder, 'a.png'), path.join(folder, '..', '..', 'login.json'), 'C:/Windows/win.ini']);
+    assert.deepEqual([picked.asked, picked.made, picked.references], [['Do you have a reference picture?'], ['reference: red hat'], 1]);
+    let hasStopped = false;
+    const never = await order('red hat', { asksReference: true, stopAsking: () => (hasStopped = true) }, () => ['never']);
+    assert.deepEqual([never.made, hasStopped], [['image: red hat'], true]);
+    assert.deepEqual((await order('red hat', { asksReference: true }, () => ['cancel'])).made, []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

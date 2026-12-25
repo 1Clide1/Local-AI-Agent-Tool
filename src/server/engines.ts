@@ -3,9 +3,13 @@ import { HELPER_CONTEXT, helperModels } from '../shared/agents.js';
 import type { Settings, Status } from '../shared/types.js';
 import { contextFor } from '../shared/types.js';
 import type { LlamaServer } from './llama/llamaServer.js';
+import { modelToUse } from './llama/describe.js';
 import type { Model } from './llama/models.js';
 import { MODEL_NAMES, isModelInstalled, type MediaModel } from './media/mediaModels.js';
 import type { MediaServer, Progress } from './media/mediaServer.js';
+
+/** The conversation and the work space of the small model. */
+const HELPER_EXTRA_GB = 2;
 
 type Chat = Pick<LlamaServer, 'state' | 'detail' | 'model' | 'contextTokens' | 'start' | 'stop'> & Partial<Pick<LlamaServer, 'isShortOfMemory'>>;
 type Media = Pick<MediaServer, 'state' | 'detail' | 'model' | 'start' | 'stop' | 'create'>;
@@ -44,18 +48,20 @@ export class Engines {
     if (signal?.aborted) return;
     this.active = 'chat';
     // The small one goes first, because the engine then fits the large one into what is left.
-    await this.startHelper(model, signal);
+    const reservedGb = await this.startHelper(model, signal);
     if (signal?.aborted) return;
-    this.chat.start(model, contextFor(model, this.settings()));
+    this.chat.start(model, contextFor(model, this.settings()), reservedGb);
   }
 
-  private async startHelper(main: Model, signal?: AbortSignal): Promise<void> {
+  /** Starts the model of the sub-agents, if they have their own. Returns the graphics memory that it needs. */
+  private async startHelper(main: Model, signal?: AbortSignal): Promise<number> {
     const { helper } = this;
     const settings = this.settings();
     const model = helperModels(await this.installed(), settings, main.id).find((m) => m.id === settings.agents.helperModel);
-    if (!helper || !model) return;
+    if (!helper || !model) return 0;
     helper.start(model, HELPER_CONTEXT);
     while (helper.state === 'starting' && !signal?.aborted) await new Promise((resolve) => setTimeout(resolve, 200));
+    return helper.state === 'ready' ? model.sizeGb + HELPER_EXTRA_GB : 0;
   }
 
   isLoaded(model: MediaModel): boolean {
@@ -67,13 +73,25 @@ export class Engines {
     const { state } = this.current;
     if (this.active === id && (state === 'ready' || state === 'starting')) return;
     if (id === 'chat') {
-      const { lastModel } = this.settings();
-      const model = (await this.installed()).find((m) => m.id === lastModel);
+      const model = modelToUse(await this.installed(), this.settings());
       if (model) return this.startChat(model, signal);
     }
     if (id !== 'chat') return this.startMedia(id, this.lastMedia[id], signal);
     await this.stop();
     if (!signal?.aborted) this.active = 'chat';
+  }
+
+  /** Brings the chat model back if a picture or nothing was loaded, and waits until it can answer. */
+  async readyForChat(onProgress: (text: string) => void, signal: AbortSignal): Promise<void> {
+    if (this.active === 'chat' && this.chat.state === 'ready') return;
+    onProgress(`Loading ${modelToUse(await this.installed(), this.settings())?.id ?? 'the chat model'} for a text answer`);
+    await this.switchTo('chat', signal);
+    while (this.current.state === 'starting') {
+      signal.throwIfAborted();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    signal.throwIfAborted();
+    if (this.current.state !== 'ready') throw new Error(this.current.detail ?? 'Choose a chat model at the top first.');
   }
 
   /** Loads a picture or video model after everything else has left the graphics card. */

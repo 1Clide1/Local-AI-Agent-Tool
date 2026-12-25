@@ -12,9 +12,10 @@ import { Composer } from './Composer.js';
 import { DesktopOffer } from './DesktopOffer.js';
 import { AppWindowHint } from './AppWindowHint.js';
 import { PhoneOffer } from './PhoneOffer.js';
+import { PhoneDialog } from './PhoneLink.js';
 import { WhatsNew } from './WhatsNew.js';
 import { deviceName, isOnThisComputer } from './device.js';
-import { EngineSwitch, SectionSwitch, type Section } from './EngineSwitch.js';
+import { SectionSwitch, type Section } from './SectionSwitch.js';
 import type { SettingsSection } from './SettingsPage.js';
 import { VoiceOffer } from './VoiceOffer.js';
 import { chooseVoice, speakAnswer, stopSpeaking } from './voicePlayer.js';
@@ -31,6 +32,8 @@ import { glideIn } from './sectionMotion.js';
 import { withTransition } from './transition.js';
 import { endedEarly, type Waiting } from './queue.js';
 import { useAttention } from './useAttention.js';
+import { SPEED_WORDS } from '../shared/modelAdvice.js';
+import { canSend } from './canSend.js';
 import { useQueue } from './useQueue.js';
 import { WaitingList } from './WaitingList.js';
 import { Welcome } from './Welcome.js';
@@ -84,6 +87,7 @@ export function App() {
   const [error, setError] = useState('');
   /** The question about the desktop comes after the first answer, when the user knows what the app does. */
   const [canOffer, setCanOffer] = useState(false);
+  const [isPhoneOpen, setPhoneOpen] = useState(false);
   /** How often the user asked to see the intro again. */
   const [introReplays, setIntroReplays] = useState(0);
   const [showFiles, setShowFiles] = useState(true);
@@ -272,7 +276,7 @@ export function App() {
 
   const send = async (message = draft, isSpoken = false) => {
     const text = message.trim();
-    if (!text || !status || !(busyChat || status.model.state === 'ready' || status.model.state === 'starting')) return;
+    if (!text || !status || !canSend(status, !!busyChat)) return;
     const files = attachments;
     // Emptied at once, so that pressing Enter twice does not send it twice.
     setDraft('');
@@ -284,7 +288,7 @@ export function App() {
       return;
     }
     if (isSpoken) setSpoken(true);
-    queue.add({ chatId: target.id, text, files, engine: status.engine, isSpoken });
+    queue.add({ chatId: target.id, text, files, isSpoken });
     if (!chat) void refreshChats();
   };
 
@@ -292,7 +296,7 @@ export function App() {
   const answerNext = async (message: Waiting) => {
     const { chatId: id, text, files, isSpoken } = message;
     const speaker = status?.settings.speaker;
-    const isReadAloud = isSpoken === true && speaker?.isOn === true && message.engine === 'chat';
+    const isReadAloud = isSpoken === true && speaker?.isOn === true;
     /** Everything the model has said in this answer so far. */
     let said = '';
     stopSpeaking();
@@ -405,7 +409,7 @@ export function App() {
   });
   /** Another device sent a message that is being answered now. */
   const elsewhere = status?.answering !== undefined && !busyChat ? status.answering : undefined;
-  const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere, onSend: (message) => void answerNext(message), onSwitch: switchEngine });
+  const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere, onSend: (message) => void answerNext(message) });
   const notes: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
   for (const c of chats) if (c.missionState) notes[c.id] = `${status?.mission === c.id ? (status.missionAsks ? 'Asks you' : 'Working') : MISSION_NOTES[c.missionState]} ·`;
   if (elsewhere) notes[elsewhere] = 'Working ·';
@@ -445,6 +449,9 @@ export function App() {
     {status && status.chatInstalled && status.settings.seenVersion !== status.version && <WhatsNew version={status.version} onClose={() => changeSettings({ seenVersion: status.version })} onError={report} />}
     {hasSpoken && status && !status.settings.speaker.isAsked && <VoiceOffer status={status} onAnswered={changeSettings} onError={report} />}
     {canOffer && status && !(hasSpoken && !status.settings.speaker.isAsked) && !busyChat && !draft && (deviceName() ? <PhoneOffer /> : isOnThisComputer() && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />)}
+    {(isPhoneOpen || (canOffer && isOnThisComputer() && status?.settings.desktopAsked && !status.settings.phoneAsked && !busyChat && !draft && !(hasSpoken && !status.settings.speaker.isAsked))) && (
+      <PhoneDialog onError={report} onClose={() => { setPhoneOpen(false); if (!status?.settings.phoneAsked) changeSettings({ phoneAsked: true }); }} />
+    )}
     <div className={isMenuOpen ? 'shell menu-open' : 'shell'}>
       <button className="shade" aria-label="Close the menu" tabIndex={-1} onClick={() => setMenuOpen(false)} />
       <Sidebar
@@ -476,6 +483,7 @@ export function App() {
             void refreshChats();
           }, report);
         }}
+        {...(isOnThisComputer() ? { onPhone: () => setPhoneOpen(true) } : {})}
         onBinEmptied={() => setBinVersion((v) => v + 1)}
         onError={report}
       />
@@ -486,8 +494,13 @@ export function App() {
           <button className="menu-button" aria-label="Menu" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}>☰</button>
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
-            {media && running ? (
-              <span>{model.id ?? MEDIA_NAMES[media]}</span>
+            {media && running && status ? (
+              <select aria-label="Model" value="" disabled={!!busyChat || !!status.mission} onChange={(e) => startModel(e.target.value)}>
+                <option value="" disabled>{model.id ?? MEDIA_NAMES[media]}</option>
+                {status.models.map((m) => (
+                  <option key={m.id} value={m.id}>{m.id} · {SPEED_WORDS[m.speed].toLowerCase()}, {m.tokensPerSecond}/s</option>
+                ))}
+              </select>
             ) : status && running ? (
               <select
                 aria-label="Model"
@@ -496,14 +509,14 @@ export function App() {
                 onChange={(e) => startModel(e.target.value)}
               >
                 {status.models.map((m) => (
-                  <option key={m.id}>{m.id}</option>
+                  <option key={m.id} value={m.id}>{m.id} · {SPEED_WORDS[m.speed].toLowerCase()}, {m.tokensPerSecond}/s</option>
                 ))}
               </select>
             ) : status && !media && status.models.length > 0 ? (
               <select aria-label="Model" value="" disabled={!!busyChat || !!status.mission} onChange={(e) => startModel(e.target.value)}>
                 <option value="" disabled>Choose a model</option>
                 {status.models.map((m) => (
-                  <option key={m.id}>{m.id}</option>
+                  <option key={m.id} value={m.id}>{m.id} · {SPEED_WORDS[m.speed].toLowerCase()}, {m.tokensPerSecond}/s</option>
                 ))}
               </select>
             ) : (
@@ -520,7 +533,6 @@ export function App() {
             <button className="small outline" onClick={() => void api.stopModel().catch(report)}>Stop model</button>
           )}
           {status && <SectionSwitch status={status} section={view === 'chat' || view === 'agents' ? view : undefined} onPick={pickSection} />}
-          {status && view === 'chat' && <EngineSwitch status={status} isBusy={!!busyChat || !!status.mission} onPick={(id) => void switchEngine(id)} />}
           <span className="grow" />
           {view === 'chat' && status && (
             <button
@@ -577,7 +589,6 @@ export function App() {
             status={status}
             media={media}
             onPickModel={startModel}
-            onPickEngine={switchEngine}
             onSetFps={(animationFps) => changeSettings({ animationFps })}
             onExample={setDraft}
             onError={report}
@@ -617,7 +628,7 @@ export function App() {
         )}
         {view === 'chat' && status && !running && !busyChat && !!chat?.messages.length && (
           <div className="composer picker">
-            <ModelPicker status={status} onPick={startModel} onPickEngine={switchEngine} />
+            <ModelPicker status={status} onPick={startModel} />
           </div>
         )}
         {(error || model?.state === 'error') && (
@@ -652,7 +663,6 @@ export function App() {
               if (chat) void api.stop(chat.id).catch(report);
             }}
             onMediaSettings={(settings) => changeSettings({ media: settings })}
-            onBackToChat={() => switchEngine('chat')}
             onError={report}
           />
         )}

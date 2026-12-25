@@ -23,7 +23,7 @@ export function PhoneOffer() {
       <img src="icon.svg" alt="" width="72" height="72" />
       <h2 id="phone-offer-title">Put Local AI Agent on your {deviceName() ?? 'phone'}?</h2>
       {isIos() ? (
-        <p>In Safari, tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>. The app then opens full screen and can send you notifications.</p>
+        <p>In Safari, tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>. The app then opens full screen{isSecureContext ? ' and can send you notifications' : ''}.</p>
       ) : (
         <p>{state === 'ready' ? 'It gets an icon and opens full screen.' : 'Open the menu of your browser and tap "Install app" or "Add to home screen".'}</p>
       )}

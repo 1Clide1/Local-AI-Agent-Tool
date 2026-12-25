@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TOO_SLOW } from '../shared/modelAdvice.js';
 import type { Computer, Status, SuggestedModel } from '../shared/types.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { ModelFacts, modelName } from './ModelFacts.js';
@@ -16,7 +17,8 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
     setLooking(true);
     api.searchModels(text).then(setFound, onError).finally(() => setLooking(false));
   };
-  const download = ({ repo, file }: SuggestedModel) => {
+  const download = ({ repo, file, speed, tokensPerSecond }: SuggestedModel) => {
+    if (speed === 'slow' && !confirm(`${modelName(repo)} would only write about ${tokensPerSecond} tokens per second here. ${TOO_SLOW}\n\nDownload it anyway?`)) return;
     api.downloadModel(repo, file).catch(onError);
   };
   return (

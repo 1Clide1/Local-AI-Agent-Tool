@@ -57,3 +57,36 @@ export function noRepeats(folder?: string): HookCallback {
     return refuse(LOOK);
   });
 }
+
+/** A second look is fine, and a third one can be. After that, it is a circle. */
+const FREE_REPEATS = 3;
+/** The longest pattern of calls that is recognised, such as read, test, read, test. */
+const LONGEST_PATTERN = 4;
+/** These wait for something, or change a page that looks the same from the outside. */
+const MAY_REPEAT = new Set([...ALWAYS_NEW, `${PREFIX}browser`, `${PREFIX}make_media`]);
+
+/**
+ * For capable models: notices the same call again and again, also as part of a pattern, while no file was changed. It never ends the
+ * work. It tells the model how often it did the same, so that it changes its approach. The idea comes from Hermes Agent by Nous Research.
+ */
+export function noCircles(): HookCallback {
+  let calls: string[] = [];
+  return hook((input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const call = realCall(input.tool_name, input.tool_input);
+    if (MAY_REPEAT.has(call.tool)) return {};
+    const key = JSON.stringify(call.tool === 'Bash' ? { tool: call.tool, command: call.input.command } : call);
+    // The same edit twice is a circle. A new one can change every result after it.
+    if ((call.tool === 'Write' || call.tool === 'Edit') && !calls.includes(key)) calls = [];
+    calls = [...calls, key].slice(-LONGEST_PATTERN * (FREE_REPEATS + 1));
+    for (let length = 1; length <= LONGEST_PATTERN; length++) {
+      const pattern = calls.slice(-length);
+      const laps = FREE_REPEATS + 1;
+      const recent = calls.slice(-length * laps);
+      if (recent.length === length * laps && recent.every((c, i) => c === pattern[i % length])) {
+        return refuse(`You did exactly this ${FREE_REPEATS} times already, and nothing was changed in between, so the result stays the same. Try another way, change something first, or finish with what you know.`);
+      }
+    }
+    return {};
+  });
+}

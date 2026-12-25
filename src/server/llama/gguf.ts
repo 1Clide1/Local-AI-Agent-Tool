@@ -9,7 +9,24 @@ export interface ModelFacts {
   trainedContext?: number;
   /** Has a built-in module that predicts the next few tokens. */
   predictsAhead: boolean;
+  /** The type of the model, such as "qwen35". */
+  architecture?: string;
+  /** Graphics memory that every token of the conversation takes, in bytes. Missing for models that count it differently in each layer. */
+  bytesPerToken?: number;
 }
+
+/** The engine keeps the conversation with 8 bits for each number, and a bit more for every group of 32. */
+const BYTES_PER_NUMBER = 34 / 32;
+
+/** Works out how much memory a token takes from the shape of the model. */
+function bytesPerToken(shape: Record<string, number>): number | undefined {
+  const { block_count: blocks, head_count: heads, head_count_kv: kept = heads, embedding_length: width, full_attention_interval: interval = 1 } = shape;
+  if (!blocks || !heads || !kept || !width) return undefined;
+  const { key_length: key = width / heads, value_length: value = width / heads } = shape;
+  // Some models only keep every token in some layers, and a short summary in the others.
+  return Math.ceil(blocks / interval) * kept * (key + value) * BYTES_PER_NUMBER;
+}
+const SHAPE = /\.(?:attention\.)?(block_count|head_count|head_count_kv|embedding_length|key_length|value_length|full_attention_interval)$/;
 
 /** Reads facts that sit near the start of a model file. */
 export async function readModelFacts(file: string): Promise<ModelFacts> {
@@ -26,6 +43,8 @@ export async function readModelFacts(file: string): Promise<ModelFacts> {
 function parseFacts(data: Buffer): ModelFacts {
   const facts: ModelFacts = { predictsAhead: false };
   if (data.toString('latin1', 0, 4) !== 'GGUF') throw new Error('This is not a GGUF model file');
+  const shape: Record<string, number> = {};
+  let isUneven = false;
   let offset = 24; // magic, version, tensor count, key count
   const u32 = () => data.readUInt32LE((offset += 4) - 4);
   const u64 = () => Number(data.readBigUInt64LE((offset += 8) - 8));
@@ -50,12 +69,23 @@ function parseFacts(data: Buffer): ModelFacts {
       const length = u64();
       const key = data.toString('utf8', offset, (offset += length));
       const type = u32();
-      if (key.endsWith('.context_length') && type === 4) facts.trainedContext = u32();
+      if (key === 'general.architecture' && type === 8) {
+        const size = u64();
+        facts.architecture = data.toString('utf8', offset, (offset += size));
+      } else if (key.endsWith('.context_length') && type === 4) facts.trainedContext = u32();
       else if (key.endsWith('.nextn_predict_layers') && type === 4) facts.predictsAhead = u32() > 0;
-      else skip(type);
+      else {
+        const name = SHAPE.exec(key)?.[1];
+        if (name && type === 4) shape[name] = u32();
+        else {
+          if (name || key.endsWith('.sliding_window')) isUneven = true;
+          skip(type);
+        }
+      }
     }
   } catch (error) {
     if (!(error instanceof RangeError)) throw error; // ran past the part that was read
   }
-  return facts;
+  const perToken = isUneven ? undefined : bytesPerToken(shape);
+  return perToken ? { ...facts, bytesPerToken: perToken } : facts;
 }

@@ -23,8 +23,9 @@ export const DEFAULT_AGENTS: AgentSettings = {
 
 const STRONG_GPU_GB = 8;
 /**
- * Measured with Qwen 4 on an RTX 3070: 1 to 4 agents at once get about 40 tokens per second together. So more agents do not write
- * more, but while some wait for websites and commands, others can write. All use the same model, so nothing is lost in quality.
+ * Measured on an RTX 3070. Qwen 4 shares the work with RAM and writes about 40 tokens per second, however many agents share them. A
+ * model that fits on the card serves them all at once: with Qwen 3.5 4B, one agent gets 87, and four get 249 together. All use the
+ * same model, so nothing is lost in quality.
  */
 export const MAX_HELPERS = 3;
 
@@ -40,10 +41,14 @@ export const NO_BROWSER = 'Needs Chrome or Edge, which this computer does not ha
 /** A second model has to fit on the graphics card next to the main one, so it must be small. */
 const MAX_HELPER_MODEL_GB = 3.5;
 export const HELPER_CONTEXT = 32768;
+/** Tried on 8 GB: the main model fills the card, and with a second one next to it both nearly stopped. */
+const TWO_MODELS_GB = 12;
+export const NO_HELPER_MODEL = 'Needs a graphics card with 12 GB. On smaller ones, two models at once slow each other down so much that nothing is gained.';
+export const canUseTwoModels = (settings: Pick<Settings, 'computer'>): boolean => (settings.computer?.gpuGb ?? 0) >= TWO_MODELS_GB;
 
 /** Models that sub-agents could use while another one runs. Without a strong graphics card, two at once are too much. */
 export function helperModels<T extends Pick<ModelInfo, 'id' | 'sizeGb' | 'fitsGpu'>>(models: T[], settings: Pick<Settings, 'lowSpec' | 'computer'>, main?: string): T[] {
-  if (helperLimit(settings) < MAX_HELPERS) return [];
+  if (helperLimit(settings) < MAX_HELPERS || !canUseTwoModels(settings)) return [];
   return models.filter((m) => m.fitsGpu && m.sizeGb <= MAX_HELPER_MODEL_GB && m.id !== main);
 }
 

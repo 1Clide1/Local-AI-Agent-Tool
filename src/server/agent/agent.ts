@@ -12,7 +12,7 @@ import type { MediaOrder } from '../media/createMedia.js';
 import { planContext } from './contextPlan.js';
 import { blockTurnedOff, type Switches } from './features.js';
 import { MORE_TOOLS, PREFIX, ToolUse, realCall } from './moreTools.js';
-import { noRepeats } from './noRepeats.js';
+import { noCircles, noRepeats } from './noRepeats.js';
 import { plainRead } from './plainRead.js';
 import { blockPrivateFiles } from './privateFiles.js';
 import type { AgentPolicy } from '../agents/policy.js';
@@ -20,6 +20,7 @@ import { sandbox } from '../agents/sandbox.js';
 import { toolHint } from './toolHint.js';
 import { ASKS_ITSELF, alwaysAsk, askForPermission, blockDangerousCommands } from './permissions.js';
 import { afterSummary } from './recall.js';
+import { LONG_INPUT, LONG_TEXT, repeatsItself } from './repetition.js';
 import { noteTradingRisk } from './riskNote.js';
 import { Run } from './run.js';
 import { activeSkills } from './skills.js';
@@ -99,11 +100,17 @@ ${COMPACT}`;
 /** Commands of the model must not see keys that other programs left in the environment. */
 const SECRET_NAME = /(^|_)(API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PAT)(_|$)/i;
 
+/** Small models get stuck in loops easily. The makers of Qwen 3.5 recommend this against it. */
+const AGAINST_LOOPS = { top_k: 20, presence_penalty: 1.5 };
+const SMALL_MODEL_GB = 4;
+const isSmallModel = (llama: Pick<LlamaServer, 'model'>): boolean => (llama.model?.sizeGb ?? SMALL_MODEL_GB) < SMALL_MODEL_GB;
+
 /** Environment for the Agent SDK: sends every request to the model on this computer and never to an online service. */
 export function agentEnv(
   llama: Pick<LlamaServer, 'url' | 'apiKey'>,
   contextTokens: number,
   settings: Pick<Settings, 'thinking' | 'lowSpec' | 'computer'>,
+  isSmall = false,
 ): Record<string, string> {
   // Drop inherited Claude settings so a real API key or endpoint is never used.
   const inherited = Object.entries(process.env).filter(
@@ -133,7 +140,7 @@ export function agentEnv(
       extra_params: settings.thinking
         ? { reasoning_effort: 'high', thinking_budget_tokens: THINKING_BUDGET, temperature: 1, top_p: 0.95 }
         // Small models pick the wrong tool now and then, and less often with less chance in the game.
-        : { reasoning_effort: 'off', temperature: isLowSpec(settings) ? 0.2 : 0.7, top_p: 0.8 },
+        : { reasoning_effort: 'off', temperature: isLowSpec(settings) ? 0.2 : 0.7, top_p: 0.8, ...(isSmall ? AGAINST_LOOPS : {}) },
     }),
     API_TIMEOUT_MS: String(30 * 60_000),
   };
@@ -165,6 +172,8 @@ export interface Role {
   server: McpSdkServerConfigWithInstance;
   policy: AgentPolicy;
   maxTurns?: number;
+  /** Sub-agents that work at the same time share the memory, so each gets a part of it. */
+  contextTokens?: number;
   /** Remembers the conversation, so that the next round can go on with it. */
   isKept: boolean;
   onDecided: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
@@ -175,7 +184,7 @@ const ALL_ON: Switches = { read: () => ({ web: 'ask', files: 'ask', commands: 'a
 
 /** Everything the Agent SDK needs for one answer: tools, skills, permission checks and what happens after a summary. */
 export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages' | 'visibleFrom'>, run: Run, deps: Dependencies, role?: Role): Options {
-  const contextTokens = deps.llama.contextTokens ?? CONTEXT.min;
+  const contextTokens = role?.contextTokens ?? deps.llama.contextTokens ?? CONTEXT.min;
   // About a tenth of the working space, at roughly 3 characters per token.
   const recallChars = Math.floor((planContext(contextTokens).compactAt / 10) * 3);
   const skills = role ? { ids: [], folders: [] } : activeSkills(deps.settings.skills);
@@ -183,7 +192,7 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
   return {
     cwd: chat.folder,
     additionalDirectories: [path.join(UPLOADS_DIR, chat.id)],
-    env: agentEnv(deps.llama, contextTokens, deps.settings),
+    env: agentEnv(deps.llama, contextTokens, deps.settings, isSmallModel(deps.llama)),
     model: MODEL_ALIAS,
     systemPrompt: role?.systemPrompt ?? (isLight ? SMALL_PROMPT : SYSTEM_PROMPT),
     // The description of Grep is long, and small models can use grep in a command instead.
@@ -207,7 +216,7 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
     ...(role?.maxTurns ? { maxTurns: role.maxTurns } : {}),
     ...(role && !role.isKept ? { persistSession: false } : {}),
     hooks: {
-      PreToolUse: [{ hooks: [alwaysAsk] }, ...(isLight ? [{ hooks: [noRepeats(role ? chat.folder : undefined)] }] : []), { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
+      PreToolUse: [{ hooks: [alwaysAsk] }, { hooks: [isLight ? noRepeats(role ? chat.folder : undefined) : noCircles()] }, { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
       ...(isLight ? { PostToolUse: [{ matcher: 'Read', hooks: [plainRead] }] } : {}),
       PostCompact: [
         {
@@ -279,14 +288,19 @@ export async function answer(chat: Chat, prompt: string, run: Run, deps: Depende
 }
 
 /** Passes everything that an agent says and does on to its run. */
-export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSession: (id: string) => void, onTool?: (tool: string) => void): Promise<void> {
+export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSession: (id: string) => void, onTool?: (tool: string) => void, isDone?: () => boolean): Promise<void> {
+  let said = '';
   for await (const message of messages) {
     if ('session_id' in message && message.session_id) onSession(message.session_id);
     if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;
     switch (message.type) {
       case 'stream_event': {
         const { event } = message;
+        if (event.type === 'content_block_start') said = '';
         if (event.type !== 'content_block_delta') break;
+        const isInput = event.delta.type === 'input_json_delta';
+        said += event.delta.type === 'text_delta' ? event.delta.text : event.delta.type === 'thinking_delta' ? event.delta.thinking : event.delta.type === 'input_json_delta' ? event.delta.partial_json : '';
+        if (repeatsItself(said, isInput ? LONG_INPUT : LONG_TEXT)) throw new Error('The model repeated itself and was stopped. Try again, or use a larger model.');
         if (event.delta.type === 'text_delta') run.emit({ type: 'text', text: event.delta.text });
         if (event.delta.type === 'thinking_delta') run.emit({ type: 'thinking', text: event.delta.thinking });
         break;
@@ -316,6 +330,8 @@ export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSes
               : (block.content ?? []).map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
           run.emit({ type: 'tool_result', id: block.tool_use_id, result: text.slice(0, 4000), isError: !!block.is_error });
         }
+        // Leaving the loop also ends the agent. Small models would otherwise report again and again.
+        if (isDone?.()) return;
         break;
       }
       case 'system':

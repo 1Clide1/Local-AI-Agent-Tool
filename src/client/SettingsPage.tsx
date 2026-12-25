@@ -5,6 +5,7 @@ import { toError } from '../shared/errors.js';
 import { isLowSpec, isWeak } from '../shared/lowSpec.js';
 import { contextFor, type Feature, type Settings, type Status } from '../shared/types.js';
 import { AccessField } from './AccessField.js';
+import { PhoneLink } from './PhoneLink.js';
 import { AgentsField } from './AgentsField.js';
 import { ContextField } from './ContextField.js';
 import { DesktopField } from './DesktopField.js';
@@ -251,7 +252,15 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
             <RecentModels status={status} />
           </>
         )}
-        {section === 'remote' && <AccessField onError={onError} />}
+        {section === 'remote' && (
+          <>
+            <section className="field stack">
+              <span>On your Wi-Fi</span>
+              <PhoneLink onError={onError} />
+            </section>
+            <AccessField onError={onError} />
+          </>
+        )}
       </div>
       <p className="small muted">Local AI Agent, version {status.version}</p>
     </section>

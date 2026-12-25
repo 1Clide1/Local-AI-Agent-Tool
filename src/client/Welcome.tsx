@@ -1,4 +1,4 @@
-import type { EngineId, MediaKind } from '../shared/media.js';
+import type { MediaKind } from '../shared/media.js';
 import type { Status } from '../shared/types.js';
 import { Examples } from './Examples.js';
 import { Greeting } from './Greeting.js';
@@ -10,14 +10,13 @@ interface Props {
   status?: Status;
   media?: MediaKind;
   onPickModel: (id: string) => void;
-  onPickEngine: (id: EngineId) => void;
   onSetFps: (fps: number) => void;
   onExample: (text: string) => void;
   onError: (e: Error) => void;
 }
 
 /** What to do next: set up the app, pick a model, wait for it, or ask something. */
-function NextStep({ status, media, onPickModel, onPickEngine, onExample, onError }: Omit<Props, 'onSetFps'>) {
+function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props, 'onSetFps'>) {
   const state = status?.model.state;
   const isOff = state !== 'ready' && state !== 'starting';
   if (status && isOff && (!status.chatInstalled || status.models.length === 0)) return <Setup status={status} onError={onError} />;
@@ -25,7 +24,7 @@ function NextStep({ status, media, onPickModel, onPickEngine, onExample, onError
     return (
       <>
         <p className="muted">Which model do you want to use?</p>
-        <ModelPicker status={status} onPick={onPickModel} onPickEngine={onPickEngine} />
+        <ModelPicker status={status} onPick={onPickModel} />
       </>
     );
   }
@@ -37,7 +36,7 @@ function NextStep({ status, media, onPickModel, onPickEngine, onExample, onError
       </>
     );
   }
-  return <Examples media={media} onPick={onExample} />;
+  return <Examples status={status} onPick={onExample} />;
 }
 
 /** The start screen of a new chat. */

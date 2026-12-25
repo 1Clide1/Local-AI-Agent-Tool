@@ -32,10 +32,12 @@ import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
 import { isInstalled } from './media/mediaModels.js';
-import { measuredSpeed } from './llama/speeds.js';
+import type { Wifi } from './access/wifi.js';
+import { describeModel } from './llama/describe.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
-import { Interpreter } from './media/interpret.js';
+import { decideKind } from './media/route.js';
+import { Interpreter, readerModel } from './media/interpret.js';
 import { servePages } from './pages.js';
 import { HttpError } from './httpError.js';
 import { isLocal, requireKnownAddress, requireLogin, requireOwnPage } from './access/door.js';
@@ -61,6 +63,8 @@ export interface Services {
   memory: Memory;
   /** Runs the model of the sub-agents, if they have their own. */
   helperLlama?: LlamaServer;
+  /** The link for phones on the same Wi-Fi. */
+  wifi?: Wifi;
   /** Keys and devices for notifications. */
   pushFile?: string;
   /** File that says what the agents did. */
@@ -87,6 +91,7 @@ const settingsSchema = z.object({
   animationFps: z.union([z.literal(0), z.literal(30), z.literal(60)]),
   lowSpec: z.enum(['auto', 'on', 'off']),
   browserLinks: z.enum(['ask', 'on', 'off']),
+  phoneAsked: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
   pictures: z.object({ interpret: z.boolean(), askReference: z.boolean() }),
   media: z.object({
@@ -113,7 +118,7 @@ const settingsSchema = z.object({
 });
 
 /** The app's web server. Everything under /api only answers the app's own pages. */
-export function createApp({ chats, library, llama, helperLlama, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, answer: respond = answer }: Services) {
+export function createApp({ chats, library, llama, helperLlama, wifi, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, answer: respond = answer }: Services) {
   const app = express();
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
@@ -179,7 +184,7 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
   };
 
   app.disable('x-powered-by');
-  app.use(requireKnownAddress(login));
+  app.use(requireKnownAddress(login, wifi));
   // Mounted by Express, so it matches paths the same way the routes do.
   app.use('/api', requireOwnPage);
   app.use((_req, res, next) => {
@@ -203,7 +208,7 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
   app.use(express.json({ limit: '2mb' }));
   addLoginRoutes(app, login);
   app.use('/api', requireLogin(login));
-  addAccessRoutes(app, login);
+  addAccessRoutes(app, login, wifi);
   addNotifyRoutes(app, push, bell);
 
   const turnOff = shutDown && (() => {
@@ -234,15 +239,7 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
   app.get('/api/status', async (_req, res) => {
     const [gpu, models] = await Promise.all([readGpu(), listModels()]);
     const status: Status = {
-      models: models.map(({ id, sizeGb, fitsGpu, maxContext, defaultContext, isShared }) => ({
-        id,
-        sizeGb,
-        fitsGpu,
-        maxContext,
-        defaultContext,
-        isShared,
-        ...(measuredSpeed(id) ? { tokensPerSecond: measuredSpeed(id) } : {}),
-      })),
+      models: models.map((model) => describeModel(model, loadSettings())),
       version: VERSION,
       modelsFolder: MODELS_DIR,
       download: modelDownloads.status,
@@ -344,7 +341,7 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
     const chat = await findChat(req.params.id);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
     try {
-      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision));
+      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision || engines.active === 'image' || active?.chat.id === chat.id));
     } catch (error) {
       throw new HttpError(422, error instanceof Error ? error.message : 'Could not read the file');
     }
@@ -413,7 +410,7 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
     const { text, attachments } = messageSchema.parse(req.body);
     const chat = await findChat(req.params.id);
     if (chat.mission) throw new HttpError(400, 'This belongs to agents mode');
-    if (engines.status().state !== 'ready') throw new HttpError(409, 'The model is not running');
+    if (engines.status().state === 'starting') throw new HttpError(409, 'The model is still loading');
     if (switching) throw new HttpError(409, 'The engine is being switched');
     if (active) throw new HttpError(409, 'The model is still answering another message');
 
@@ -446,13 +443,22 @@ export function createApp({ chats, library, llama, helperLlama, engines, login, 
       // Added now and filled while it is written, so that a summary in the middle of a long task knows what was done.
       chat.messages.push(reply);
       await run.untilStopped(async () => {
-        // Set here, or by the chat model when the user agreed to switch engines.
-        let order: MediaOrder | undefined = engines.active === 'chat' ? undefined : { kind: engines.active, prompt: text };
+        const route = await decideKind({ text, chat, attachments, run, engines, interpreter });
+        if (!route) {
+          run.emit({ type: 'notice', text: 'Nothing was made.' });
+          return;
+        }
+        // Set here, or by the chat model, which knows the conversation.
+        let order: MediaOrder | undefined = route.kind === 'chat' ? undefined : { kind: route.kind, prompt: text };
         const orderMedia = (next: MediaOrder) => (order = next);
+        if (!order) await engines.readyForChat((progress) => run.emit({ type: 'progress', text: progress }), run.abort.signal);
         if (!order) await respond(chat, promptText(text, attachments) + meanwhile, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
+        // The chat model writes full descriptions itself, and leaves no room on the graphics card for another one.
+        const isDirect = route.kind !== 'chat';
         if (order) await createMedia(engines, order, chat.id, run, { saved: loadSettings().blurMature, save: (blurMature) => saveSettings({ ...loadSettings(), blurMature }) }, {
-          ...(loadSettings().pictures.interpret && interpreter ? { interpreter } : {}),
+          ...(isDirect && loadSettings().pictures.interpret && interpreter ? { interpreter } : {}),
           attached: attachments.map((a) => a.path),
+          ...(route.last ? { last: route.last } : {}),
           asksReference: loadSettings().pictures.askReference,
           stopAsking: () => saveSettings({ ...loadSettings(), pictures: { ...loadSettings().pictures, askReference: false } }),
         });

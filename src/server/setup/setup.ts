@@ -7,10 +7,12 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import type { Computer, PackId, SetupInfo, SetupPack, SuggestedModel } from '../../shared/types.js';
+import { CONTEXT } from '../../shared/types.js';
 import { DATA_DIR, MODELS_DIR, ROOT, loadSettings, saveSettings } from '../config.js';
 import { latestRevision, listFiles, fileUrl, lookUpFile, type HubFile } from '../hub/huggingFace.js';
 import { modelLinks } from '../hub/modelLinks.js';
 import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
+import { defaultModel } from '../../shared/modelAdvice.js';
 import type { Machine } from '../hub/speed.js';
 import { TESTED_SMALL, bestVersion, smallModels, suggestModels } from '../hub/suggest.js';
 import { SYSTEM, SYSTEM_NAMES } from '../platform.js';
@@ -24,9 +26,10 @@ const RESERVE_GB = 2;
 /** Windows' own version also unpacks .zip files, unlike the one that comes with Git. */
 const TAR = SYSTEM === 'windows' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar';
 /** The app's own choices for computers with enough memory, best first. The first one that fits this computer is preselected. */
-const DEFAULTS = [
-  { repo: 'unsloth/Qwen4-35B-A3B-GGUF', architecture: 'moe', context: 262_144, note: 'The app is tuned for it. Best for long coding sessions.' },
-  { repo: 'unsloth/Inkling-2-Mini-GGUF', architecture: 'inkling2_loop', context: 1_048_576, note: 'Strong at code, and needs half the memory of Qwen 4.' },
+const DEFAULTS: { repo: string; architecture: string; context: number; note: string; only?: RegExp }[] = [
+  { repo: 'unsloth/Qwen4-35B-A3B-GGUF', architecture: 'moe', context: 262_144, note: 'The best results, and what the app is tuned for. Slower, and needs most of the memory.' },
+  { repo: 'unsloth/Qwen3.5-4B-GGUF', only: /-Q4_K_M\.gguf$/, architecture: 'qwen35', context: 262_144, note: 'Quick, with a large context: about 95 tokens per second on an 8 GB card. Makes more mistakes on hard tasks.' },
+  { repo: 'unsloth/Inkling-2-Mini-GGUF', architecture: 'inkling2_loop', context: 1_048_576, note: 'Strong at code, and needs half the memory of Qwen 4. The slowest of the three.' },
 ];
 const MAX_SUGGESTIONS = 6;
 
@@ -83,17 +86,18 @@ export async function setupInfo(hasChatModel: boolean): Promise<SetupInfo> {
     packs: Object.values(PACKS).map((pack) => {
       const { id, name, detail, sizeGb, gpuGb, licenses, isInstalled } = pack;
       const blocked = blockedPack(pack, computer);
-      return { id, name, detail, sizeGb, licenses, ...(gpuGb ? { gpuGb } : {}), ...(blocked ? { blocked } : {}), isInstalled: isInstalled() };
+      const modelId = pack.files[0]?.repo;
+      return { id, ...(modelId ? { modelId } : {}), name, detail, sizeGb, licenses, ...(gpuGb ? { gpuGb } : {}), ...(blocked ? { blocked } : {}), isInstalled: isInstalled() };
     }),
   };
 }
 
 /** The defaults that fit, with checked links. */
 async function findDefaults(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
-  const found = await Promise.all(DEFAULTS.map(async ({ repo, note, context, architecture }): Promise<SuggestedModel | undefined> => {
+  const found = await Promise.all(DEFAULTS.map(async ({ repo, note, context, architecture, only }): Promise<SuggestedModel | undefined> => {
     const revision = await latestRevision(repo, signal);
     const model = { id: repo, revision, downloads: 0, createdAt: '', architecture, parameters: 0, topics: [], isUsable: true, context };
-    const version = bestVersion(model, await listFiles(repo, signal, revision), machine);
+    const version = bestVersion(model, (await listFiles(repo, signal, revision)).filter((f) => !only || only.test(f.path)), machine);
     if (!version) return undefined;
     await modelLinks.resolve(repo, version.file, { signal, revision });
     return { ...version, note };
@@ -119,7 +123,9 @@ export async function recommendModels(machine: Machine, signal?: AbortSignal): P
   const lists: SuggestedModel[][] = answers.map((a) => (a.status === 'fulfilled' ? a.value : []));
   const [chosen = [], coding = [], finance = []] = lists;
   // Without a graphics card, a middling computer has enough memory for larger models, but they would be slow.
-  const first = chosen.length > 0 ? chosen : await findSmall(machine, signal);
+  const preselected = defaultModel(chosen.map((m) => ({ id: m.repo, sizeGb: m.bytes / GB, context: Math.min(m.context ?? 0, CONTEXT.max), tokensPerSecond: m.tokensPerSecond })))?.id;
+  const ordered = [...chosen.filter((m) => m.repo === preselected), ...chosen.filter((m) => m.repo !== preselected)];
+  const first = ordered.length > 0 ? ordered : await findSmall(machine, signal);
   const forCode = [...first, ...coding.filter((c) => !first.some((f) => f.repo === c.repo))];
   const models = [...forCode.slice(0, MAX_SUGGESTIONS - 1), ...finance.slice(0, 1)];
   if (models.length === 0) throw new Error('No model that can use tools fits in the memory of this computer.');

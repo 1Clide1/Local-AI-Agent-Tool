@@ -91,6 +91,7 @@ button.outline { border: 1px solid var(--line); }
 @keyframes tick-draw { from { stroke-dashoffset: 64; } to { stroke-dashoffset: 0; } }
 @keyframes tick-pop { from { transform: scale(.5); } to { transform: none; } }
 .speed.fast { color: #4cc38a; font-weight: 600; }
+.speed.slow { color: #e5686d; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .bar-fill::after, .falling i, .tick, .tick * { animation: none; } .falling i { opacity: 1; } .bar-fill { transition: none; } }
 .meters { padding: 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .meter { font-size: 12px; color: var(--muted); }
@@ -526,3 +527,21 @@ body.offline { overflow: auto; }
 .log { min-height: 0; overscroll-behavior: contain; }
 .composer { flex: none; box-sizing: border-box; }
 .composer.picker { flex: 0 1 auto; min-height: 96px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; }
+
+.better-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.better-model > span { flex: 1 1 280px; }
+
+.qr { width: 200px; height: 200px; flex: none; border-radius: 12px; }
+.phone-link { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; text-align: left; }
+.phone-link > div { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.phone-link p { margin: 0 0 8px; }
+.phone-link ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.phone-start { display: grid; gap: 12px; justify-items: start; text-align: left; }
+.phone-start label { display: grid; gap: 5px; width: min(100%, 360px); }
+.phone-start p { margin: 0; }
+.offer.phone-dialog { max-width: 580px; width: calc(100vw - 32px); }
+.phone-dialog h2 { margin-top: 0; }
+.phone-dialog > button { margin-top: 18px; }
+@media (max-width: 560px) { .phone-link { justify-content: center; } }
+.phone-start input { width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.phone-start input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

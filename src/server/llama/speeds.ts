@@ -26,11 +26,17 @@ function readAll(file: string): Record<string, number> {
 
 export const measuredSpeed = (id: string): number | undefined => (known ??= readAll(FILE))[id];
 
-/** Keeps the speed of a model on this computer. Averages a little, because every answer is different. */
+/**
+ * What to remember after an answer. Agents that work at the same time share the speed, and other programs slow it down, so a lower
+ * number changes little. It still sinks in time if the model really got slower.
+ */
+export const blend = (before: number | undefined, now: number): number => (before === undefined ? now : Math.round(now >= before ? (before + now) / 2 : before * 0.97 + now * 0.03));
+
+/** Keeps the speed of a model on this computer. */
 export function rememberSpeed(id: string, tokensPerSecond: number): void {
   const all = (known ??= readAll(FILE));
   const before = all[id];
-  const next = before === undefined ? tokensPerSecond : Math.round(before * 0.7 + tokensPerSecond * 0.3);
+  const next = blend(before, tokensPerSecond);
   if (next === before) return;
   all[id] = next;
   mkdirSync(path.dirname(FILE), { recursive: true });

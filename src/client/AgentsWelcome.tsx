@@ -1,6 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { DEFAULT_AGENTS, LOW_SPEC_REASONS, NO_BROWSER, helperLimit, type AgentSettings } from '../shared/agents.js';
 import { isLowSpec } from '../shared/lowSpec.js';
+import { betterForAgents } from '../shared/modelAdvice.js';
 import type { Status } from '../shared/types.js';
 import { FINANCE_RISK } from '../shared/finance.js';
 import { ALWAYS_ASKS } from './AgentPermissions.js';
@@ -16,12 +17,14 @@ const WORKS_ALONE: AgentSettings['permissions'] = { read: 'allow', files: 'allow
 function Abilities({ status }: { status: Status }) {
   const isLight = isLowSpec(status.settings);
   const helpers = helperLimit(status.settings);
+  const isQuick = status.models.find((m) => m.id === (status.model.id ?? status.settings.lastModel))?.fitsGpu ?? false;
   const hasMedia = status.mediaInstalled.image || status.mediaInstalled.video;
   return (
     <ul className="abilities">
       {isLight
         ? <><li><b>1 main agent.</b> It works alone, one step after another.</li><li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li></>
-        : <li><b>1 main agent with up to {helpers} sub-agents at a time.</b> All use the same model, so the sub-agents are just as good. They take turns writing.</li>}
+        : <li><b>1 main agent with up to {helpers} sub-agents at a time.</b> All use the same model, so the sub-agents are just as good.{' '}
+          {isQuick ? 'This model fits on the graphics card, so they all write at the same time.' : 'This model shares the work with RAM, so they take turns writing. With a model that fits on the graphics card, they write at the same time.'}</li>}
       <li><b>Files, commands and web research</b>{isLight ? ' for short goals in small folders.' : ', also for hours.'}</li>
       <li>{isLight || !status.hasBrowser ? <Unavailable reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a browser window that you can watch.</>}</li>
       <li>
@@ -119,6 +122,7 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
     markSpoken();
     if (isReady && !isBusy) start(text);
   };
+  const better = isLight ? undefined : betterForAgents(status.models, status.engine === 'chat' ? status.model.id : undefined);
   return (
     <section className="agents-start">
       {isFirst ? <h1>What should your agents work on?</h1> : (
@@ -141,6 +145,12 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
           return (isLight || !status.hasBrowser) && needsBrowser ? <Unavailable key={title} reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}>{card}</Unavailable> : <span key={title}>{card}</span>;
         })}
       </div>
+      {better && (
+        <p className="small notice better-model">
+          <span><b>{better} is better for agents.</b> It writes more slowly, but needs far fewer attempts and finishes sooner. {status.model.id ? `${status.model.id} is made for quick chats.` : ''}</span>
+          <button type="button" className="small outline" disabled={!!status.mission || status.model.state === 'starting'} onClick={() => void api.startModel(better).catch(onError)}>Use {better}</button>
+        </p>
+      )}
       <form className="goal" onSubmit={submit}>
         <label>
           Goal

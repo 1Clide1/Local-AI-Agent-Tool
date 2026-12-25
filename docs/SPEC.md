@@ -155,7 +155,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
      can change that.
 101. The tab explains itself and shows examples of what it can do. Its history can be renamed.
 102. Only the main agent uses a browser. It clicks and types. The user does every login.
-103. Agents trade crypto with practice money only. The limits are checked by the app and cannot be changed by an agent.
+103. Agents may work with trading APIs if the user asks for it. The app warns about the risks once per chat and blocks nothing.
 104. The app can be reached from other devices through a private tunnel, only with a password. It starts with npm install and npm start like on localhost.
 105. Text from websites can never give agents tasks. If a page seems to try, every action asks.
 106. Notifications with a short, soft sound tell the user when an action needs approval. They work in the background and on phones.
@@ -165,7 +165,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 110. From the second visit on, the usual greeting appears with one sentence about the use and examples. Chat, Images and Video have the same.
 111. The number of sub-agents is chosen for speed without losing quality: they use the same model as the main agent.
 112. The main agent can make pictures and videos for a goal on computers that can run those models.
-113. Weak computers get one main agent without sub-agents, browser, pictures or trading.
+113. Weak computers get one main agent without sub-agents, browser or pictures.
 114. After an update, a window shows once what changed.
 115. On a phone, the greeting names the device, and the app offers to go on its home screen. The page is tested with the engine of Safari 17.4.
 116. The microphone is in every message box, for built-in and USB microphones and for phones. A recording ends with a click, Enter, or five seconds of silence, and is
@@ -185,3 +185,16 @@ What the owner asked for, in the order it was asked. Later items override earlie
 128. Every browser that opens websites runs with its security sandbox. If that is not possible, no browser is used.
 129. Docker runs without root, open ports, extra rights and a browser, and is only reachable through Tailscale.
 130. The README starts with the version and what is new, then explains the app, how to install and use it, and the server options.
+131. Models are only searched and downloaded on Hugging Face, by name, link or description. A search without a result says why. "Fast" means at least 80 tokens per second.
+132. Every model starts with the largest context that keeps it fully on the graphics card, at most 128K. Models that share RAM start with 128K.
+133. Text, pictures and videos share one chat. A running chat model decides by itself, otherwise a small reader does, and the user is asked if it is unclear.
+134. Before a picture the app asks for reference pictures, works out the meaning of the words, and asks about important gaps. Settings can turn both off.
+135. The question about blurring suggestive pictures comes once and is saved. Content with minors or real people is never made.
+136. Actions in the chat ask with a timer of 10 minutes by default. Agents ask once for general actions. Critical actions always ask.
+137. Before a model starts, the app says how much memory is free and suggests closing other programs. It never closes them.
+138. The default model is the most capable one with at least 50 tokens per second and a large context, or else one with at least 40 and 128K. The user's own choice always comes first.
+139. Every installed model shows its speed, its drawback, and which one is best for speed. Models that are too slow are marked before a download.
+140. Models on the graphics card serve four agents at once and keep conversations in free RAM. Models that share RAM serve one at a time.
+141. No agent may repeat the same calls or text without end. Ideas for this come from Hermes Agent (MIT licence), without its code.
+142. Phones on the same Wi-Fi open the app with a link and a QR code. It is off by default, only the computer itself can turn it on, it always needs the password, and it only listens on the address of the home network. On a network that is not marked as private it stays closed until the user allows it. The app never changes the firewall.
+143. The app offers its use on a phone once, after the first answer, and always has it in the sidebar.

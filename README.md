@@ -3,9 +3,12 @@
 ## New in version 1.2.0
 
 - **Agents:** a main agent with up to three sub-agents works on a goal until it is reached and checked.
+- **One chat for everything:** ask for a text, a picture or a video. The app understands which one you mean, loads the right model, and asks if it is not sure.
+- **Better pictures:** the app works out what your words mean, and can use your own pictures as a reference.
+- **Models:** search Hugging Face by name, see how fast a model runs on your computer, and follow the download.
 - **Voice:** speak in every message box, and let answers be read aloud.
 - **Memory:** chats and agents remember what matters about you, on your computer only.
-- **Phones:** use the app on your computer from an iPhone or Android phone, with a password and a private connection.
+- **Phones:** scan a QR code and use the app on your iPhone or Android phone, on your Wi-Fi or through a private connection.
 - **Servers:** run it on a home server, a rented server or in Docker. See [Run it on a server](#run-it-on-a-server).
 - **App window:** the app opens in its own window, keeps its files and starts faster.
 - **Safer web:** pages open in a locked-in browser, and more private addresses are blocked.
@@ -40,8 +43,7 @@ flowchart LR
 3. If it needs a file, a command or the web, **the app asks you first**. Nothing happens before you say yes.
 4. The model looks at the result, continues if needed, and answers in the chat.
 
-The graphics card holds one engine at a time. For a picture or video, the app switches the chat model off, makes it, and switches back
-with one click.
+The graphics card holds one engine at a time. The app loads the model that each message needs by itself.
 
 ## Start in 4 steps
 
@@ -85,7 +87,7 @@ The app reads your system, graphics card, RAM and processor, and marks the model
 are already on this computer and does not download them again. Tick the features you want, and click **Download**. Qwen 4 is 32 GB, so
 this can take a while. You can leave the window open and do something else. Every file is checked after the download.
 
-Then the model starts by itself, and the chat opens with a short animation. Everything together takes about 80 GB of disk space, and
+Then the model starts by itself, and the chat opens with a short animation. Everything together takes about 90 GB of disk space, and
 chat with Qwen 4 alone about 33 GB. **Settings → Features on this computer** adds more later.
 
 ### 3. Ask something
@@ -125,12 +127,16 @@ The **Agents** tab works on a goal by itself, for as long as it takes. A main ag
 3. Do something else. They go on when you close the page, and call you when they need you or are done.
 
 - **Critical actions always ask,** whatever you chose: deleting, replacing, installing, publishing, and buttons on websites that send or buy something.
-- **How many sub-agents** work at once depends on your computer: up to 3 with an 8 GB graphics card, 2 without one, and none on weak laptops, where the main agent works alone.
+- **How many sub-agents** work at once depends on your computer: up to 3 with an 8 GB graphics card, 2 without one, and none on weak laptops, where the
+  main agent works alone. With a model that fits on the graphics card, such as Qwen 3.5 4B, they really write at the same time: 249 tokens per second
+  together on an RTX 3070. With Qwen 4 they take turns, about 40 together, but need far fewer attempts: in our test they finished in 169 seconds what
+  the small model had not finished after 260. So use Qwen 4 for agents, and the small one for quick chats.
 - **The browser** is a window of its own that you can watch. If a website needs a login, the agents ask and you sign in yourself. They never see your password.
 - **A goal only counts as reached** after a second look found proof.
 - **Pictures and videos:** the main agent can make them for a goal. Everything else pauses for one to two minutes, because the models do not fit on the graphics card together.
 - **Undo changes** brings the folder back to before any round.
-- **Practice trading:** the main agent can buy and sell crypto with pretend money at live Kraken prices, inside limits that you set. Real orders are not possible.
+- **Trading and money:** agents may work with the official API of an exchange if you ask for it and give them a key. The app warns you about the risks and does not stop them, so read [Safety](#safety) first.
+- **Sub-agent model:** sub-agents use the same model. With a graphics card of 12 GB or more, Settings can give them a small, quick one of their own.
 
 Everything the agents did is in **Settings > Agents > What the agents did**.
 
@@ -154,13 +160,23 @@ passwords. **Settings > General > Memory** shows every note, removes them, and t
 
 ### On your phone
 
-The phone shows the app that runs on your computer, so **the computer has to be on with the app started**. The phone cannot start or stop it. If the
-computer is off, the phone says so and opens the app by itself once it is back.
+The phone shows the app that runs on your computer, so **the computer has to be on with the app started**. The phone cannot start or stop it.
+
+**On your Wi-Fi,** the quick way:
+
+1. Click **Use on your phone** in the sidebar, and choose a password.
+2. Scan the QR code with the camera of your phone, or type the link that is shown, such as `http://192.168.1.20:4317`. `localhost` does not work,
+   because on a phone it means the phone itself.
+3. Sign in with your password.
+
+This link is off until you turn it on, only works on the same Wi-Fi, and is not encrypted. On a network that is not marked as private, such as in a
+café, it stays closed until you allow it there. The app never changes your firewall.
+
+**With Tailscale,** also away from home, encrypted, and with the microphone and notifications:
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer and the phone, with the same account.
-2. In the app on the computer, open **Settings > Phone and remote** and set a password.
-3. On the computer, run `tailscale serve --bg 4317`. Add the address it shows in the same section, without `https://`.
-4. Open the address on the phone, and put it on the home screen: **Share > Add to Home Screen** on an iPhone, or **Install app** in the menu of Chrome.
+2. Run `tailscale serve --bg 4317` on the computer. Add the address it shows in **Settings > Phone and remote**, without `https://`.
+3. Open the address on the phone, and put it on the home screen: **Share > Add to Home Screen** on an iPhone, or **Install app** in the menu of Chrome.
 
 ### Links
 
@@ -180,8 +196,13 @@ compares the results, and the pages show as cards in the chat.
 
 ![A picture is made in the chat](docs/media/picture.gif)
 
-Ask for a picture or video in the chat, or use the buttons at the top. The app turns the chat model off, loads the right engine and
-tells you when it is ready. For each video it asks whether you want sound, and a video with sound has a button that
+Just ask in the chat. The app decides whether you want a text, a picture or a video, loads the right model, and asks if it is not sure.
+
+- **Reference pictures:** the app first asks whether you have one. The new picture can keep a person, a thing or a style from it.
+- **Your words:** the app says back what it understood, and asks if something important is open, such as which kind of crane you mean.
+- **Changes:** after a picture, write "make it night", and the app changes that picture.
+
+ For each video it asks whether you want sound, and a video with sound has a button that
 makes the same one without. Everything shows in the chat first, and you decide whether to save it. A right click offers Save and Download.
 
 ### Skills
@@ -196,8 +217,8 @@ that are on, and asks you before it uses one.
 
 ![The context slider explains speed and memory](docs/media/context.webp)
 
-This is how much of a chat the model remembers word for word. A bigger size is slower, and the slider shows by how much. The default,
-128K, is meant for long coding sessions.
+This is how much of a chat the model remembers word for word. Every model starts with the largest size that costs
+no speed, at most 128K. A bigger size is slower, and the slider shows by how much.
 
 The bar in the sidebar shows how full it is. At the mark, 98,000 tokens with the default size, older messages are summarised.
 The model keeps your own messages, a list of the work done and the important details, and it can look up the rest in the saved
@@ -278,7 +299,7 @@ minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web ho
 
 ## What it cannot do
 
-- **Everything at once.** An 8 GB graphics card holds one engine, so chat is off while it makes a picture or video. One click switches back.
+- **Everything at once.** An 8 GB graphics card holds one engine, so going from text to a picture and back takes 5 to 40 seconds.
 - **Beat the big cloud models.** Qwen 4 is good at everyday coding, but it makes more mistakes on hard problems. Check important work.
 - **Make long videos or music.** Videos end after 5 seconds, and there is no music model yet.
 - **Search Google, Bing or Yandex.** They block programs. The app can show links that open the search in your browser.
@@ -292,16 +313,31 @@ minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web ho
 | Model | Job | Runs on | Size | License |
 | --- | --- | --- | --- | --- |
 | [Qwen4-35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) by Unsloth, UD-IQ4_XS | Chat, code, tools | llama.cpp | 32 GB | Apache-2.0 |
+| [Qwen 3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) by Unsloth, Q4_K_M | Fast chat, sub-agents | llama.cpp | 2.7 GB | Apache-2.0 |
 | [Z-Image Turbo](https://huggingface.co/unsloth/Z-Image-Turbo-GGUF) by Unsloth, Q6_K | Pictures | stable-diffusion.cpp | 8 GB | Apache-2.0 |
-| [FastWan 2.2](https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers), Q8 | Video without sound | stable-diffusion.cpp | 11 GB | Apache-2.0 |
+| [FLUX.2 klein 4B](https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF) by Unsloth, Q8 | Pictures from reference pictures | stable-diffusion.cpp | 7 GB | Apache-2.0 |
+| [FastWan 2.2](https://huggingface.co/Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF), Q8 | Video without sound | stable-diffusion.cpp | 11 GB | Apache-2.0 |
 | [LTX-2.3](https://huggingface.co/unsloth/LTX-2.3-GGUF) by Unsloth, Q4_K_S | Video with sound | stable-diffusion.cpp | 24 GB | free below $10 million yearly revenue |
 | [Whisper small](https://huggingface.co/ggerganov/whisper.cpp) | Voice to text | whisper.cpp, on the processor | 0.2 GB | MIT |
+
+**Speed and context, measured on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of RAM**
+
+| Model | Context by default | Tokens per second | Good for |
+| --- | --- | --- | --- |
+| Qwen 3.5 4B | 128K | about 95 | Quick answers in long chats |
+| Llama 3.2 3B | 48K | about 105 | Quick answers |
+| Qwen 2.5 Coder 7B | 32K | about 80 | Short coding tasks |
+| Qwen 4 35B | 128K | about 45 | The best results, long coding sessions |
+| Inkling 2 Mini | 128K | about 21 | Hard coding tasks |
+
+A context of 1 million tokens is not realistic on such a computer: Inkling 2 then took 25 GB of RAM and did not finish our test. For top speed,
+close programs that you do not need. The app shows how much memory is free before a model starts.
 
 **Which chat model the setup recommends**
 
 | Your computer | Recommended | Download |
 | --- | --- | --- |
-| 8 GB graphics card and 32 GB of RAM | [Qwen 4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), or pick [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF) | 32 GB, or 16 GB |
+| 8 GB graphics card and 32 GB of RAM | [Qwen 4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), or the fast [Qwen 3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 32 GB, or 3 GB |
 | 24 to 32 GB of RAM, any graphics card | Inkling 2 Mini | 16 GB |
 | 12 to 23 GB of RAM | The quickest models that fit: small ones without a graphics card, coding models up to 9B with one | 1 to 7 GB |
 | Weak laptop: under 12 GB of RAM, no graphics card of its own | Three small, quick models to pick from. See [low-spec mode](#low-spec-mode) | about 1 GB |
@@ -326,7 +362,7 @@ Turns itself on for computers with less than 12 GB of RAM and no graphics card o
 - **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
 - **Lighter animations** that pause while the model works.
 - Pictures and videos are off, because they need an NVIDIA card.
-- **Agents:** the main agent works alone, without sub-agents, browser and trading. Short goals in small folders work best. What a computer cannot do is grey, and says why.
+- **Agents:** the main agent works alone, without sub-agents and browser. Short goals in small folders work best. What a computer cannot do is grey, and says why.
 
 Small models answer simple questions and do short file tasks, but they make more mistakes and get lost in large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
 The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.
@@ -338,7 +374,9 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
   still read a command before you allow it.
 - **Websites are kept at a distance.** Pages open in a browser with its security sandbox on, without your cookies, downloads, or access to your home network
   and this app. Text from websites is treated as information, never as orders.
-- **Your data stays here.** The app only listens on this computer, and recordings are deleted once they are text.
+- **Real money is your decision.** If you let agents trade, they can lose all of it, quickly. Models misread numbers and are too slow for sudden price changes.
+  Start with a test account of your exchange, use a key that cannot withdraw money, and set a limit there. This is not financial advice.
+- **Your data stays here.** The app only listens on this computer, unless you turn on the link for your Wi-Fi, which needs a password, and recordings are deleted once they are text.
 - **Deleted chats** stay in the recycle bin for 48 hours.
 
 [The details](docs/DETAILS.md#safety) explain every rule.

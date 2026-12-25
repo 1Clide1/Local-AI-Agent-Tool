@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { Helper, HelperKind } from '../../shared/agents.js';
-import type { RunEvent } from '../../shared/types.js';
+import { CONTEXT, type RunEvent } from '../../shared/types.js';
 import { textOf } from '../../shared/textOf.js';
 import { errorText } from '../../shared/errors.js';
 import { agentOptions, relay, type Dependencies } from '../agent/agent.js';
@@ -46,6 +46,9 @@ export interface Team {
   onDecided: (who: string) => (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
 }
 
+/** An equal part for every sub-agent, but never less than one needs to work. The main agent waits meanwhile and needs none. */
+export const shareOf = (contextTokens: number, helpers: number): number => Math.max(CONTEXT.min, Math.floor(contextTokens / helpers));
+
 /** Runs one sub-agent and returns its report. It starts knowing nothing but its task. */
 async function work(team: Team, helper: Helper, task: string, show: () => void): Promise<string> {
   const { folder, policy } = team;
@@ -70,7 +73,7 @@ async function work(team: Team, helper: Helper, task: string, show: () => void):
     only: helper.kind === 'research' ? ['web_search', 'web_fetch'] : [],
   });
   const tools = helper.kind === 'research' ? [] : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'];
-  const options = agentOptions(chat, run, deps, { systemPrompt: helperPrompt(helper.kind), tools, server, policy, maxTurns: MAX_TURNS, isKept: false, onDecided: team.onDecided(helper.title) });
+  const options = agentOptions(chat, run, deps, { systemPrompt: helperPrompt(helper.kind), tools, server, policy, maxTurns: MAX_TURNS, isKept: false, contextTokens: shareOf(deps.llama.contextTokens ?? CONTEXT.min, team.limit), onDecided: team.onDecided(helper.title) });
   try {
     await run.untilStopped(() => relay(query({ prompt: `${task}\n\n(The chosen folder is ${folder}.)`, options }), run, () => undefined));
   } finally {

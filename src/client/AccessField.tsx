@@ -44,8 +44,8 @@ export function AccessField({ onError }: { onError: (e: Error) => void }) {
       <summary><b>Remote access</b> <span className="muted">{access.isOn ? (access.hosts.length ? `on, at ${access.hosts.join(', ')}` : 'password set, no address yet') : 'off, only this computer'}</span></summary>
       <div className="inside">
         <p className="small muted">
-          Use the app from your phone or another computer through a private tunnel such as Tailscale. The app itself never listens to the network, and
-          without a password it only answers here. The steps are in docs/SERVER.md.
+          With Tailscale, a private tunnel, your phone also reaches the app away from home, encrypted, and with the microphone and notifications.
+          The steps are in docs/SERVER.md. Without a password, the app only answers on this computer.
         </p>
         {access.isOn && (
           <div className="pair">

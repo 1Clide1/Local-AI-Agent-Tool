@@ -16,12 +16,23 @@ need action from you the first one.
 - iPhones and iPads get a look of glass, an app icon and start screens in Apple's format, and the logo of the intro reacts to a finger.
 - After an update, the app shows once what is new.
 - Every section greets with one sentence about its use and examples to start with.
-- Practice trading with pretend money at live Kraken prices, inside limits that only the user can change.
+- Text, pictures and videos share one chat. The app works out which one a message asks for, loads the right model by itself, and asks if it is not sure.
+- Pictures from reference pictures with FLUX.2 klein, and changes to the latest picture, such as "make it night".
+- Before a picture, the app works out what the words mean, says it back, and asks if something important is open.
+- The model search understands names, links and original models, and says why something cannot run here. Every model shows its speed on this computer.
+- Downloads show the speed, the time left and a small animation, and end with a check against Hugging Face.
+- Qwen 3.5 4B as the fast choice: about 95 tokens per second with a 128K context on an 8 GB card.
+- With a model that fits on the graphics card, the main agent and three sub-agents write at the same time, about three times as much as one alone.
+- Agents notice when they go in circles or repeat themselves, and end a round with their first report.
+- Sub-agents can use a small model of their own on graphics cards with 12 GB or more.
+- A warning when trading or money comes up. It blocks nothing.
+- A hint to close other programs before a model starts, with the memory that is free.
 - Remote access: a password, an optional code from an authenticator app, and named addresses for a private tunnel. Without a password, the app only
   answers on its own computer. `npm run password` and `npm run service` set up servers, and docs/SERVER.md has the steps.
 - Docker: `docker compose up` runs the app on a server, reachable only through Tailscale, without an open port and without extra rights.
 - The app opens in its own window, and a browser tab offers one click to get there. Its files are kept on the device and arrive packed, so it starts faster.
 - Notifications with a soft sound when an action needs approval or the agents are done, also with the app closed.
+- A link with a QR code opens the app on phones in the same Wi-Fi. It is off by default and always needs the password. The app offers it once.
 - The app fits phones and can go on the home screen of iPhones and Android phones.
 - Things that a computer cannot do are grey, with a red line and the reason.
 - Download a model: Settings and the chat find quantized models on Hugging Face by a description, a name or a link, and say who
@@ -32,6 +43,8 @@ need action from you the first one.
 - Small models get help with tools: a hint about the right one, shorter results, and no repeated calls.
 
 ### Changed
+- Every model starts with the largest context that costs no speed. Before, small models could be three times slower than necessary.
+- The video model comes ready-made as a GGUF file.
 - The app has two sections, Chat and Agents. Pictures and videos are part of Chat. Settings are sorted into sections.
 - What the model does is shown as a small tree, with sub-agents as branches. New text fades in, and changing between Chat and Agents has a soft movement.
 - The page draws long answers with far less work, and animations keep an even pace on every screen.
@@ -44,6 +57,8 @@ need action from you the first one.
 - The code follows the strictest ESLint rules for TypeScript, without the type `any`.
 
 ### Fixed
+- The page no longer scrolls past the message box.
+- Inkling 2 is found on Hugging Face again.
 - Web pages open with the browser's own security sandbox, which was off before.
 - The agents read the new page after a click, and no longer the one before, when the computer is busy.
 - More private addresses are refused, such as the ones where rented servers keep their secrets.

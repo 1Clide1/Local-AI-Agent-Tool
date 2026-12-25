@@ -87,6 +87,8 @@ const DEFAULTS: Settings = {
   lowSpec: 'auto',
   modelDrives: [],
   browserLinks: 'ask',
+  wifi: false,
+  phoneAsked: false,
   blurMature: 'ask',
   pictures: { interpret: true, askReference: true },
   media: DEFAULT_MEDIA,

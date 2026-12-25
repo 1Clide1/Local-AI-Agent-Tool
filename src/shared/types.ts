@@ -41,6 +41,10 @@ export interface Settings {
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Hide pictures and videos with mature content until they are clicked. Asked once, and then remembered. */
+  /** Phones on the same Wi-Fi may open the app. Only the computer itself can change this. */
+  wifi: boolean;
+  /** The app offered its use on a phone. */
+  phoneAsked: boolean;
   blurMature: 'ask' | 'on' | 'off';
   pictures: {
     /** Work out what a description means before making a picture, and ask if something important is open. */
@@ -126,12 +130,14 @@ export interface ModelInfo {
   defaultContext: number;
   /** Outside the app's own folder, so other programs may use it too. */
   isShared: boolean;
-  /** How much it wrote on this computer, once it was measured. */
-  tokensPerSecond?: number;
+  /** How much it writes on this computer: measured once it was used, and estimated before. */
+  tokensPerSecond: number;
+  isMeasured: boolean;
+  speed: Speed;
 }
 
 /** The context size for a model: the user's choice, or the model's default. */
-export function contextFor(model: ModelInfo, settings: Settings): number {
+export function contextFor(model: Pick<ModelInfo, 'id' | 'defaultContext' | 'maxContext'>, settings: Settings): number {
   return Math.min(settings.contexts[model.id] ?? model.defaultContext, model.maxContext);
 }
 
@@ -158,6 +164,8 @@ export type PackId = 'chat' | 'voice' | 'speaker' | 'image' | 'reference' | 'sil
 /** One feature with everything that has to be downloaded for it. */
 export interface SetupPack {
   id: PackId;
+  /** The main model's ID on Hugging Face. */
+  modelId?: string;
   name: string;
   detail: string;
   /** Rough size of the downloads. */
@@ -189,7 +197,7 @@ export interface SetupInfo {
   packs: SetupPack[];
 }
 
-/** Fast means at least 100 tokens per second. */
+/** Fast means at least 80 tokens per second. */
 export type Speed = 'fast' | 'medium' | 'slow';
 
 /** A quantized model on Hugging Face that runs on this computer. Its download link was checked. */
@@ -314,6 +322,8 @@ export interface Access {
   needsCode: boolean;
   /** Addresses of the private tunnel or proxy. */
   hosts: string[];
+  /** The link for phones on the same Wi-Fi. */
+  wifi: { isOn: boolean; url?: string; problem?: string; /** Name of a network that is not private, where the user has to allow the link first. */ asksFor?: string };
 }
 
 export interface Attachment {

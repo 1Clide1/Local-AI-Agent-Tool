@@ -17,7 +17,7 @@ export interface Machine {
 }
 
 /** From this many tokens per second on, a model counts as fast. */
-export const FAST_TOKENS = 100;
+export const FAST_TOKENS = 80;
 /** Below this, reading along gets tedious. */
 const SLOW_TOKENS = 14;
 
@@ -30,10 +30,12 @@ const CARD_BANDWIDTH: [card: RegExp, gbPerSecond: number][] = [
 ];
 const UNKNOWN_CARD = 300;
 /**
- * Writing reads the active part of the model once for every token. Measured on an RTX 3070: 80 tokens per second with a model of
- * 4.36 GB, so 78% of the memory's speed arrives.
+ * Writing reads the active part of the model once for every token, and then calculates for a moment. Measured on an RTX 3070: 80 tokens
+ * per second with Qwen 2.5 Coder (4.36 GB), 121 with Llama 3.2 (2.46 GB) and 95 with Qwen 3.5 (2.55 GB), which calculates longer.
  */
-const ARRIVES = 0.78;
+const ARRIVES = 0.86;
+const SECONDS_PER_TOKEN = 0.0014;
+const SECONDS_IF_HYBRID = 0.004;
 /** The same for models that share the work with RAM. Measured with Qwen 4 on DDR4: 42 tokens per second for 2.56 GB per token. */
 const SHARED_GB_PER_SECOND = 107;
 /** A model without experts reads everything that is not on the card from RAM. */
@@ -55,10 +57,12 @@ export function activeShare({ id, architecture = '', parameters }: Pick<HubModel
 export function estimateTokens(model: Pick<HubModel, 'id' | 'architecture' | 'parameters'>, bytes: number, machine: Machine): number {
   const gb = bytes / GIB;
   const share = activeShare(model);
+  const { architecture = '' } = model;
   const room = machine.gpuGb - GPU_RESERVE_GB;
   const card = (CARD_BANDWIDTH.find(([name]) => name.test(machine.gpu ?? ''))?.[1] ?? UNKNOWN_CARD) * ARRIVES;
   if (machine.gpuGb === 0 || machine.isLowSpec) return Math.round(PROCESSOR_GB_PER_SECOND / (gb * share));
-  if (gb <= room) return Math.round(card / (gb * share));
+  const pause = architecture.startsWith("qwen35") || /qwen3\.5/i.test(model.id) ? SECONDS_IF_HYBRID : SECONDS_PER_TOKEN;
+  if (gb <= room) return Math.round(1 / ((gb * share) / card + pause));
   if (share < 1) return Math.round(SHARED_GB_PER_SECOND / (gb * share));
   return Math.round(1 / (Math.max(room, 0) / card + (gb - Math.max(room, 0)) / RAM_GB_PER_SECOND));
 }

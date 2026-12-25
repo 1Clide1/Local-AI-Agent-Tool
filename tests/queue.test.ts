@@ -5,8 +5,8 @@ import { applyEvent, snapshot } from '../src/shared/transcript.js';
 import type { ChatMessage } from '../src/shared/types.js';
 import { endedEarly, nextStep, type Situation, type Waiting } from '../src/client/queue.js';
 
-const first: Waiting = { id: 'a', chatId: 'c', text: 'Hi', files: [], engine: 'chat' };
-const ready: Situation = { isBusy: false, isPaused: false, status: { engine: 'chat', model: { state: 'ready' } } };
+const first: Waiting = { id: 'a', chatId: 'c', text: 'Hi', files: [] };
+const ready: Situation = { isBusy: false, isPaused: false, status: { model: { state: 'ready' } } };
 
 test('the next message is sent only when the model is free', () => {
   assert.equal(nextStep(first, ready), 'send');
@@ -14,14 +14,9 @@ test('the next message is sent only when the model is free', () => {
   assert.equal(nextStep(first, { ...ready, isBusy: true }), 'wait');
   assert.equal(nextStep(first, { ...ready, isPaused: true }), 'wait');
   assert.equal(nextStep(first, { ...ready, status: undefined }), 'wait');
-  for (const state of ['starting', 'stopped', 'error'] as const) assert.equal(nextStep(first, { ...ready, status: { engine: 'chat', model: { state } } }), 'wait');
-});
-
-test('a question goes back to the chat model after a picture, and never becomes a picture', () => {
-  const picture = { ...ready, status: { engine: 'image' as const, model: { state: 'ready' as const } } };
-  assert.equal(nextStep(first, picture), 'switch');
-  assert.equal(nextStep(first, { ...picture, switchedFor: 'a' }), 'pause'); // switching did not work
-  assert.equal(nextStep({ ...first, engine: 'image' }, picture), 'send');
+  assert.equal(nextStep(first, { ...ready, status: { model: { state: 'starting' } } }), 'wait');
+  // The app then loads what the message needs.
+  assert.equal(nextStep(first, { ...ready, status: { model: { state: 'stopped' } } }), 'send');
 });
 
 test('a stopped or failed answer pauses the queue', () => {

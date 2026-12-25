@@ -1,8 +1,9 @@
 import type { EngineId } from '../shared/media.js';
+import { newId } from './newId.js';
 import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
 import { must } from '../shared/must.js';
 
-const PAGE = crypto.randomUUID();
+const PAGE = newId();
 /** Tells the server which pages are open, so that it can stop when the app's own window is closed. */
 const pageHeader = () => `${PAGE} ${document.hidden ? 'hidden' : 'visible'} ${matchMedia('(display-mode: standalone)').matches ? 'window' : 'tab'}`;
 
@@ -119,6 +120,7 @@ export const api = {
   desktop: () => json<{ isSaved: boolean }>('GET', '/api/desktop'),
   saveToDesktop: () => request('POST', '/api/desktop'),
   removeFromDesktop: () => request('DELETE', '/api/desktop'),
+  setWifi: (isOn: boolean, allowHere = false) => json<Access>('POST', '/api/access/wifi', { isOn, allowHere }),
   shutDown: () => request('POST', '/api/shut-down'),
   openAppWindow: () => request('POST', '/api/app-window'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),

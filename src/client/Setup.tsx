@@ -120,6 +120,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
               <b>{p.name}</b>
               <span className="small muted">
                 {obstacle(info.computer, p) ?? `${p.detail}. ${p.sizeGb} GB`}.{' '}
+                {p.modelId && <>Model ID: <a href={`https://huggingface.co/${p.modelId}`} target="_blank" rel="noreferrer">{p.modelId}</a>{' '}</>}
                 {p.blocked && <a href={p.blocked.url} target="_blank" rel="noreferrer">Official instructions</a>}
               </span>
             </span>

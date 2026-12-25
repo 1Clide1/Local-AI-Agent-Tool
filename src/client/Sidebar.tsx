@@ -22,6 +22,8 @@ interface Props {
   onRemoveChat: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
   onBinEmptied: () => void;
+  /** Only on the computer that runs the app. A phone is already where this leads. */
+  onPhone?: () => void;
   onError: (e: Error) => void;
 }
 
@@ -41,7 +43,7 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
 }
 
 /** Pages, recent chats, downloads, and what the context and the computer are doing. */
-export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onBinEmptied, onError }: Props) {
+export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onBinEmptied, onPhone, onError }: Props) {
   const isAgents = view === 'agents';
   const [renaming, setRenaming] = useState<string>();
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
@@ -55,6 +57,7 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
       <button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}>Saved pages</button>
       <RecycleBinButton isOpen={view === 'recycle'} onOpen={() => onView('recycle')} onEmptied={onBinEmptied} onError={onError} />
       <button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}>Settings</button>
+      {onPhone && <button onClick={onPhone}>Use on your phone</button>}
       <h2>{isAgents ? 'Agent history' : 'Recents'}</h2>
       <div className="recents">
         {chats.map((c) => (

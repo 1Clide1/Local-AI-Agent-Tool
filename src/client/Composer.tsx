@@ -1,6 +1,7 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import { ENGINE_LABELS, MEDIA_WORDS, type MediaKind, type MediaSettings } from '../shared/media.js';
+import type { MediaKind, MediaSettings } from '../shared/media.js';
 import type { Attachment, Status } from '../shared/types.js';
+import { canSend } from './canSend.js';
 import { MediaOptions } from './MediaOptions.js';
 import { MicButton } from './MicButton.js';
 
@@ -20,16 +21,15 @@ interface Props {
   onSend: (text?: string, isSpoken?: boolean) => void;
   onStop: () => void;
   onMediaSettings: (settings: MediaSettings) => void;
-  onBackToChat: () => void;
   onError: (e: Error) => void;
 }
 
 /** The message box: typing, dropping and pasting files, speaking, and the picture and video options. */
 export function Composer(props: Props) {
-  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onMediaSettings, onBackToChat, onError } = props;
+  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onMediaSettings, onError } = props;
   const [isDropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const isReady = status?.model.state === 'ready';
+  const isReady = canSend(status, isBusy);
   /** The message has to wait for the current answer or for the model to load. */
   const mustWait = isBusy || status?.model.state === 'starting';
 
@@ -63,12 +63,6 @@ export function Composer(props: Props) {
 
   return (
     <div className="composer">
-      {media && (isReady || status?.model.state === 'starting') && !isBusy && (
-        <p className="small muted engine-note">
-          Messages make {MEDIA_WORDS[media]}s now. The chat model is off.
-          <button className="small outline" onClick={onBackToChat}>Switch back to {ENGINE_LABELS.chat.toLowerCase()}</button>
-        </p>
-      )}
       <div className={isDropping ? 'box drop' : 'box'} onDragOver={onDragOver} onDragLeave={() => setDropping(false)} onDrop={onDrop}>
         {attachments.length > 0 && (
           <div className="chips">
@@ -82,7 +76,7 @@ export function Composer(props: Props) {
         )}
         <textarea
           aria-label="Message"
-          placeholder={media ? `Describe the ${MEDIA_WORDS[media]} you want` : 'Ask anything, or drop files here'}
+          placeholder={status && (status.mediaInstalled.image || status.mediaInstalled.video) ? 'Ask anything, or describe a picture or video' : 'Ask anything, or drop files here'}
           value={draft}
           onChange={(e) => onDraft(e.target.value)}
           onKeyDown={onKeyDown}
@@ -99,11 +93,8 @@ export function Composer(props: Props) {
               e.target.value = '';
             }}
           />
-          {media && status ? (
-            <MediaOptions kind={media} settings={status.settings.media} onChange={onMediaSettings} />
-          ) : (
-            <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
-          )}
+          <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
+          {media && status && <MediaOptions kind={media} settings={status.settings.media} onChange={onMediaSettings} />}
           {status?.speech && status.settings.voice && <MicButton onText={onSpoken} onError={onError} />}
           <span className="grow" />
           {isAnswering && <button className="outline" onClick={onStop}>Stop</button>}
@@ -114,7 +105,7 @@ export function Composer(props: Props) {
               disabled={!draft.trim() || !(isReady || mustWait)}
               onClick={() => onSend()}
             >
-              {mustWait ? 'Queue' : media ? 'Create' : 'Send'}
+              {mustWait ? 'Queue' : 'Send'}
             </button>
           )}
         </div>

@@ -15,7 +15,7 @@ import { modelDownloads } from '../hub/modelDownloads.js';
 import { findModels, whyNothing } from '../hub/suggest.js';
 import { installPacks, readMachine } from '../setup/setup.js';
 import { findSpeaker } from '../speech/speaker.js';
-import { MEDIA_NAMES, MEDIA_WORDS } from '../../shared/media.js';
+import { MEDIA_NAMES } from '../../shared/media.js';
 import type { MediaOrder } from '../media/createMedia.js';
 import { isInstalled } from '../media/mediaModels.js';
 import { writableDrives } from '../library/drives.js';
@@ -33,6 +33,7 @@ import { MEDIA, downloadMedia } from '../web/media.js';
 import { MAX_NOTE_CHARS } from '../memory/memory.js';
 import { FEATURE_NAMES, type Switches } from './features.js';
 import { MORE_TOOLS, PREFIX, realCall } from './moreTools.js';
+import { askForKind } from '../media/route.js';
 import type { Run } from './run.js';
 
 /** About 4,000 tokens, which fits the smallest context's limit for tool results. Longer pages are read in parts to protect the context window. */
@@ -62,7 +63,7 @@ const BLOCKED_SITE =
   'Answer from the search snippets, say that you only saw snippets, and give the user the link.';
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
-const SPEED_LABELS: Record<Speed, string> = { fast: 'Fast', medium: 'Quick enough to read along', slow: 'Slow' };
+const SPEED_LABELS: Record<Speed, string> = { fast: 'Fast', medium: 'Quick enough to read along', slow: 'Too slow here, advise the user not to download it' };
 const STARTED = 'The download has started. Its progress is in the sidebar, and the model appears in the model list when it is done.';
 
 /** One line about a model, with who made the smaller version. */
@@ -281,17 +282,14 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
     ),
     define(
       'create_media',
-      'Make a new picture or video from a description. Runs on another engine, so the app asks the user to switch first. Describe the scene in one or two detailed English sentences.',
-      { kind: z.enum(['image', 'video']), prompt: z.string().min(1).max(2000) },
+      'Make a new picture or video when the user wants one. Work out what they mean, and describe the scene in two to four detailed English sentences: subject, number of things, positions, setting, light, style. If a detail that changes the whole picture is missing, ask the user in text first. If you cannot tell whether they want text, a picture or a video, use kind "unsure".',
+      { kind: z.enum(['image', 'video', 'unsure']), prompt: z.string().min(1).max(2000) },
       async ({ kind, prompt }) => {
-        if (!orderMedia || !isInstalled(kind)) return ok(`The engine for this is not installed.`);
-        const answer = await run.ask(
-          `Switch engines to make this ${MEDIA_WORDS[kind]}?`,
-          `${prompt}\n\n${llama.model?.id ?? 'The chat model'} is turned off and the engine for this is loaded, because both do not fit on the graphics card. Your chat model and its settings are remembered, so you can switch back with one click.`,
-          [{ value: 'yes', label: 'Switch and make it' }, { value: 'no', label: 'Stay in chat' }],
-        );
-        if (answer !== 'yes') return ok('The user wants to stay in chat. Nothing was made.');
-        orderMedia({ kind, prompt });
+        const picked = kind === 'unsure' ? await askForKind(run, prompt) : kind;
+        if (picked === 'text') return ok('The user wants a text. Answer in text.');
+        if (!picked) return ok('The user cancelled. Nothing was made.');
+        if (!orderMedia || !isInstalled(picked)) return ok(`The engine for this is not installed. The user can add it in Settings, under Models.`);
+        orderMedia({ kind: picked, prompt });
         return ok('Agreed. The app makes it as soon as your reply ends. Finish with one short sentence saying that it is being made now. Do not say it is done.');
       },
     ),

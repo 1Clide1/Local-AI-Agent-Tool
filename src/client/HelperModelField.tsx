@@ -1,5 +1,6 @@
-import { helperLimit, helperModels, type AgentSettings } from '../shared/agents.js';
+import { NO_HELPER_MODEL, canUseTwoModels, helperLimit, helperModels, type AgentSettings } from '../shared/agents.js';
 import type { Status } from '../shared/types.js';
+import { Unavailable } from './Unavailable.js';
 
 interface Props {
   agents: AgentSettings;
@@ -11,13 +12,17 @@ interface Props {
 export function HelperModelField({ agents, status, onChange }: Props) {
   const { settings, models } = status;
   if (helperLimit(settings) === 0) return null;
+  const title = 'Model of the sub-agents';
+  if (!canUseTwoModels(settings)) {
+    return <Unavailable reason={NO_HELPER_MODEL}><span className="field"><span>{title}<span className="small muted"> They use the model of the main agent.</span></span></span></Unavailable>;
+  }
   const main = status.engine === 'chat' ? status.model.id ?? settings.lastModel : settings.lastModel;
   const choices = helperModels(models, settings, main);
   const chosen = choices.some((m) => m.id === agents.helperModel) ? agents.helperModel : '';
   return (
     <label className="field">
       <span>
-        Model of the sub-agents
+        {title}
         <p className="small muted">
           {choices.length > 0
             ? 'The same model gives the best results. A small one of its own answers faster and leaves less room for the main model, which gets slower. Changing this loads the model again.'
@@ -26,7 +31,7 @@ export function HelperModelField({ agents, status, onChange }: Props) {
       </span>
       <select value={chosen} disabled={choices.length === 0 || !!status.mission} onChange={(e) => onChange({ ...agents, helperModel: e.target.value || undefined })}>
         <option value="">Same as the main agent (recommended)</option>
-        {choices.map((m) => <option key={m.id} value={m.id}>{m.id}{m.tokensPerSecond ? `, ${m.tokensPerSecond} tokens per second` : ''}</option>)}
+        {choices.map((m) => <option key={m.id} value={m.id}>{m.id}, {m.isMeasured ? '' : 'about '}{m.tokensPerSecond} tokens per second</option>)}
       </select>
     </label>
   );

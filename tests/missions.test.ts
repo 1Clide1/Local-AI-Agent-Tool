@@ -40,6 +40,12 @@ test('does not believe the agent without proof', async () => {
   assert.match(prompts[1] ?? '', /shows no seconds/);
 });
 
+test('asks the user when the second look keeps doubting, instead of doing the work again and again', async () => {
+  const { mission, checks } = await play([REACHED], [false]);
+  assert.deepEqual([mission.state, checks], ['needs-you', 3]);
+  assert.match(mission.note ?? '', /shows no seconds/);
+});
+
 test('reads a verdict that was cut off at the end', () => {
   assert.deepEqual(readVerdict('{"reached": false, "missing": "the seconds, and the al'), { reached: false, missing: 'the seconds, and the al' });
   assert.deepEqual(readVerdict('{"reached":true,"missing":""}'), { reached: true, missing: '' });

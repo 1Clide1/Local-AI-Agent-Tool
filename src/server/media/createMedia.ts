@@ -1,9 +1,13 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { MEDIA_WORDS, type MediaKind } from '../../shared/media.js';
 import type { ChatMessage, PromptOption, Settings } from '../../shared/types.js';
-import type { Run } from '../agent/run.js';
+import { MAX_PICTURES, type Run } from '../agent/run.js';
+import { UPLOADS_DIR } from '../config.js';
 import type { Engines } from '../engines.js';
 import { MODEL_NAMES, isModelInstalled, type MediaModel } from './mediaModels.js';
 import { addPreview, addSilentCopy } from './creations.js';
+import type { Interpreter } from './interpret.js';
 import { judgePrompt } from './mature.js';
 
 export interface MediaOrder {
@@ -40,20 +44,24 @@ export interface Assistant {
   interpreter?: Interpreter;
   /** Pictures that the user attached to the message. */
   attached?: string[];
+  /** The latest picture of this chat, if the user wants to change it. */
+  last?: string;
   /** Ask for reference pictures first, and how to stop asking. */
   asksReference?: boolean;
   stopAsking?: () => void;
 }
 
+const DECIDE = 'You decide';
 const PICTURE = /\.(png|jpe?g|webp)$/i;
 
 /** Reads the reference pictures: attached ones, or the ones that the user picks when asked. Undefined if the user cancelled. */
-async function findReferences(chatId: string, run: Run, { attached = [], asksReference, stopAsking }: Assistant): Promise<Buffer[] | undefined> {
+async function findReferences(chatId: string, run: Run, { attached = [], last, asksReference, stopAsking }: Assistant): Promise<Buffer[] | undefined> {
   let files = attached.filter((file) => PICTURE.test(file));
   if (!isModelInstalled('reference')) {
     if (files.length > 0) run.emit({ type: 'notice', text: 'Reference pictures need FLUX.2 klein. Download it in Settings, under Models, in the features. This picture is made from your words only.' });
     return [];
   }
+  if (files.length === 0 && last) return [await readFile(last)];
   if (files.length === 0 && asksReference) {
     const { answer, files: picked } = await run.askWithPictures('Do you have a reference picture?', 'The new picture can keep a person, a thing or a style from it, or change something on it.', [
       { value: 'add', label: 'Add pictures', detail: 'Up to 4.', picksPictures: true },
@@ -87,10 +95,10 @@ async function understand(kind: MediaKind, wish: string, references: number, run
     run.abort.signal.throwIfAborted();
     console.warn('Could not read the description:', error);
     return wish;
+  } finally {
+    await interpreter.release();
   }
 }
-const DECIDE = 'You decide';
-
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
 export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>, { kind, prompt: wish }: MediaOrder, chatId: string, run: Run, saving: Blur, assistant: Assistant = {}): Promise<void> {
   const references = kind === 'image' ? await findReferences(chatId, run, assistant) : [];
@@ -143,7 +151,7 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     prompt,
     (progress) => run.emit({ type: 'progress', ...progress }),
     () => {
-      if (!wasLoaded) run.emit({ type: 'notice', text: `${MODEL_NAMES[model]} is loaded and ready. The chat model is off until you switch back.` });
+      if (!wasLoaded) run.emit({ type: 'notice', text: `${MODEL_NAMES[model]} is loaded and ready.` });
     },
     run.abort.signal,
     references,
