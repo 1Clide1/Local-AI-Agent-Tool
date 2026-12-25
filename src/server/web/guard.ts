@@ -30,12 +30,16 @@ export function assertPublicUrl(raw: string): URL {
 /** DNS lookup used for the actual connection, so a name cannot resolve to a LAN address. */
 export const publicLookup: LookupFunction = (hostname, options, callback) => {
   lookup(hostname, { ...options, all: true }, (error, addresses) => {
-    if (error) return callback(error, '', 0);
+    if (error) {
+      callback(error, '', 0);
+      return;
+    }
     const first = addresses[0];
     if (!first || addresses.some((a) => isPrivateAddress(a.address))) {
-      return callback(new Error(`${hostname} resolves to a private network address`), '', 0);
+      callback(new Error(`${hostname} resolves to a private network address`), '', 0);
+      return;
     }
-    if (options.all) return (callback as (e: null, a: typeof addresses) => void)(null, addresses);
-    callback(null, first.address, first.family);
+    if (options.all) (callback as (e: null, a: typeof addresses) => void)(null, addresses);
+    else callback(null, first.address, first.family);
   });
 };

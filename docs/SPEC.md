@@ -114,8 +114,8 @@ What the owner asked for, in the order it was asked. Later items override earlie
 78. Chat models are chosen for coding first, including small ones, and otherwise only for finance. Suggestions and the
     first setup follow this. Models for pictures, video and voice belong to their own features.
 79. Qwen 4 is the default model. The first setup preselects it, unless the computer cannot run it.
-    Then Inkling 2 Mini is preselected. If both fit, the user picks one of them. A weak computer, such as a laptop with
-    4 GB of RAM and no graphics card, gets the best small model that fits, and is told what to expect.
+    Then Inkling 2 Mini is preselected. If both fit, the user picks one of them. A weak computer gets small
+    models instead (item 96), and is told what to expect.
 80. After the first answer, the app asks once whether to save it to the desktop. The README starts with how
     the app works, step by step, with pictures and GIFs.
 81. The setup works on Windows, Linux and macOS. It detects the system and the hardware, downloads the matching engine, links to
@@ -138,3 +138,10 @@ What the owner asked for, in the order it was asked. Later items override earlie
 92. While the model works, more messages can be sent, also in other chats. They wait in a queue and are answered one after another,
     so that the model keeps working. A stop or an error pauses the queue. Each message can be removed.
 93. The intro shows the logo for about 5 seconds. Parts that the mouse touches fly off the screen. Settings can play it again.
+94. Models to download are searched live on Hugging Face. Anyone who quantizes models counts, and Unsloth's versions come first.
+    The app and the chat model find models by a description, and always say which person or group quantized them.
+95. Download links are kept in a file. Each leads to one exact version, and is checked for size and fingerprint before use.
+96. Low-spec mode turns itself on for weak computers, such as a laptop with an AMD Ryzen APU and 7 GB of RAM. The setup offers three
+    quick models with about 2 billion parameters that can use tools, never 4 or more. The most used tools come first, animations
+    are lighter, and tools that such a computer cannot run are off.
+97. ESLint uses its strictest TypeScript rules. The type `any` is not used anywhere.

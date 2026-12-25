@@ -5,14 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { isLowSpec } from '../../shared/lowSpec.js';
 import type { Computer, PackId, SetupInfo, SetupPack, SuggestedModel } from '../../shared/types.js';
 import { DATA_DIR, MODELS_DIR, ROOT, loadSettings, saveSettings } from '../config.js';
-import { listFiles, lookUpFile, partsOf, type HubFile } from '../hub/huggingFace.js';
+import { latestRevision, listFiles, lookUpFile, type HubFile } from '../hub/huggingFace.js';
+import { modelLinks } from '../hub/modelLinks.js';
 import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
-import { bestVersion, suggestModels, type Machine } from '../hub/suggest.js';
+import { TESTED_SMALL, bestVersion, smallModels, suggestModels, type Machine } from '../hub/suggest.js';
 import { SYSTEM, SYSTEM_NAMES, programName } from '../platform.js';
 import { readGraphics, readRam } from '../llama/hardware.js';
-import { downloadReliably } from '../web/fetcher.js';
+import { HttpStatusError, downloadReliably } from '../web/fetcher.js';
 import { ENGINES, PACKS, llamaArchives, type Archive, type Engine, type ModelFile, type Pack } from './packs.js';
 
 const run = promisify(execFile);
@@ -20,17 +22,11 @@ const GB = 1024 ** 3;
 const RESERVE_GB = 2;
 /** Windows' own version also unpacks .zip files, unlike the one that comes with Git. */
 const TAR = SYSTEM === 'windows' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar';
-/** The app's own choices, largest first. The first one that fits this computer is preselected. */
-const DEFAULTS: { repo: string; note: string; isSmall?: boolean }[] = [
+/** The app's own choices for computers with enough memory, best first. The first one that fits this computer is preselected. */
+const DEFAULTS = [
   { repo: 'unsloth/Qwen4-35B-A3B-GGUF', note: 'The app is tuned for it. Best for long coding sessions.' },
   { repo: 'unsloth/Inkling-2-Mini-GGUF', note: 'Strong at code, and needs half the memory of Qwen 4.' },
-  { repo: 'unsloth/Ornith-1.0-9B-GGUF', note: 'A small model made for coding.', isSmall: true },
-  { repo: 'unsloth/Qwen3.5-4B-GGUF', note: 'For laptops with 8 GB of RAM. Good for questions and small scripts.', isSmall: true },
-  { repo: 'unsloth/Qwen3.5-2B-GGUF', note: 'For laptops with 4 GB of RAM. Good for simple questions and short scripts.', isSmall: true },
-  { repo: 'unsloth/Qwen3.5-0.8B-GGUF', note: 'The smallest. Quick, but makes many mistakes.', isSmall: true },
 ];
-/** How many of them to offer. */
-const MAX_DEFAULTS = 2;
 const MAX_SUGGESTIONS = 6;
 
 /** Reads what this computer has and remembers it. */
@@ -49,6 +45,12 @@ export async function readComputer(): Promise<Computer> {
   return computer;
 }
 
+/** What this computer can run, with the user's choice about low-spec mode. */
+export async function readMachine(): Promise<Computer & Machine> {
+  const computer = await readComputer();
+  return { ...computer, isLowSpec: isLowSpec(loadSettings()) };
+}
+
 const hasNvidia = ({ gpu, isShared }: Computer) => !!gpu && !isShared;
 
 /** The ready-made engines are built on Ubuntu 24.04 and need its system library or a later one. */
@@ -63,8 +65,9 @@ export function isTooOld(version = (process.report.getReport() as { header?: { g
 
 /** Why a feature cannot be downloaded on this computer, if so. */
 function blockedPack({ engines, systems }: Pack, computer: Computer): SetupPack['blocked'] {
-  if (systems && !systems.includes(SYSTEM)) return { reason: `Only on Windows so far`, url: ENGINES[engines[0]!].help };
-  if (SYSTEM === 'linux' && isTooOld()) return { reason: 'The ready-made engine needs a newer Linux, such as Ubuntu 24.04. You can build it yourself', url: ENGINES[engines[0]!].help };
+  const { help } = ENGINES[engines[0] ?? 'llama'];
+  if (systems && !systems.includes(SYSTEM)) return { reason: `Only on Windows so far`, url: help };
+  if (SYSTEM === 'linux' && isTooOld()) return { reason: 'The ready-made engine needs a newer Linux, such as Ubuntu 24.04. You can build it yourself', url: help };
   const missing = engines.find((e) => !(e === 'llama' ? llamaArchives(hasNvidia(computer)) : (ENGINES[e] as Engine).archives));
   return missing && { reason: `${ENGINES[missing].name} has no ready-made version for ${computer.system} on this processor`, url: ENGINES[missing].help };
 }
@@ -84,31 +87,42 @@ export async function setupInfo(hasChatModel: boolean): Promise<SetupInfo> {
   };
 }
 
-/** Looks for a good version of the defaults, and stops once enough of them fit. */
+/** The defaults that fit, with checked links. */
 async function findDefaults(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
-  const found: SuggestedModel[] = [];
-  for (const { repo, note, isSmall } of DEFAULTS) {
-    // Tries twice, because a short hiccup must not change which model is preselected.
-    const files = await listFiles(repo, signal).catch(() => listFiles(repo, signal));
-    const version = bestVersion({ id: repo, downloads: 0, createdAt: '', architecture: isSmall ? 'dense' : 'moe', usesTools: true }, files, machine);
-    if (version) found.push({ ...version, note, ...(isSmall ? { isSmall } : {}) });
-    if (found.length === MAX_DEFAULTS) break;
-  }
-  return found;
+  const found = await Promise.all(DEFAULTS.map(async ({ repo, note }): Promise<SuggestedModel | undefined> => {
+    const revision = await latestRevision(repo, signal);
+    const model = { id: repo, revision, downloads: 0, createdAt: '', architecture: 'moe', parameters: 0, topics: [], isUsable: true };
+    const version = bestVersion(model, await listFiles(repo, signal, revision), machine);
+    if (!version) return undefined;
+    await modelLinks.resolve(repo, version.file, { signal, revision });
+    return { ...version, note };
+  }));
+  return found.filter((m) => m !== undefined);
+}
+
+/** Three quick models with about 2 billion parameters, for laptops with little RAM and no graphics card. */
+async function findSmall(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
+  return (await smallModels(machine, signal)).map((model) => ({ ...model, note: TESTED_SMALL.get(model.repo) ?? 'Popular on Hugging Face. Not tested in this app yet.', isSmall: true }));
 }
 
 /** Chat models for this computer: the defaults that fit, then what Hugging Face offers for code, and one for finance. */
 export async function recommendModels(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
-  const answers = await Promise.allSettled([findDefaults(machine, signal), suggestModels('coding', machine, signal), suggestModels('finance', machine, signal)]);
-  const lists: SuggestedModel[][] = answers.map((a) => (a.status === 'fulfilled' ? a.value : []));
-  if (answers.some((a) => a.status === 'rejected' && (a.reason as { status?: number }).status === 429)) {
+  const searches = machine.isLowSpec
+    ? [findSmall(machine, signal)]
+    : [findDefaults(machine, signal), suggestModels('coding', machine, signal), suggestModels('finance', machine, signal)];
+  const answers = await Promise.allSettled(searches);
+  if (answers.some((a) => a.status === 'rejected' && a.reason instanceof HttpStatusError && a.reason.status === 429)) {
     throw new Error('Hugging Face got too many requests from this internet connection. Try again in five minutes.');
   }
   if (answers.every((a) => a.status === 'rejected')) throw new Error('Could not reach Hugging Face. Check the internet connection and try again.');
-  if (lists.every((l) => l.length === 0)) throw new Error('No model that can use tools fits in the memory of this computer.');
-  const [first = [], coding = [], finance = []] = lists;
+  const lists: SuggestedModel[][] = answers.map((a) => (a.status === 'fulfilled' ? a.value : []));
+  const [chosen = [], coding = [], finance = []] = lists;
+  // Without a graphics card, a middling computer has enough memory for larger models, but they would be slow.
+  const first = chosen.length > 0 ? chosen : await findSmall(machine, signal);
   const forCode = [...first, ...coding.filter((c) => !first.some((f) => f.repo === c.repo))];
-  return [...forCode.slice(0, MAX_SUGGESTIONS - 1), ...finance.slice(0, 1)];
+  const models = [...forCode.slice(0, MAX_SUGGESTIONS - 1), ...finance.slice(0, 1)];
+  if (models.length === 0) throw new Error('No model that can use tools fits in the memory of this computer.');
+  return models;
 }
 
 const releaseSchema = z.object({
@@ -169,9 +183,9 @@ export async function installPacks(ids: PackId[], model: ChatModelChoice | undef
     const [zips, sources, chatFiles] = await Promise.all([
       Promise.all(engines.map(async (engine) => ({ engine, archives: await archivesOf(engine, signal) }))),
       Promise.all(files.map(async (f) => ({ ...f, source: await lookUpFile(f.repo, f.path, signal) }))),
-      model ? listFiles(model.repo, signal).then((all) => partsOf(all, model.file)) : [],
+      // Checked again right before the download, however new the saved link is.
+      model ? modelLinks.resolve(model.repo, model.file, { signal, isStrict: true }) : [],
     ]);
-    if (model && chatFiles.length === 0) throw new Error('That model is no longer on Hugging Face');
     const all: { bytes: number }[] = [...zips.flatMap((z) => z.archives), ...sources.map((s) => s.source), ...chatFiles];
     status.totalBytes = all.reduce((sum, f) => sum + f.bytes, 0);
     const disk = await statfs(ROOT);
@@ -198,8 +212,8 @@ export async function installPacks(ids: PackId[], model: ChatModelChoice | undef
       await rm(temporary, { recursive: true, force: true });
     }
     for (const { source, to, convertTo } of sources) await fetchModelFile(downloads, source, { to, convertTo }, status, signal);
-    const folder = model && path.join(MODELS_DIR, path.posix.basename(model.repo));
-    for (const part of chatFiles) await fetchModelFile(downloads, part, { to: path.join(folder!, path.posix.basename(part.path)) }, status, signal);
+    const folder = path.join(MODELS_DIR, model ? path.posix.basename(model.repo) : '');
+    for (const part of chatFiles) await fetchModelFile(downloads, part, { to: path.join(folder, path.posix.basename(part.path)) }, status, signal);
     status.name = 'Setup';
   });
 }

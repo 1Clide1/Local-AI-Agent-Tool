@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Settings } from '../shared/types.js';
 import { api } from './api.js';
+import { toError } from '../shared/errors.js';
 
 interface Props {
   onAnswered: (change: Partial<Settings>) => void;
@@ -15,13 +16,13 @@ export function DesktopOffer({ onAnswered, onError }: Props) {
     api.desktop().then(({ isSaved }) => setState(isSaved ? undefined : 'asking'), onError);
   }, [onError]);
   useEffect(() => {
-    if (state && !dialog.current!.open) dialog.current!.showModal();
+    if (state && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [state]);
   const close = () => onAnswered({ desktopAsked: true });
   const save = () => {
     setState('saving');
-    api.saveToDesktop().then(() => setState('saved'), (error: Error) => {
-      onError(error);
+    api.saveToDesktop().then(() => setState('saved'), (error: unknown) => {
+      onError(toError(error));
       close();
     });
   };

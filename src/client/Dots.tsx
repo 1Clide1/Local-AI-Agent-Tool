@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
+import { effects } from './effects.js';
+import { must } from '../shared/must.js';
 
 const COUNT = 5;
 /** How long each motion lasts, and how much of that is spent gliding into the next one. */
 const MOTION_MS = 3200;
 const GLIDE_MS = 700;
 /** The model is using the graphics card, so draw no more often than needed. */
-const FRAME_MS = 1000 / 30;
+const frameMs = () => 1000 / (effects.isLight ? 12 : 30);
 
 interface Dot {
   x: number;
@@ -40,16 +42,17 @@ const MOTIONS: Motion[] = [
   },
 ];
 
+const motionAt = (step: number): Motion => must(MOTIONS[step % MOTIONS.length], 'movement');
 const mix = (a: number, b: number, share: number) => a + (b - a) * share;
 const ease = (share: number) => share * share * (3 - 2 * share);
 
 /** Position of a dot after `ms`, gliding from one motion into the next. */
 export function dotAt(i: number, ms: number): Dot {
   const step = Math.floor(ms / MOTION_MS);
-  const current = MOTIONS[step % MOTIONS.length]!(i, ms / 1000);
+  const current = motionAt(step)(i, ms / 1000);
   const gliding = (ms % MOTION_MS) - (MOTION_MS - GLIDE_MS);
   if (gliding <= 0) return current;
-  const next = MOTIONS[(step + 1) % MOTIONS.length]!(i, ms / 1000);
+  const next = motionAt(step + 1)(i, ms / 1000);
   const share = ease(gliding / GLIDE_MS);
   return { x: mix(current.x, next.x, share), y: mix(current.y, next.y, share), r: mix(current.r, next.r, share) };
 }
@@ -58,7 +61,7 @@ export function dotAt(i: number, ms: number): Dot {
 export function Dots({ size }: { size: number }) {
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => {
-    const circles = [...svg.current!.querySelectorAll('circle')];
+    const circles = [...(svg.current?.querySelectorAll('circle') ?? [])];
     const place = (ms: number) => {
       circles.forEach((circle, i) => {
         const { x, y, r } = dotAt(i, ms);
@@ -74,7 +77,7 @@ export function Dots({ size }: { size: number }) {
     const started = performance.now();
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
-      if (now - drawn < FRAME_MS) return;
+      if (now - drawn < frameMs()) return;
       drawn = now;
       // The time of a frame can lie slightly before the moment this effect ran.
       place(Math.max(0, now - started));

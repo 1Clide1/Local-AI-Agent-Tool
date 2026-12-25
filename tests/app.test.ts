@@ -24,6 +24,7 @@ import { Library } from '../src/server/library/library.js';
 import { LlamaServer } from '../src/server/llama/llamaServer.js';
 import { compactAtPercent } from '../src/shared/types.js';
 import type { Chat, RecycleBin, RunEvent } from '../src/shared/types.js';
+import { must } from '../src/shared/must.js';
 
 let dir: string;
 let folder: string;
@@ -46,7 +47,7 @@ before(async () => {
     library: new Library(async () => [dir]),
     llama,
     engines: new Engines(llama, new MediaServer(), async () => [], loadSettings),
-    shutDown: () => void shutDowns++,
+    shutDown: () => { shutDowns++; },
     answer: async (chat, prompt, run) => {
       chat.sessionId = 'session-1';
       run.emit({ type: 'text', text: `You said ${prompt}. ` });
@@ -76,7 +77,7 @@ async function* events(response: Response): AsyncGenerator<RunEvent> {
   for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
     buffer += decoder.decode(chunk, { stream: true });
     const lines = buffer.split('\n');
-    buffer = lines.pop()!;
+    buffer = lines.pop() ?? '';
     for (const line of lines) yield JSON.parse(line) as RunEvent;
   }
 }
@@ -215,11 +216,11 @@ test('saves a picture only when the user agrees, and remembers the answer', asyn
   const name = await addPreview(id, 'image', 'a cat', Buffer.from('picture'));
   const saved = path.join(CREATIONS_DIR, name);
   try {
-    const chat = (await store.get(id))!;
+    const chat = must(await store.get(id), 'chat');
     chat.messages.push({ role: 'assistant', parts: [{ type: 'media', kind: 'image', name, prompt: 'a cat' }] });
     await store.save(chat);
     const answer = (save: boolean, file = name) => post(`/api/chats/${id}/creations/${file}`, { save });
-    const remembered = async () => (await readChat(id)).messages[0]!.parts[0];
+    const remembered = async () => (await readChat(id)).messages[0]?.parts[0];
 
     assert.equal((await answer(false)).status, 204);
     assert.equal(existsSync(saved), false);
@@ -244,9 +245,9 @@ test('lists models with their size and drive', async () => {
   const file = path.join(folder, 'model.gguf');
   await writeFile(file, Buffer.alloc(1024));
   const { models, drives } = await listAllModels([{ id: 'model', parts: [file], isShared: false }]);
-  const listed = models.find((m) => m.name === 'model')!;
+  const listed = must(models.find((m) => m.name === 'model'), 'model');
   assert.deepEqual(listed, { id: 'chat:model', name: 'model', use: 'Chat', kind: 'chat', isShared: false, sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root });
-  assert.ok(drives.find((d) => d.root === listed.drive)!.freeGb > 0);
+  assert.ok(must(drives.find((d) => d.root === listed.drive), 'drive').freeGb > 0);
 });
 
 test('stopping frees the model even if the agent is slow to finish', async () => {
@@ -263,7 +264,7 @@ test('stopping frees the model even if the agent is slow to finish', async () =>
 
 test('the agent never inherits a real Anthropic key', () => {
   process.env.ANTHROPIC_API_KEY = 'real';
-  const env = agentEnv({ url: 'http://127.0.0.1:1', apiKey: 'local' }, 65536, { thinking: false });
+  const env = agentEnv({ url: 'http://127.0.0.1:1', apiKey: 'local' }, 65536, { thinking: false, lowSpec: 'off' });
   delete process.env.ANTHROPIC_API_KEY;
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1');

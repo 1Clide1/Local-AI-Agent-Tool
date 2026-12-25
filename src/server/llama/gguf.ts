@@ -30,6 +30,7 @@ function parseFacts(data: Buffer): ModelFacts {
   const u32 = () => data.readUInt32LE((offset += 4) - 4);
   const u64 = () => Number(data.readBigUInt64LE((offset += 8) - 8));
   const skip = (type: number): void => {
+    const size = FIXED_SIZE[type];
     if (type === 8) {
       // Read the length first: `offset += u64()` would use the offset from before the read.
       const length = u64();
@@ -37,9 +38,10 @@ function parseFacts(data: Buffer): ModelFacts {
     } else if (type === 9) {
       const item = u32();
       const count = u64();
-      if (item in FIXED_SIZE) offset += FIXED_SIZE[item]! * count;
+      const itemSize = FIXED_SIZE[item];
+      if (itemSize !== undefined) offset += itemSize * count;
       else for (let i = 0; i < count; i++) skip(item);
-    } else if (type in FIXED_SIZE) offset += FIXED_SIZE[type]!;
+    } else if (size !== undefined) offset += size;
     else throw new RangeError(`Unknown GGUF type ${type}`);
   };
   try {

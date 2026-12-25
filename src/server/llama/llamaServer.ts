@@ -13,6 +13,7 @@ import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
+import { errorText } from '../../shared/errors.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
 
@@ -76,7 +77,8 @@ export class LlamaServer {
     try {
       this.current = this.spawnServer(model, contextTokens, attempt);
     } catch (error) {
-      return this.fail(error instanceof Error ? error.message : String(error));
+      this.fail(errorText(error));
+      return;
     }
     this.state = 'starting';
     void this.waitUntilReady(this.current);
@@ -84,9 +86,15 @@ export class LlamaServer {
 
   /** Called when the process ended by itself. */
   private async recover(launch: Launch, model: Model, contextTokens: number, attempt: number): Promise<void> {
-    if (launch.startsAgain) return this.launch(model, contextTokens, attempt);
+    if (launch.startsAgain) {
+      this.launch(model, contextTokens, attempt);
+      return;
+    }
     const canRetry = this.state === 'starting' && !model.fitsGpu && attempt + 1 < MEMORY_MODES.length;
-    if (!canRetry) return this.fail(missingLibrary(launch.failure) ?? `The model server stopped: ${launch.failure}`);
+    if (!canRetry) {
+      this.fail(missingLibrary(launch.failure) ?? `The model server stopped: ${launch.failure}`);
+      return;
+    }
     console.warn(`Loading ${model.id} failed, trying again (${MEMORY_MODES[attempt + 1]} memory mode): ${launch.failure}`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     // The user may have stopped it or picked another model meanwhile.
@@ -123,7 +131,7 @@ export class LlamaServer {
       template: correctedTemplate(model.id, model.path),
       pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb),
       vision: model.vision,
-      memory: MEMORY_MODES[attempt]!,
+      memory: MEMORY_MODES[attempt] ?? 'light',
       fitsGpu: model.fitsGpu,
       // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
       hasGpu: model.hasGpu && SYSTEM !== 'mac',

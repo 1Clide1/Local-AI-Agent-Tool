@@ -63,8 +63,8 @@ test('every delete asks again, and there is no way to allow it for good', async 
   await use('Bash', { command: 'rm a.txt' });
   await use('Bash', { command: 'rm b.txt' });
   assert.equal(asked.length, 2);
-  assert.match(asked[0]!.warning!, /deletes files/);
-  assert.deepEqual(asked[0]!.options.map((o) => o.value), ['allow', 'deny']);
+  assert.match(asked[0]?.warning ?? '', /deletes files/);
+  assert.deepEqual(asked[0]?.options.map((o) => o.value), ['allow', 'deny']);
 });
 
 test('the timed permission does not cover deletes, replacing files, or other folders', async () => {

@@ -214,12 +214,31 @@ The `>_` button above the chat shows it like a classic terminal, with animations
 | --- | --- | --- |
 | 8 GB graphics card and 32 GB of RAM | [Qwen 4 35B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), or pick [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF) | 32 GB, or 16 GB |
 | 24 to 32 GB of RAM, any graphics card | Inkling 2 Mini | 16 GB |
-| 16 GB of RAM | [Ornith 1.0 9B](https://huggingface.co/unsloth/Ornith-1.0-9B-GGUF), made for coding | 5 to 6 GB |
-| Laptop with 8 GB of RAM | [Qwen 3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 2.5 GB |
-| Laptop with 4 GB of RAM and no graphics card | [Qwen 3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) | 1.2 GB |
+| 12 to 23 GB of RAM | The quickest models that fit: small ones without a graphics card, coding models up to 9B with one | 1 to 7 GB |
+| Weak laptop: under 12 GB of RAM, no graphics card of its own | Three small, quick models to pick from. See [low-spec mode](#low-spec-mode) | about 1 GB |
 
-Only Qwen 4 was tested in the app so far. Small models answer simple questions and write short scripts, but they get lost in
-large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
+### Download a model
+
+Settings → **Download a model** searches Hugging Face for quantized models by anyone. Say what it should be good at, such as "math",
+or paste a name or link. You can also ask the chat model: "Find me a small model that is good at math."
+
+- Every result says **who quantized it**, links to its page, and shows the size and expected speed on your computer.
+- Only models that run in this app and can use tools are listed. Unsloth's version comes first if there is one.
+- Each link leads to one exact version of a file. The app checks it with Hugging Face, keeps it in `.harness/model-links.json`,
+  checks it again right before the download, and compares the file's SHA-256 fingerprint afterwards.
+
+### Low-spec mode
+
+Turns itself on for computers with less than 12 GB of RAM and no graphics card of their own, such as a Ryzen laptop with 7 GB. Settings can change it.
+
+- **Small models only,** with about 2 billion parameters. Larger ones answer too slowly there.
+- **Fewer tools at once.** The basic ones and the two you use most are ready, and the others share one short entry. The model reads
+  a third less at the first start, and later starts skip that.
+- **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
+- **Lighter animations** that pause while the model works.
+- Pictures and videos are off, because they need an NVIDIA card.
+
+Small models answer simple questions and do short file tasks, but they make more mistakes and get lost in large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
 The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.
 
 ## Safety

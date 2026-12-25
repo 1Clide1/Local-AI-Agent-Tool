@@ -48,7 +48,7 @@ test('every pack names real engines and safe places', () => {
   const targets = ['windows-x64', 'windows-arm64', 'linux-x64', 'linux-arm64', 'mac-arm64'];
   const builds = targets.flatMap((target) => [true, false].flatMap((hasNvidia) => llamaArchives(hasNvidia, target) ?? []));
   for (const engine of Object.values(ENGINES) as Engine[]) if (Array.isArray(engine.archives)) builds.push(...engine.archives);
-  assert.ok(builds.every((a) => /^https:\/\/github\.com\//.test(a.url) && /^[0-9a-f]{64}$/.test(a.sha256)));
+  assert.ok(builds.every((a) => a.url.startsWith('https://github.com/') && /^[0-9a-f]{64}$/.test(a.sha256)));
 });
 
 test('closing the app window stops the app, unless something still needs it', async () => {

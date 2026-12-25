@@ -11,7 +11,7 @@ export function encodeWav(samples: Float32Array, rate = SPEECH_RATE): ArrayBuffe
   const dataBytes = samples.length * 2;
   const buffer = new ArrayBuffer(HEADER_BYTES + dataBytes);
   const view = new DataView(buffer);
-  const text = (offset: number, value: string) => [...value].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
+  const text = (offset: number, value: string) => Array.from(value).forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
   text(0, 'RIFF');
   view.setUint32(4, HEADER_BYTES - 8 + dataBytes, true);
   text(8, 'WAVEfmt ');

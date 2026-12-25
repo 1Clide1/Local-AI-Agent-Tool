@@ -8,7 +8,8 @@ export async function replaceFile(file: string, content: string): Promise<void> 
   await writeFile(temporary, content);
   for (let attempt = 1; ; attempt++) {
     try {
-      return await rename(temporary, file);
+      await rename(temporary, file);
+      return;
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
       if (attempt === RETRIES || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error;

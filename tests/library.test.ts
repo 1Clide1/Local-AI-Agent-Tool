@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { HotCache } from '../src/server/library/hotCache.js';
 import { LIBRARY_FOLDER, Library } from '../src/server/library/library.js';
+import { must } from '../src/shared/must.js';
 
 let root: string;
 let library: Library;
@@ -38,7 +39,7 @@ test('saves, searches and reads pages, and counts reads', async () => {
   assert.equal(hits.length, 2);
   assert.equal((await library.search('cats', 5, root)).length, 2);
   assert.equal((await library.search('cats', 5, 'Q')).length, 0);
-  assert.match((await library.read(hits[0]!.id))!.text, /sleep a lot/);
+  assert.match((await library.read(must(hits[0], 'hit').id))?.text ?? '', /sleep a lot/);
   assert.equal((await library.search('cats'))[0]?.hits, 1);
 });
 

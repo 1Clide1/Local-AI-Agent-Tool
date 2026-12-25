@@ -17,8 +17,8 @@ export function refreshRate(): Promise<number> {
     const sample = (now: number) => {
       times.push(now);
       if (times.length <= SAMPLES) return void requestAnimationFrame(sample);
-      const gaps = times.slice(1).map((t, i) => t - times[i]!).sort((a, b) => a - b);
-      const rate = 1000 / gaps[SAMPLES / 2]!; // the median ignores hiccups
+      const gaps = times.slice(1).map((t, i) => t - (times[i] ?? t)).sort((a, b) => a - b);
+      const rate = 1000 / (gaps[SAMPLES / 2] ?? 1000 / 60); // the median ignores hiccups
       resolve(COMMON_RATES.reduce((best, r) => (Math.abs(r - rate) < Math.abs(best - rate) ? r : best)));
     };
     requestAnimationFrame(sample);

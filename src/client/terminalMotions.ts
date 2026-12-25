@@ -1,3 +1,5 @@
+import { must } from '../shared/must.js';
+
 /** What one character does: across, up, towards the viewer, its number in `GLYPHS`, and how bright it is from 0 to 1. */
 export type Sign = [x: number, y: number, z: number, glyph: number, light: number];
 
@@ -66,18 +68,20 @@ function waves(i: number, seconds: number): Sign {
   return [x * CELL_X, y * CELL_Y, 0, shade(light), light];
 }
 
+const TRACES = [{ middle: 3.7, thickness: 0.7, light: 0.95 }, { middle: -3.7, thickness: 0.55, light: 0.75 }, { middle: 0, thickness: 0.2, light: 0.35 }];
+
 function signal(i: number, seconds: number): Sign {
   const trace = i % SIGNAL.traces;
   const x = (Math.floor(i / SIGNAL.traces) - (SIGNAL.columns - 1) / 2) * CELL_X;
   const swing = Math.sin(x * 0.55 + seconds * (0.7 + trace * 0.2)) * 1.1 + Math.sin(x * (1.1 + trace * 0.35) - seconds * 0.5) * 0.5;
   // One line above, one below and a faint one behind the greeting.
-  const middle = [3.7, -3.7, 0][trace]!;
-  return [x, snap(middle + swing, CELL_Y), 0, shade([0.7, 0.55, 0.2][trace]!), [0.95, 0.75, 0.35][trace]!];
+  const { middle, thickness, light } = must(TRACES[trace], 'line');
+  return [x, snap(middle + swing, CELL_Y), 0, shade(thickness), light];
 }
 
 function cube(i: number, seconds: number): Sign {
   const isInner = i >= EDGES.length * PER_EDGE;
-  const edge = EDGES[Math.floor(i / PER_EDGE) % EDGES.length]!;
+  const edge = must(EDGES[Math.floor(i / PER_EDGE) % EDGES.length], 'edge of the cube');
   const share = (i % PER_EDGE) / PER_EDGE;
   const half = isInner ? 2.2 : 4.6;
   const corner = (n: number, axis: number) => ((n >> axis) & 1 ? half : -half);

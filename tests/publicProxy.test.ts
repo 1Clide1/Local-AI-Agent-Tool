@@ -30,7 +30,7 @@ test('the snapshot proxy refuses addresses on this computer and network', async 
     const tunnel = await new Promise<string>((resolve) => {
       let reply = '';
       const socket = net.connect(proxyPort, '127.0.0.1', () => socket.write(`CONNECT ${host}:${port} HTTP/1.1\r\n\r\n`));
-      socket.on('data', (d) => (reply += d)).on('close', () => resolve(reply)).on('error', () => undefined);
+      socket.on('data', (d: Buffer) => (reply += d.toString())).on('close', () => resolve(reply)).on('error', () => undefined);
     });
     assert.doesNotMatch(tunnel, /200/);
   }

@@ -21,13 +21,14 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
   const menu = useRef<HTMLDivElement>(null);
   const openMenu = (e: MouseEvent) => {
     e.preventDefault();
-    const { style } = menu.current!;
-    menu.current!.showPopover();
+    const box = menu.current;
+    if (!box) return;
+    box.showPopover();
     // Measured after opening, so that it stays inside the window.
-    style.left = `${Math.min(e.clientX, innerWidth - menu.current!.offsetWidth - 8)}px`;
-    style.top = `${Math.min(e.clientY, innerHeight - menu.current!.offsetHeight - 8)}px`;
+    box.style.left = `${Math.min(e.clientX, innerWidth - box.offsetWidth - 8)}px`;
+    box.style.top = `${Math.min(e.clientY, innerHeight - box.offsetHeight - 8)}px`;
   };
-  const closeMenu = () => menu.current!.hidePopover();
+  const closeMenu = () => menu.current?.hidePopover();
   return (
     <figure className={source ? 'creation screenshot' : 'creation'}>
       <div className={isHidden ? 'blurred' : undefined} onContextMenu={openMenu}>

@@ -30,10 +30,10 @@ export function readHeader(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   let key: string | undefined;
   for (const line of block.split(/\r?\n/)) {
-    const start = /^([\w-]+):\s*(.*)$/.exec(line);
-    if (start) {
-      key = start[1]!;
-      values[key] = /^[>|][+-]?$/.test(start[2]!) ? '' : unquote(start[2]!);
+    const [, name, value = ''] = /^([\w-]+):\s*(.*)$/.exec(line) ?? [];
+    if (name) {
+      key = name;
+      values[key] = /^[>|][+-]?$/.test(value) ? '' : unquote(value);
     } else if (key && /^\s+\S/.test(line)) {
       values[key] = `${values[key]} ${line.trim()}`.trim();
     }

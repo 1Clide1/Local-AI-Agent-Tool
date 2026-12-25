@@ -100,6 +100,11 @@ export class MediaServer {
     void this.waitUntilReady(child);
   }
 
+  /** Asked again after waiting, because the state may have changed meanwhile. */
+  private isRunning(): boolean {
+    return this.state === 'ready';
+  }
+
   async stop(): Promise<void> {
     const { child, closed } = this;
     this.child = undefined;
@@ -125,7 +130,7 @@ export class MediaServer {
     } catch (error) {
       // After a crash the connection breaks first, and the reason follows when the process has ended.
       if (!signal.aborted) await Promise.race([this.closed, new Promise((resolve) => setTimeout(resolve, 1000))]);
-      throw this.state === 'ready' ? error : new Error(this.detail ?? 'The engine was stopped');
+      throw this.isRunning() ? error : new Error(this.detail ?? 'The engine was stopped');
     } finally {
       signal.removeEventListener('abort', cancel);
     }

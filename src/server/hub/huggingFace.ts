@@ -1,33 +1,52 @@
 import { z } from 'zod';
+import { CONTEXT } from '../../shared/types.js';
 import { downloadReliably } from '../web/fetcher.js';
+import { SUPPORTED_ARCHITECTURES } from './architectures.js';
 
 const SITE = 'https://huggingface.co';
+const CHECK_TIMEOUT_MS = 15_000;
 /** Names from the site become file and folder names here, so only plain ones are accepted. */
 const REPO = /^[\w-][\w.-]*\/[\w-][\w.-]*$/;
 const FILE = /^(?:[\w-][\w.+-]*\/)*[\w-][\w.+-]*\.gguf$/i;
 const SHARD = /-\d{5}-of-(\d{5})\.gguf$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
+const REVISION = /^[0-9a-f]{40}$/;
 
-const repoSchema = z.object({ id: z.string(), downloads: z.number().default(0) });
-const fileSchema = z.object({ path: z.string(), size: z.number(), lfs: z.object({ oid: z.string().regex(/^[0-9a-f]{64}$/) }).optional() });
-
+const fileSchema = z.object({ path: z.string(), size: z.number(), lfs: z.object({ oid: z.string().regex(SHA256) }).optional() });
+const revisionSchema = z.object({ sha: z.string().regex(REVISION) });
 const modelSchema = z.object({
   id: z.string(),
+  sha: z.string().regex(REVISION),
   downloads: z.number().default(0),
   createdAt: z.string().default(''),
-  gguf: z.object({ architecture: z.string().optional(), chat_template: z.string().optional() }).nullish(),
+  /** "auto" or "manual" if the user has to sign in and accept conditions first. */
+  gated: z.union([z.boolean(), z.string()]).default(false),
+  pipeline_tag: z.string().nullish(),
+  tags: z.array(z.string()).default([]),
+  gguf: z.object({ total: z.number().default(0), architecture: z.string().optional(), context_length: z.number().default(0), chat_template: z.string().optional() }).nullish(),
 });
 
 export interface HubModel {
   id: string;
+  /** The exact version that was looked at. */
+  revision: string;
   downloads: number;
   createdAt: string;
   architecture?: string;
-  /** Its chat format has a place for tools, which this app depends on. */
-  usesTools: boolean;
+  /** Number of parameters, or 0 if the site does not know it. */
+  parameters: number;
+  /** What its maker says it is about, such as "math". */
+  topics: string[];
+  /** The model that this one was made smaller from. */
+  original?: string;
+  license?: string;
+  /** It can chat, has a place for tools in its format, runs in this app's engine, and needs no sign-in. */
+  isUsable: boolean;
 }
 
 export interface HubFile {
   path: string;
+  /** Leads to one exact version of the file, so that it can never change. */
   url: string;
   bytes: number;
   sha256: string;
@@ -48,34 +67,55 @@ export function checkRepo(repo: string): string {
   return repo;
 }
 
-/** Searches for models, with the preferred publisher's versions first. */
-export async function searchRepos(query: string, limit: number, signal?: AbortSignal): Promise<z.infer<typeof repoSchema>[]> {
-  const find = async (filters: Record<string, string>) => {
-    const parameters = new URLSearchParams({ search: query, filter: 'gguf', sort: 'downloads', limit: String(limit), ...filters });
-    const { body } = await downloadReliably(`${SITE}/api/models?${parameters}`, signal);
-    return z.array(repoSchema).parse(JSON.parse(body)).filter((r) => REPO.test(r.id));
-  };
-  // Asked for separately, because a less popular preferred model would miss the general list.
-  const found = (await Promise.all([find({ author: PREFERRED_PUBLISHER }), find({})])).flat();
-  return preferredFirst([...new Map(found.map((r) => [r.id, r])).values()]).slice(0, limit);
-}
+export const pageOf = (repo: string): string => `${SITE}/${checkRepo(repo)}`;
 
-/** The most downloaded models that match, with what is needed to judge them. */
-export async function topModels(filters: Record<string, string>, signal?: AbortSignal): Promise<HubModel[]> {
-  const parameters = new URLSearchParams({ ...filters, filter: 'gguf', sort: 'downloads', limit: '10' });
-  for (const field of ['gguf', 'downloads', 'createdAt']) parameters.append('expand[]', field);
-  const { body } = await downloadReliably(`${SITE}/api/models?${parameters}`, signal);
-  return z.array(modelSchema).parse(JSON.parse(body)).filter((m) => REPO.test(m.id)).map(({ gguf, ...model }) => ({
-    ...model,
+const CHAT_TASKS = ['text-generation', 'image-text-to-text', 'any-to-any'];
+const tagValue = (tags: string[], start: string) => tags.find((t) => t.startsWith(start))?.slice(start.length);
+
+/** Reads the site's answer to a search. */
+export function parseModels(answer: unknown): HubModel[] {
+  return z.array(modelSchema).parse(answer).filter((m) => REPO.test(m.id)).map(({ id, sha, downloads, createdAt, gated, pipeline_tag: task, tags, gguf }) => ({
+    id,
+    revision: sha,
+    downloads,
+    createdAt,
     architecture: gguf?.architecture,
-    usesTools: /\btools\b/.test(gguf?.chat_template ?? ''),
+    parameters: gguf?.total ?? 0,
+    topics: tags.filter((t) => /^[\p{L}\d][\p{L}\d -]*$/u.test(t)).map((t) => t.toLowerCase()).slice(0, 30),
+    original: tagValue(tags, 'base_model:quantized:'),
+    license: tagValue(tags, 'license:'),
+    isUsable:
+      gated === false &&
+      (!task || CHAT_TASKS.includes(task)) &&
+      SUPPORTED_ARCHITECTURES.has(gguf?.architecture ?? '') &&
+      // The app gives every model at least this much. Models that were trained for less lose track.
+      (gguf?.context_length ?? 0) >= CONTEXT.min &&
+      /\btools\b/.test(gguf?.chat_template ?? ''),
   }));
 }
 
+/** Searches Hugging Face for models in the format of this app's engine. `filters` are the site's own, such as "author", and "topic". */
+export async function searchModels({ topic, ...filters }: Record<string, string>, signal?: AbortSignal): Promise<HubModel[]> {
+  const parameters = new URLSearchParams({ filter: 'gguf', sort: 'downloads', limit: '30', ...filters });
+  if (topic) parameters.append('filter', topic);
+  for (const field of ['gguf', 'downloads', 'createdAt', 'sha', 'gated', 'tags', 'pipeline_tag']) parameters.append('expand[]', field);
+  const { body } = await downloadReliably(`${SITE}/api/models?${parameters.toString()}`, signal);
+  return parseModels(JSON.parse(body));
+}
+
+/** The newest version of a repository. */
+export async function latestRevision(repo: string, signal?: AbortSignal): Promise<string> {
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/revision/main?expand[]=sha`, signal);
+  return revisionSchema.parse(JSON.parse(body)).sha;
+}
+
+const fileUrl = (repo: string, revision: string, file: string) => `${SITE}/${repo}/resolve/${revision}/${file}`;
+
 /** Model files of a repository. Files without a checksum are left out, because they could not be verified. */
-export async function listFiles(repo: string, signal?: AbortSignal): Promise<HubFile[]> {
-  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/main?recursive=true`, signal);
-  return parseFiles(repo, JSON.parse(body));
+export async function listFiles(repo: string, signal?: AbortSignal, revision?: string): Promise<HubFile[]> {
+  const version = revision ?? (await latestRevision(repo, signal));
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/${version}?recursive=true`, signal);
+  return parseFiles(repo, version, JSON.parse(body));
 }
 
 /** One file of any type, for the models that this app names itself. */
@@ -84,13 +124,13 @@ export async function lookUpFile(repo: string, path: string, signal?: AbortSigna
   const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/main${folder}`, signal);
   const found = z.array(fileSchema).parse(JSON.parse(body)).find((f) => f.path === path);
   if (!found?.lfs) throw new Error(`${path} is no longer in ${repo}`);
-  return { path, bytes: found.size, sha256: found.lfs.oid, url: `${SITE}/${repo}/resolve/main/${path}` };
+  return { path, bytes: found.size, sha256: found.lfs.oid, url: fileUrl(repo, 'main', path) };
 }
 
 /** Keeps the model files that have a fingerprint to check the download with. */
-export function parseFiles(repo: string, listing: unknown): HubFile[] {
+export function parseFiles(repo: string, revision: string, listing: unknown): HubFile[] {
   return z.array(fileSchema).parse(listing).flatMap(({ path, size, lfs }) =>
-    lfs && FILE.test(path) ? [{ path, bytes: size, sha256: lfs.oid, url: `${SITE}/${repo}/resolve/main/${path}` }] : [],
+    lfs && FILE.test(path) ? [{ path, bytes: size, sha256: lfs.oid, url: fileUrl(repo, revision, path) }] : [],
   );
 }
 
@@ -102,4 +142,18 @@ export function partsOf(files: HubFile[], name: string): HubFile[] {
   const prefix = name.replace(SHARD, '');
   const parts = files.filter((f) => SHARD.test(f.path) && f.path.replace(SHARD, '') === prefix);
   return parts.length === count ? parts : [];
+}
+
+/**
+ * Asks Hugging Face, without downloading, whether a link still leads to exactly this file: same size, same fingerprint.
+ * Returns false if it does not. Throws if the site cannot be reached.
+ */
+export async function isCorrectLink(file: HubFile, signal?: AbortSignal): Promise<boolean> {
+  const limit = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+  // The first answer describes the file, and only then leads to the server that holds it.
+  const response = await fetch(file.url, { method: 'HEAD', redirect: 'manual', signal: signal ? AbortSignal.any([signal, limit]) : limit });
+  if (response.status >= 500 || response.status === 429) throw new Error(`Hugging Face answered with ${response.status}. Try again in a few minutes.`);
+  const size = Number(response.headers.get('x-linked-size'));
+  const fingerprint = response.headers.get('x-linked-etag')?.replaceAll('"', '');
+  return response.status < 400 && size === file.bytes && fingerprint === file.sha256;
 }

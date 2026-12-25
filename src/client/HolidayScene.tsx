@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { CanvasTexture, Sprite, SpriteMaterial } from 'three';
 import type { Holiday } from '../shared/greeting.js';
+import { pieces as countOf, sceneFps } from './effects.js';
 import { refreshRate } from './frameRate.js';
 import { createStage } from './stage.js';
+import { must } from '../shared/must.js';
 
 const PIECES = 42;
 const DEPTH = 14;
@@ -14,7 +16,7 @@ const PICTURE_PIXELS = 64;
 function drawPicture(text: string, color: string): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = PICTURE_PIXELS;
-  const pen = canvas.getContext('2d')!;
+  const pen = must(canvas.getContext('2d'), '2D graphics');
   pen.font = `${PICTURE_PIXELS * 0.72}px "Segoe UI Emoji", "Segoe UI Symbol", sans-serif`;
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
@@ -35,17 +37,20 @@ export default function HolidayScene({ pictures, motion, fps, onSlow, onProblem 
   const canvas = useRef<HTMLCanvasElement>(null);
   const names = pictures.join(' ');
   useEffect(() => {
+    const screen = canvas.current;
+    if (!screen) return;
     let stage: ReturnType<typeof createStage>;
     try {
-      stage = createStage(canvas.current!, 12);
+      stage = createStage(screen, 12);
     } catch {
-      return onProblem(); // no 3D graphics here
+      onProblem(); // no 3D graphics here
+      return;
     }
-    const color = getComputedStyle(canvas.current!).color;
+    const color = getComputedStyle(screen).color;
     const textures = names.split(' ').map((picture) => drawPicture(picture, color));
-    const pieces = Array.from({ length: PIECES }, (_, i) => {
+    const pieces = Array.from({ length: countOf(PIECES) }, (_, i) => {
       const depth = Math.random();
-      const material = new SpriteMaterial({ map: textures[i % textures.length]!, transparent: true, depthWrite: false, opacity: 0.75 - depth * 0.5 });
+      const material = new SpriteMaterial({ map: textures[i % textures.length] ?? null, transparent: true, depthWrite: false, opacity: 0.75 - depth * 0.5 });
       const sprite = new Sprite(material);
       const place = { x: (Math.random() - 0.5) * 34, start: Math.random() * 2 * REACH, speed: 0.5 + Math.random() * 0.7, sway: Math.random() * Math.PI * 2 };
       sprite.position.z = -depth * DEPTH;
@@ -63,7 +68,7 @@ export default function HolidayScene({ pictures, motion, fps, onSlow, onProblem 
       }
     };
     void refreshRate().then((monitor) => {
-      if (!isGone) stage.play(fps === 0 ? monitor : Math.min(fps, monitor), draw, onSlow);
+      if (!isGone) stage.play(sceneFps(fps, monitor), draw, onSlow);
     });
     return () => {
       isGone = true;

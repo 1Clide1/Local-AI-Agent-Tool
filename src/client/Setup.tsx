@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Computer, PackId, SetupInfo, SetupPack, Status, SuggestedModel } from '../shared/types.js';
 import { DownloadProgress } from './DownloadProgress.js';
+import { ModelFacts, modelName } from './ModelFacts.js';
 import { api } from './api.js';
+import { errorText } from '../shared/errors.js';
 
 const GB = 1024 ** 3;
-const SPEEDS: Record<SuggestedModel['speed'], string> = {
-  fast: 'Fast, fits on your graphics card',
-  medium: 'Medium speed, shares the work with RAM',
-  slow: 'Slow, mostly runs from RAM',
-};
 const describe = ({ system, gpu, gpuGb, ramGb, cpu, isShared }: Computer) =>
   `${system}, ${gpu ? (isShared ? '' : `${gpu} (${gpuGb} GB), `) : 'no NVIDIA graphics card, '}${cpu}, ${ramGb} GB of RAM`;
 
@@ -39,19 +36,22 @@ function useSetup(status: Status, onError: (e: Error) => void): SetupInfo | unde
 
 interface ModelChoiceProps {
   model: SuggestedModel;
+  computer: Computer;
   isRecommended?: boolean;
   isChosen: boolean;
   onChoose: (repo: string) => void;
 }
 
 /** One model to pick, with its size, speed and what it is good for. */
-function ModelChoice({ model: { repo, bytes, speed, note }, isRecommended, isChosen, onChoose }: ModelChoiceProps) {
+function ModelChoice({ model, computer, isRecommended, isChosen, onChoose }: ModelChoiceProps) {
+  const { repo, note } = model;
   return (
     <label>
       <input type="radio" name="model" checked={isChosen} onChange={() => onChoose(repo)} />
       <span>
-        <b>{repo.split('/')[1]!.replace(/-GGUF$/i, '')}</b> {isRecommended && <span className="tag">Recommended for this computer</span>}
-        <span className="small muted">{note && `${note} `}{(bytes / GB).toFixed(1)} GB. {SPEEDS[speed]}.</span>
+        <b>{modelName(repo)}</b> {isRecommended && <span className="tag">Recommended for this computer</span>}
+        {note && <span className="small muted">{note}</span>}
+        <ModelFacts model={model} computer={computer} />
       </span>
     </label>
   );
@@ -70,7 +70,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
     api.recommendedModels().then((found) => {
       setModels(found);
       setChosen(found[0]?.repo ?? '');
-    }, (e: Error) => setProblem(e.message));
+    }, (e: unknown) => setProblem(errorText(e)));
   }, [needsModel]);
 
   if (!info) return null;
@@ -98,13 +98,13 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
           {problem && <p className="small error">{problem}</p>}
           {models?.[0]?.isSmall && (
             <p className="small notice">
-              Qwen 4 and Inkling 2 need more memory than this computer has, so a smaller model is recommended. It is less
-              capable, and the first answer can take a few minutes. Close other programs while you use it.
+              Qwen 4 and Inkling 2 need more memory than this computer has, so these are three small, quick models. They are less
+              capable. The first start takes about two minutes, later ones a few seconds. Close other programs while you use them.
             </p>
           )}
-          {models?.filter((m) => m.note).map((m, i) => <ModelChoice key={m.repo} model={m} isRecommended={i === 0} isChosen={chosen === m.repo} onChoose={setChosen} />)}
+          {models?.filter((m) => m.note).map((m, i) => <ModelChoice key={m.repo} model={m} computer={info.computer} isRecommended={i === 0} isChosen={chosen === m.repo} onChoose={setChosen} />)}
           {models?.some((m) => !m.note) && <p className="small muted">Other models for code and finance</p>}
-          {models?.filter((m) => !m.note).map((m) => <ModelChoice key={m.repo} model={m} isChosen={chosen === m.repo} onChoose={setChosen} />)}
+          {models?.filter((m) => !m.note).map((m) => <ModelChoice key={m.repo} model={m} computer={info.computer} isChosen={chosen === m.repo} onChoose={setChosen} />)}
           <label>
             <input type="radio" name="model" checked={chosen === ''} onChange={() => setChosen('')} />
             <span><b>I add my own</b><span className="small muted">Put a .gguf file in {status.modelsFolder}</span></span>

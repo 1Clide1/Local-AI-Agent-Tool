@@ -24,10 +24,10 @@ test('finds skill folders and leaves unsafe or huge files out', () => {
   files.push({ path: 'skills/pdf/movie.mp4', size: 5_000_000 });
   const all = findSkills(files, { repo: 'r', folder: '' });
   assert.deepEqual(all.map((s) => [s.folder, s.name]), [['skills/pdf', 'pdf'], ['other/pdf', 'pdf-2']]);
-  assert.deepEqual(all[0]!.files.map((f) => f.path), ['skills/pdf/SKILL.md', 'skills/pdf/scripts/run.py']);
+  assert.deepEqual(all[0]?.files.map((f) => f.path), ['skills/pdf/SKILL.md', 'skills/pdf/scripts/run.py']);
   assert.deepEqual(findSkills(files, { repo: 'r', folder: 'other/pdf' }).map((s) => s.folder), ['other/pdf']);
   assert.deepEqual(findSkills(files, { repo: 'r', folder: '' }, ['skills/pdf']).map((s) => s.folder), ['skills/pdf']);
-  assert.equal(findSkills([{ path: 'SKILL.md', size: 1 }], { repo: 'one.skill', folder: '' })[0]!.name, 'one.skill');
+  assert.equal(findSkills([{ path: 'SKILL.md', size: 1 }], { repo: 'one.skill', folder: '' })[0]?.name, 'one.skill');
 });
 
 test('tells repositories with the same name apart', () => {
@@ -59,9 +59,9 @@ test('gives the model only the skills that are on', async () => {
     await writeFile(path.join(dir, 'me--mine/source.json'), '{"url":"https://github.com/me/mine"}');
 
     const sources = skillSources(dir).filter((s) => s.id === 'me--mine');
-    assert.equal(sources[0]!.url, 'https://github.com/me/mine');
-    assert.deepEqual(sources[0]!.skills.map((s) => s.id), ['mine:one', 'mine:two']);
-    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:two'] }, sources), { ids: ['mine:one'], folders: [sources[0]!.path] });
+    assert.equal(sources[0]?.url, 'https://github.com/me/mine');
+    assert.deepEqual(sources[0]?.skills.map((s) => s.id), ['mine:one', 'mine:two']);
+    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:two'] }, sources), { ids: ['mine:one'], folders: [sources[0]?.path] });
     assert.deepEqual(activeSkills({ isOn: true, off: ['mine:one', 'mine:two'] }, sources), { ids: [], folders: [] });
     assert.deepEqual(activeSkills({ isOn: false, off: [] }, sources), { ids: [], folders: [] });
 

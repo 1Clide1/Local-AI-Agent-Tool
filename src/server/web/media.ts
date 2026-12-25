@@ -33,7 +33,7 @@ export const MEDIA: Record<MediaKind, { name: string; maxMb: number; timeoutMs: 
 export async function downloadMedia(kind: MediaKind, url: string, basePath: string, signal?: AbortSignal): Promise<string> {
   const { name, maxMb, timeoutMs, extensions } = MEDIA[kind];
   const { response } = await openPublic(url, timeoutMs, signal);
-  const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+  const type = (response.headers.get('content-type') ?? '').replace(/;.*$/s, '').trim().toLowerCase();
   const extension = extensions[type];
   if (!extension || !response.body) {
     await response.body?.cancel();

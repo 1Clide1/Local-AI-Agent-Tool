@@ -17,5 +17,5 @@ test('a small computer without a graphics card gets fewer threads and no extra c
   const args = launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu: false, fitsGpu: false, cores: 2, ramGb: 4, predictsAhead: false, alias: 'a', port: 1, contextTokens: 32768, promptCache: 'p', savedState: 's' });
   assert.ok(!args.includes('--moe-cache-fit'));
   assert.equal(args[args.indexOf('--threads') + 1], '2');
-  assert.equal(args[args.indexOf('--cache-ram') + 1], '0');
+  assert.equal(args[args.indexOf('--cache-ram') + 1], '256');
 });

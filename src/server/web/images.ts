@@ -5,7 +5,7 @@ const responseSchema = z.object({
   results: z.array(
     z.object({
       title: z.string().nullish(),
-      url: z.string().url(),
+      url: z.url(),
       foreign_landing_url: z.string().nullish(),
       creator: z.string().nullish(),
       license: z.string(),

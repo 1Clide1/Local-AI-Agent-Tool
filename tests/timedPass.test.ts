@@ -38,7 +38,7 @@ test('one yes covers every feature in every chat until the time is up', async ()
   const { clock, asked, newReply } = setup();
   const use = newReply();
   assert.equal(await use('Bash', LIST), 'allow');
-  assert.equal(asked[0]!.options.find((o) => o.value === 'timed')!.label, 'Ask again in 10 minutes');
+  assert.equal(asked[0]?.options.find((o) => o.value === 'timed')?.label, 'Ask again in 10 minutes');
   clock.now += 9 * 60_000;
   assert.equal(await use('Bash', { command: 'cd /d/other && git log --oneline -20' }), 'allow');
   assert.equal(await newReply()('Read', { file_path: 'D:/somewhere/else.txt' }), 'allow');
@@ -73,7 +73,7 @@ test('risky actions, secrets and files elsewhere still ask', async () => {
   ];
   for (const [tool, input] of risky) {
     assert.equal(await newReply()(tool, input), 'deny', JSON.stringify(input));
-    assert.ok(!asked.at(-1)!.options.some((o) => o.value === 'timed'));
+    assert.ok(!asked.at(-1)?.options.some((o) => o.value === 'timed'));
   }
   assert.equal(asked.length, 1 + risky.length);
 });
@@ -85,8 +85,8 @@ test('files outside the folder have a timed permission of their own', async () =
   const both = newReply();
   assert.deepEqual(await Promise.all([both('Write', outside('new-a.txt')), both('Write', outside('new-b.txt'))]), ['allow', 'allow']);
   assert.equal(asked.length, 2); // the first permission did not cover it, and the two files shared one question
-  assert.match(asked[1]!.warning!, /outside the chosen folder/);
-  assert.equal(asked[1]!.options[0]!.label, 'Ask again in 10 minutes');
+  assert.match(asked[1]?.warning ?? '', /outside the chosen folder/);
+  assert.equal(asked[1]?.options[0]?.label, 'Ask again in 10 minutes');
   assert.equal(await newReply()('Write', outside('.profile-test')), 'deny');
   assert.equal(await newReply()('Bash', { command: 'rm ~/new-a.txt' }), 'deny');
   assert.equal(asked.length, 4);
@@ -95,7 +95,7 @@ test('files outside the folder have a timed permission of their own', async () =
   assert.equal(asked.length, 5);
   clock.minutes = 0;
   assert.equal(await newReply()('Write', outside('new-d.txt')), 'deny');
-  assert.ok(!asked.at(-1)!.options.some((o) => o.value === 'timed'));
+  assert.ok(!asked.at(-1)?.options.some((o) => o.value === 'timed'));
 });
 
 test('replacing a file elsewhere always asks', async () => {
@@ -105,7 +105,7 @@ test('replacing a file elsewhere always asks', async () => {
   try {
     await writeFile(path.join(dir, 'old.txt'), 'old');
     assert.equal(await newReply()('Write', { file_path: path.join(dir, 'old.txt') }), 'deny');
-    assert.match(asked.at(-1)!.warning!, /replaces everything.*outside the chosen folder/);
+    assert.match(asked.at(-1)?.warning ?? '', /replaces everything.*outside the chosen folder/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -132,7 +132,7 @@ test('a shorter time in Settings applies at once, and zero turns it off', async 
   assert.equal(asked.length, 2);
   clock.minutes = 0;
   assert.equal(await use('Bash', LIST), 'deny');
-  assert.deepEqual(asked[2]!.options.map((o) => o.value), ['allow', 'deny']);
+  assert.deepEqual(asked[2]?.options.map((o) => o.value), ['allow', 'deny']);
 });
 
 test('critical actions ask every time, whatever the settings are', async () => {
@@ -143,7 +143,7 @@ test('critical actions ask every time, whatever the settings are', async () => {
   for (let i = 0; i < 3; i++) {
     assert.equal(await use('Bash', { command: 'rm -r build' }), 'deny');
     assert.equal(asked.length, 2 + i);
-    assert.deepEqual(asked.at(-1)!.options.map((o) => o.value), ['allow', 'deny']);
+    assert.deepEqual(asked.at(-1)?.options.map((o) => o.value), ['allow', 'deny']);
   }
 });
 

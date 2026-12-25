@@ -1,5 +1,8 @@
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import type { Feature, Settings } from '../../shared/types.js';
+import { realCall } from './moreTools.js';
+import { textOf } from '../../shared/textOf.js';
+import { hook } from './hook.js';
 
 export const FEATURE_NAMES: Record<Feature, string> = {
   web: 'Web access',
@@ -13,7 +16,7 @@ export interface Switches {
   change: (change: Partial<Settings['features']>) => void;
 }
 
-const WEB_TOOL = /^mcp__harness__(web_|image_|model_(suggest|search|download))/;
+const WEB_TOOL = /^mcp__harness__(web_|image_|model_(search|download))/;
 const WEB_COMMAND = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)\b/i;
 
 /** The features a tool call needs. */
@@ -21,16 +24,17 @@ export function featuresOf(tool: string, input: unknown): Feature[] {
   if (WEB_TOOL.test(tool)) return ['web'];
   if (tool === 'Write' || tool === 'Edit') return ['files'];
   if (tool !== 'Bash') return [];
-  const command = String((input as { command?: unknown } | undefined)?.command ?? '');
+  const command = textOf((input as { command?: unknown } | undefined)?.command);
   return WEB_COMMAND.test(command) ? ['commands', 'web'] : ['commands'];
 }
 
 /** Refuses tools whose feature is off. A hook sees every tool call, including those that never ask. */
 export function blockTurnedOff(switches: Switches): HookCallback {
-  return async (input) => {
+  return hook((input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     const current = switches.read();
-    const off = featuresOf(input.tool_name, input.tool_input).find((f) => current[f] === 'off');
+    const call = realCall(input.tool_name, input.tool_input);
+    const off = featuresOf(call.tool, call.input).find((f) => current[f] === 'off');
     if (!off) return {};
     return {
       hookSpecificOutput: {
@@ -42,5 +46,5 @@ export function blockTurnedOff(switches: Switches): HookCallback {
           'Otherwise continue without it and say that it is off.',
       },
     };
-  };
+  });
 }

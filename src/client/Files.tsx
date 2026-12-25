@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FileEntry } from '../shared/types.js';
 import { api } from './api.js';
+import { errorText } from '../shared/errors.js';
 
 interface FolderProps {
   chatId: string;
@@ -18,7 +19,7 @@ function Folder({ chatId, path, onOpen }: FolderProps) {
     let current = true;
     api.tree(chatId, path).then(
       (list) => current && setEntries(list),
-      (e: Error) => current && setError(e.message),
+      (e: unknown) => current && setError(errorText(e)),
     );
     return () => {
       current = false;
@@ -58,7 +59,7 @@ export function Files({ chatId, version }: { chatId: string; version: number }) 
   const open = (file: FileEntry) => {
     api.preview(chatId, file.path).then(
       ({ text }) => setPreview({ name: file.name, text }),
-      (e: Error) => setPreview({ name: file.name, text: e.message }),
+      (e: unknown) => setPreview({ name: file.name, text: errorText(e) }),
     );
   };
   return (

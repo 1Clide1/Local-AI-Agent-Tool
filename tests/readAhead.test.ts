@@ -24,7 +24,7 @@ test('reads files in order and stops at the limit or when the model stops', asyn
 test('locks the model in RAM if enough stays free for other programs', () => {
   assert.equal(hostWeightsIn('margin - 72, at most the 17501 MiB of host weights)')?.toFixed(1), '17.1');
   assert.equal(hostWeightsIn('loading'), undefined);
-  assert.deepEqual([[17.1, 21], [17.1, 20], [undefined, 64]].map(([host, free]) => shouldPin(host, free!)), [true, false, false]);
+  assert.deepEqual([{ host: 17.1, free: 21 }, { host: 17.1, free: 20 }, { host: undefined, free: 64 }].map(({ host, free }) => shouldPin(host, free)), [true, false, false]);
 });
 
 test('remembers the size of every model', async () => {

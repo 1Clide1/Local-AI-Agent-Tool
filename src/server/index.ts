@@ -13,7 +13,9 @@ import { LlamaServer } from './llama/llamaServer.js';
 import { installedModels } from './llama/models.js';
 import { MediaServer } from './media/mediaServer.js';
 import { waitForOldEngines } from './oldEngines.js';
+import { readComputer } from './setup/setup.js';
 import { openBrowser } from './openWith.js';
+import { errorText } from '../shared/errors.js';
 
 const llama = new LlamaServer();
 const library = new Library();
@@ -37,7 +39,8 @@ const url = `${secure ? 'https' : 'http'}://localhost:${APP_PORT}`;
 const server = secure ? https.createServer({ key: secure.key, cert: secure.cert }, app) : http.createServer(app);
 /** Whether the program that already uses the port is this app. */
 const isThisApp = () => fetch(`${url}/api/status`, { headers: { 'x-harness': '1' } }).then((r) => r.ok, () => false);
-server.on('error', async (error: NodeJS.ErrnoException) => {
+/** Another copy of the app may be running already. Then its page is opened. */
+async function explainFailedStart(error: NodeJS.ErrnoException): Promise<void> {
   if (error.code === 'EADDRINUSE' && (await isThisApp())) {
     console.log(`Local AI Agent is already running at ${url}`);
     if (!process.env.NO_OPEN) openBrowser(url);
@@ -45,15 +48,16 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
   }
   console.error(`Could not start on ${url}: ${error.message}`);
   process.exit(1);
-});
-// Without this, a quick restart could talk to the engine of the run before.
-await waitForOldEngines();
+}
+server.on('error', (error) => void explainFailedStart(error));
+// Without the first, a quick restart could talk to the engine of the run before. The second finds out whether this is a weak computer.
+await Promise.all([waitForOldEngines(), readComputer()]);
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
   writeFileSync(ADDRESS_FILE, url);
   if (!process.env.NO_OPEN) openBrowser(url);
   // Set by the start button and the desktop shortcut, so that one click makes everything ready.
-  if (process.env.LOAD_MODEL) engines.switchTo('chat').catch((error: Error) => console.error(`Could not load the last model: ${error.message}`));
+  if (process.env.LOAD_MODEL) engines.switchTo('chat').catch((error: unknown) => console.error(`Could not load the last model: ${errorText(error)}`));
 });
 
 let closing = false;
@@ -66,8 +70,5 @@ async function shutdown(): Promise<void> {
   await engines.stop();
   process.exit(0);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
-process.on('SIGBREAK', shutdown);
-// The terminal window was closed.
-process.on('SIGHUP', shutdown);
+// The last one means that the terminal window was closed.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => void shutdown());

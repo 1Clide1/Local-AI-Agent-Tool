@@ -17,6 +17,9 @@ Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 
 | 192K | 38 | 570 | 33% slower |
 | 256K | 19 | 130 | 67% slower |
 
+These speeds are for writing code. Ordinary text is written more slowly, at about 32 instead of 47 tokens per second with 128K, because
+its next words are harder to guess (see below).
+
 Every size gave the right answer to all test questions. After 128K, speed drops faster than memory grows, so that is the default
 for long coding sessions.
 
@@ -24,6 +27,7 @@ for long coding sessions.
 
 - The most used parts of the model stay on the graphics card, the rest is in RAM, and the processor computes part of what is missing.
 - A small helper inside Qwen 4 guesses the next 3 tokens and the model checks them together. The text is the same.
+  Guessing only 1 made ordinary text 12% faster but code 19% slower, so it stays at 3.
 - The conversation is saved when the model stops and restored when it starts, so it does not have to read everything again.
 - Every chat starts with the same short instructions, which are processed once and reused.
 
@@ -35,6 +39,35 @@ for long coding sessions.
 - **An 11.5 GB table of Qwen 4 stays on the SSD** and is read only where needed.
 - **Limits:** saved prompts use up to 2 GB per model, and the last open conversation up to 2 GB more. Deleted chats go for good after 48 hours, with their unsaved pictures and videos.
 - **This repository is small.** Models, engines, chats and creations are in `.gitignore`, and its pictures are compressed.
+
+**What low-spec mode changes**
+
+It turns itself on below 12 GB of RAM without a graphics card of at least 4 GB. Settings can change that.
+
+| What | Normally | Low-spec mode |
+| --- | --- | --- |
+| Models offered | The best that fit | About 2 billion parameters |
+| Instructions and tools read at the first start | About 6,000 tokens | About 4,500 |
+| Part of a web page read at once | 14,000 characters | 5,000 |
+| Background animations | Up to your monitor's rate | Half the pieces, at most 30 pictures per second, paused while the model works |
+
+- **Seldom used tools share one entry,** `more_tools`. Permissions look at the tool behind it, so nothing gets around them. The two
+  you use most get a place of their own, and keep it until another is used twice as often, because each change means reading all tools again.
+- **Small models get help:** a hint about the right tool, files without line numbers, and no second identical call.
+- **Processed prompts take up to 256 MB of RAM** below 12 GB of RAM, instead of 1 GB.
+
+Measured on 4 cores of a Ryzen 5 3600 with 7 GB of RAM reported to the app, without the graphics card. A real laptop may differ:
+
+| Model | Reads | Writes | First start |
+| --- | --- | --- | --- |
+| Qwen3.5-2B | about 100 tokens per second | 21 | 48 seconds |
+| Qwen3-1.7B | about 80 | not measured | 56 seconds |
+| Ternary-Bonsai-2-2B | about 48 | 28 | 94 seconds |
+
+**How models are found**
+
+Searches go to Hugging Face and are remembered for a day in `.harness/model-links.json`. Every link names one exact version of a file,
+with its size and fingerprint. The app checks the link before a download and the fingerprint after it.
 
 If your RAM is rated faster than it runs, turn on XMP or DOCP in the BIOS. Qwen 4 gets faster with it.
 

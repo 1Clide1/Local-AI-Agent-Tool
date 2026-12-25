@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SPEECH_RATE, encodeWav } from '../shared/wav.js';
 import { api } from './api.js';
 import { closeMicrophone, explainMicrophoneError, openMicrophone } from './microphone.js';
+import { toError } from '../shared/errors.js';
 
 const MAX_RECORDING_MS = 5 * 60_000;
 
@@ -76,11 +77,14 @@ export function useRecorder(onText: (text: string, send: boolean) => void, onErr
   };
 
   const toggle = () => {
-    if (recorder.current) return recorder.current.stop();
+    if (recorder.current) {
+      recorder.current.stop();
+      return;
+    }
     if (state !== 'idle' || starting.current) return;
     starting.current = true;
     start()
-      .catch((e: Error) => onError(explainMicrophoneError(e)))
+      .catch((e: unknown) => onError(explainMicrophoneError(toError(e))))
       .finally(() => (starting.current = false));
   };
   return { state, stream, toggle };

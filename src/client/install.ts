@@ -25,7 +25,7 @@ export function watchInstall(): void {
   });
   addEventListener('appinstalled', () => change('installed'));
   // Missing in private windows of some browsers. The app works without it.
-  navigator.serviceWorker?.register('service-worker.js').catch(console.error);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(console.error);
 }
 
 /** Whether the browser can install the app right now. Updates the page when that changes. */

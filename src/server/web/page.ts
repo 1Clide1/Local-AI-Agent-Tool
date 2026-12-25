@@ -67,6 +67,6 @@ export function htmlToPage(html: string, url: string): Page {
   const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
   turndown.addRule('images', { filter: 'img', replacement: () => '' });
   turndown.addRule('links', { filter: 'a', replacement: (content) => content });
-  const markdown = turndown.turndown(main as unknown as HTMLElement).replace(/\n{3,}/g, '\n\n').trim();
+  const markdown = turndown.turndown(main).replace(/\n{3,}/g, '\n\n').trim();
   return { url, title, markdown, links: [...links], videos, images };
 }

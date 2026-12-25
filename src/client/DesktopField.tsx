@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { toError } from '../shared/errors.js';
 
 /** Saves the app to the desktop, and turns it off. */
 export function DesktopField({ onError }: { onError: (e: Error) => void }) {
@@ -9,9 +10,9 @@ export function DesktopField({ onError }: { onError: (e: Error) => void }) {
   }, [onError]);
   const change = (save: boolean) => {
     setSaved(undefined);
-    (save ? api.saveToDesktop() : api.removeFromDesktop()).then(() => setSaved(save), (error: Error) => {
+    (save ? api.saveToDesktop() : api.removeFromDesktop()).then(() => setSaved(save), (error: unknown) => {
       setSaved(!save);
-      onError(error);
+      onError(toError(error));
     });
   };
   const turnOff = () => {

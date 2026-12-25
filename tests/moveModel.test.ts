@@ -65,9 +65,9 @@ test('keeps the original when the move is cancelled or fails', async () => {
 test('refuses the same drive and unknown drives', { skip: process.platform !== 'win32' && 'only Windows has drive letters' }, async () => {
   const file = await original('here');
   const [model] = storedModels([{ id: 'here', parts: [file.from], isShared: false }]);
-  assert.equal(model!.id, 'chat:here');
-  await assert.rejects(planMove(model!, path.parse(file.from).root), /already on/);
-  await assert.rejects(planMove(model!, 'relative'), /not available/);
+  assert.equal(model?.id, 'chat:here');
+  await assert.rejects(planMove(model, path.parse(file.from).root), /already on/);
+  await assert.rejects(planMove(model, 'relative'), /not available/);
   assert.equal(modelsDirOn(path.parse(MODELS_DIR).root), MODELS_DIR);
   assert.ok(modelsDirOn('Q:\\').endsWith(MOVED_FOLDER));
 });

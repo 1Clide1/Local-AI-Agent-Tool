@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { findModels, markUsed } from '../src/server/llama/models.js';
 import { deleteFiles } from '../src/server/modelList.js';
+import { must } from '../src/shared/must.js';
 
 const text = (s: string) => {
   const length = Buffer.alloc(8);
@@ -38,12 +39,12 @@ test('finds models, joins split files and pairs the vision file', async () => {
   await writeFile(path.join(dir, 'big-00002-of-00002.gguf'), Buffer.alloc(5000));
   const models = await findModels(8, [dir]);
   assert.deepEqual(models.map((m) => m.id), ['small', 'big']);
-  assert.equal(path.basename(models[0]!.vision!), 'mmproj-small.gguf');
-  assert.equal(models[0]!.maxContext, 49152);
-  assert.equal(models[1]!.maxContext, 262144);
-  assert.equal(models[1]!.vision, undefined);
-  assert.equal(models[1]!.predictsAhead, true);
-  assert.ok(models[1]!.sizeGb * 1024 ** 3 > 5000);
+  assert.equal(path.basename(models[0]?.vision ?? ''), 'mmproj-small.gguf');
+  assert.equal(models[0]?.maxContext, 49152);
+  assert.equal(models[1]?.maxContext, 262144);
+  assert.equal(models[1]?.vision, undefined);
+  assert.equal(models[1]?.predictsAhead, true);
+  assert.ok((models[1]?.sizeGb ?? 0) * 1024 ** 3 > 5000);
   await rm(dir, { recursive: true });
 });
 
@@ -66,7 +67,7 @@ test('deletes only the files of the chosen model', async () => {
   await writeFile(path.join(dir, 'big-00002-of-00002.gguf'), 'x');
   await writeFile(path.join(dir, 'other.gguf'), gguf(65536));
   for (const id of ['small', 'big']) {
-    const { parts, vision } = (await findModels(8, [dir])).find((m) => m.id === id)!;
+    const { parts, vision } = must((await findModels(8, [dir])).find((m) => m.id === id), 'model');
     await deleteFiles(vision ? [...parts, vision] : parts);
   }
   assert.deepEqual(await readdir(dir), ['other.gguf']);

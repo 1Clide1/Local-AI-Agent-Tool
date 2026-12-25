@@ -32,7 +32,10 @@ const SOUND: (PromptOption & { model: MediaModel })[] = [
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
 export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>, { kind, prompt }: MediaOrder, chatId: string, run: Run): Promise<void> {
   const verdict = judgePrompt(prompt);
-  if (verdict.kind === 'refused') return run.emit({ type: 'notice', text: `${verdict.reason} Nothing was made.` });
+  if (verdict.kind === 'refused') {
+    run.emit({ type: 'notice', text: `${verdict.reason} Nothing was made.` });
+    return;
+  }
   let isBlurred = false;
   if (verdict.kind === 'mature') {
     const look = await run.ask('This looks like 18+ or mature content. Blur the preview?', prompt, [
@@ -40,7 +43,10 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
       { value: 'show', label: 'Do not blur' },
       { value: 'cancel', label: 'Cancel' },
     ]);
-    if (look !== 'blur' && look !== 'show') return run.emit({ type: 'notice', text: 'Nothing was made.' });
+    if (look !== 'blur' && look !== 'show') {
+      run.emit({ type: 'notice', text: 'Nothing was made.' });
+      return;
+    }
     isBlurred = look === 'blur';
   }
 
@@ -50,7 +56,10 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     const options = SOUND.filter((o) => isModelInstalled(o.model));
     choice = await run.ask('Do you want sound in this video?', prompt, [...options, { value: 'cancel', label: 'Cancel' }]);
     const picked = options.find((o) => o.value === choice);
-    if (!picked) return run.emit({ type: 'notice', text: 'No video was made.' });
+    if (!picked) {
+      run.emit({ type: 'notice', text: 'No video was made.' });
+      return;
+    }
     ({ model } = picked);
   }
 

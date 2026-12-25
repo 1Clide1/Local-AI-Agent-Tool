@@ -4,6 +4,7 @@ import { memo, useMemo } from 'react';
 import { EngineNames, FoundPages, SearchElsewhere } from './SearchedWith.js';
 import { Creation } from './Creation.js';
 import type { ChatMessage, MessagePart, ToolCall } from '../shared/types.js';
+import { textOf } from '../shared/textOf.js';
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
@@ -35,7 +36,6 @@ const TOOL_LABELS: Record<string, string> = {
   mcp__harness__web_fetch: 'Open web page',
   mcp__harness__web_scrape: 'Scrape website',
   mcp__harness__create_media: 'Make a picture or video',
-  mcp__harness__model_suggest: 'Suggest AI models for this computer',
   mcp__harness__model_delete: 'Delete AI model',
   mcp__harness__model_search: 'Search for AI models',
   mcp__harness__model_download: 'Download AI model',
@@ -48,7 +48,7 @@ const TOOL_LABELS: Record<string, string> = {
 /** What a tool works on, such as the file or the command, for its one-line summary. */
 function toolTarget(input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
-  return String(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.skill ?? i.prompt ?? i.id ?? '');
+  return textOf(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.description ?? i.skill ?? i.prompt ?? i.id);
 }
 
 /** A tool call as one line that opens to show its input and result. */

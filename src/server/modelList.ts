@@ -94,7 +94,8 @@ export async function deleteFiles(files: string[]): Promise<void> {
     await rm(data, { force: true });
     if (data !== file) await rm(file, { force: true });
   }
-  const folder = path.resolve(path.dirname(files[0]!));
+  if (files[0] === undefined) return;
+  const folder = path.resolve(path.dirname(files[0]));
   // Only succeeds if nothing else is in it.
   if (!modelDirs().some((dir) => path.resolve(dir) === folder)) await rmdir(folder).catch(() => undefined);
 }

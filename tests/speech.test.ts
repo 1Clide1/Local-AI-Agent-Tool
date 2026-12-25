@@ -24,7 +24,7 @@ test('logs what was said, also when two recordings finish together', async (t) =
   await Promise.all([logVoice(file, entry('one')), logVoice(file, entry('two'))]);
   const saved = JSON.parse(await readFile(file, 'utf8')) as ReturnType<typeof entry>[];
   assert.deepEqual(saved.map((e) => e.text), ['one', 'two']);
-  assert.equal(saved[0]!.recordingSeconds, 1);
+  assert.equal(saved[0]?.recordingSeconds, 1);
 });
 
 test('drops descriptions of sounds from what was said', () => {

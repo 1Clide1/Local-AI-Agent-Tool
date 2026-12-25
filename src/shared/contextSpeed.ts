@@ -24,8 +24,10 @@ export interface ContextFacts {
 /** The speed at any size, estimated from the two measured sizes around it. */
 function speedAt(speeds: Measurement[], contextTokens: number): number {
   const next = speeds.findIndex(([size]) => size >= contextTokens);
-  if (next === -1) return speeds.at(-1)![1];
-  const [size, speed] = speeds[next]!;
+  const measured = next === -1 ? speeds.at(-1) : speeds[next];
+  if (!measured) return 0;
+  const [size, speed] = measured;
+  if (next === -1) return speed;
   const [previousSize, previousSpeed] = speeds[next - 1] ?? [size - 1, speed];
   return previousSpeed + ((contextTokens - previousSize) / (size - previousSize)) * (speed - previousSpeed);
 }

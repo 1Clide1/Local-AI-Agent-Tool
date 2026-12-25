@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import type { Computer, Status, SuggestedModel } from '../shared/types.js';
+import { DownloadProgress } from './DownloadProgress.js';
+import { ModelFacts, modelName } from './ModelFacts.js';
+import { api } from './api.js';
+
+const UNKNOWN: Pick<Computer, 'gpuGb'> = { gpuGb: 0 };
+
+/** Finds quantized models on Hugging Face by a description and downloads the one that the user picks. */
+export function ModelSearchField({ status, onError }: { status: Status; onError: (e: Error) => void }) {
+  const [text, setText] = useState('');
+  const [found, setFound] = useState<SuggestedModel[]>();
+  const [isLooking, setLooking] = useState(false);
+  const isLoading = status.download?.state === 'running';
+  const search = () => {
+    setLooking(true);
+    api.searchModels(text).then(setFound, onError).finally(() => setLooking(false));
+  };
+  const download = ({ repo, file }: SuggestedModel) => {
+    api.downloadModel(repo, file).catch(onError);
+  };
+  return (
+    <div className="field stack">
+      <span>
+        Download a model
+        <p className="small muted">
+          Searches Hugging Face for quantized models that can use tools and run on this computer. Say what it should be good at, or paste a name
+          or link. Leave it empty for the recommended ones. Every link is checked first, and every file after the download.
+        </p>
+      </span>
+      <form className="model-search" onSubmit={(e) => { e.preventDefault(); search(); }}>
+        <input type="search" value={text} maxLength={200} placeholder="For example: good at math" aria-label="What the model should be good at" onChange={(e) => setText(e.target.value)} />
+        <button className="primary" disabled={isLooking}>{isLooking ? 'Looking…' : 'Search'}</button>
+      </form>
+      {status.download && <DownloadProgress download={status.download} onError={onError} />}
+      {found?.length === 0 && <p className="small muted" role="status">Nothing on Hugging Face matches that and runs on this computer. Try other words.</p>}
+      {found && found.length > 0 && (
+        <ul className="found-models">
+          {found.map((model) => (
+            <li key={model.repo}>
+              <span>
+                <b>{modelName(model.repo)}</b>
+                <ModelFacts model={model} computer={status.settings.computer ?? UNKNOWN} />
+              </span>
+              <button className="outline small" aria-label={`Download ${modelName(model.repo)}`} disabled={isLoading} onClick={() => download(model)}>Download</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

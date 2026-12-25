@@ -36,7 +36,7 @@ const FETCH = 'mcp__harness__web_fetch';
 test('the web cannot be allowed for good', async () => {
   const { asked, newReply } = setup('allow');
   await newReply()(SEARCH);
-  assert.deepEqual(asked[0]!.options.map((o) => o.value), ['allow', 'off', 'deny']);
+  assert.deepEqual(asked[0]?.options.map((o) => o.value), ['allow', 'off', 'deny']);
 });
 
 test('every tool is sent to the permission question, unless it asks by itself', async () => {

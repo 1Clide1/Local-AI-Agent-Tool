@@ -16,6 +16,8 @@ export interface Settings {
   holidayAnimations: boolean;
   /** Pictures per second of the background animation. 0 follows the monitor. */
   animationFps: number;
+  /** Saves work everywhere: small models, fewer tools at once, lighter animations. "auto" looks at the computer. */
+  lowSpec: 'auto' | 'on' | 'off';
   /** Drives that the user moved models to, such as "D:\\". */
   modelDrives: string[];
   /** What the app found out about this computer, for recommending models. */
@@ -123,14 +125,34 @@ export interface SetupInfo {
   packs: SetupPack[];
 }
 
-export interface SuggestedModel {
+export type Speed = 'fast' | 'medium' | 'slow';
+
+/** A quantized model on Hugging Face that runs on this computer. Its download link was checked. */
+export interface FoundModel {
   repo: string;
   file: string;
   bytes: number;
-  speed: 'fast' | 'medium' | 'slow';
+  speed: Speed;
+  /** The person or group on Hugging Face that made this smaller version. */
+  quantizedBy: string;
+  /** Its page on Hugging Face. */
+  page: string;
+  /** Number of parameters, or 0 if unknown. */
+  parameters: number;
+  downloads: number;
+  /** Year and month. */
+  uploaded: string;
+  /** The model that it was made smaller from. */
+  original?: string;
+  license?: string;
+  /** The words of the user's description that its name or topics contain. */
+  matches?: string[];
+}
+
+export interface SuggestedModel extends FoundModel {
   /** Why the app offers it. Only for the app's own choices. */
   note?: string;
-  /** Easily overwhelmed by large projects. */
+  /** For weak computers. Easily overwhelmed by large projects. */
   isSmall?: boolean;
 }
 

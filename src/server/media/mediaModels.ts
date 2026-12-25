@@ -4,6 +4,7 @@ import type { MediaKind, MediaSettings, Shape } from '../../shared/media.js';
 import { ffmpegPath, mediaServerPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { modelDirs } from '../modelFolders.js';
+import { must } from '../../shared/must.js';
 
 /** Video has two models: a quick one, and one that makes the sound together with the picture. */
 export type MediaModel = 'image' | 'silentVideo' | 'soundVideo';
@@ -11,7 +12,7 @@ export type MediaModel = 'image' | 'silentVideo' | 'soundVideo';
 /** A file can be on any drive that the user moved models to. */
 function locate(file: string): string {
   const places = modelDirs().map((dir) => path.join(dir, MEDIA_FOLDER, file));
-  return places.find((place) => existsSync(place)) ?? places[0]!;
+  return must(places.find((place) => existsSync(place)) ?? places[0], 'models folder');
 }
 
 /** Command line options and the file each one needs. */

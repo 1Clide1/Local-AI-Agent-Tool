@@ -3,6 +3,7 @@ import { X509Certificate, createPrivateKey, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import forge from 'node-forge';
+import { must } from '../shared/must.js';
 
 const YEARS_VALID = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +86,7 @@ export function loadCertificate(dir: string): Certificate {
   writeFileSync(path.join(dir, 'server.key'), key, { mode: 0o600 });
   writeFileSync(path.join(dir, 'server.crt'), cert);
   writeFileSync(path.join(dir, 'ca.crt'), ca);
-  return readCertificate(dir)!;
+  return must(readCertificate(dir), 'the new certificate');
 }
 
 /** True if this Windows account trusts the certificate, so browsers show no warning. */

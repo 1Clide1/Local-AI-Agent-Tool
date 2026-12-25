@@ -15,8 +15,8 @@ test('explains what a context size costs and gives', () => {
 });
 
 test('estimates sizes between the measured ones', () => {
-  const { speed } = contextFacts(QWEN, 98304);
-  assert.ok(speed! > 48 && speed! < 55);
+  const { speed = 0 } = contextFacts(QWEN, 98304);
+  assert.ok(speed > 48 && speed < 55);
   assert.equal(contextFacts(QWEN, 16384).speed, 56);
   assert.equal(contextFacts(QWEN, 524288).speed, 19);
 });

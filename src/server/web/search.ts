@@ -86,11 +86,11 @@ export function compareResults(found: { engine: SearchEngine; results: SearchRes
       const key = pageKey(url);
       if (shown.has(key)) return [];
       shown.add(key);
-      const others = finders.get(key)!.filter((other) => other !== engine);
+      const others = (finders.get(key) ?? []).filter((other) => other !== engine);
       const note = others.length ? ` (also found by ${others.map((o) => SEARCH_ENGINES[o]).join(', ')})` : '';
       return [`${title}${note}\n${url}\n${snippet}`];
     });
-    return `## ${SEARCH_ENGINES[engine]}\n${lines.join('\n\n') || error || 'Nothing new.'}`;
+    return `## ${SEARCH_ENGINES[engine]}\n${lines.length > 0 ? lines.join('\n\n') : (error ?? 'Nothing new.')}`;
   }).join('\n\n');
 }
 

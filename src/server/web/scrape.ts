@@ -2,6 +2,7 @@ import type { Library } from '../library/library.js';
 import { crawl } from './fetcher.js';
 import { SnapshotTaker } from './snapshot.js';
 import { downloadMedia } from './media.js';
+import { errorText } from '../../shared/errors.js';
 
 export type Content = 'text' | 'snapshot' | 'image' | 'video';
 
@@ -21,7 +22,7 @@ export interface ScrapedPage {
 /** Per page. */
 const MAX_IMAGES = 20;
 
-const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0]! : String(error));
+const message = (error: unknown) => errorText(error).replace(/\n.*$/s, '');
 
 /** Crawls a site and saves only the kinds of content that were asked for. */
 export async function* scrape(

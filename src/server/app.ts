@@ -7,7 +7,7 @@ import { VIDEO_SECONDS } from '../shared/media.js';
 import { wavSeconds } from '../shared/wav.js';
 import { CONTEXT, contextFor } from '../shared/types.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, MessagePart, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Chat, ChatMessage, MessagePart, RunEvent, Settings, Status } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import type { ChatStore } from './chats/chatStore.js';
@@ -31,6 +31,8 @@ import { addSkillRoutes } from './routes/skillRoutes.js';
 import { addWindowRoutes } from './routes/windowRoutes.js';
 import { speechAvailable, transcribe } from './speech/whisper.js';
 import { logVoice } from './speech/voiceLog.js';
+import { errorText } from '../shared/errors.js';
+import { textOf } from '../shared/textOf.js';
 
 export interface Services {
   chats: ChatStore;
@@ -68,6 +70,7 @@ const settingsSchema = z.object({
   desktopAsked: z.boolean(),
   holidayAnimations: z.boolean(),
   animationFps: z.union([z.literal(0), z.literal(30), z.literal(60)]),
+  lowSpec: z.enum(['auto', 'on', 'off']),
   browserLinks: z.enum(['ask', 'on', 'off']),
   media: z.object({
     image: z.object({ shape: z.enum(['square', 'wide', 'tall']) }),
@@ -258,7 +261,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
     const chat = await findChat(req.params.id);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
     try {
-      res.status(201).json(await saveUpload(chat.id, String(req.query.name ?? 'file'), req.body, !!llama.model?.vision));
+      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision));
     } catch (error) {
       throw new HttpError(422, error instanceof Error ? error.message : 'Could not read the file');
     }
@@ -305,7 +308,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
         ...result,
         recordingSeconds: Number(wavSeconds((req.body as Buffer).length).toFixed(1)),
         processingSeconds: Number(((Date.now() - started) / 1000).toFixed(1)),
-      }).catch((error: Error) => console.error(`Could not write the voice log: ${error.message}`));
+      }).catch((error: unknown) => console.error(`Could not write the voice log: ${errorText(error)}`));
     try {
       const text = await transcribe(req.body);
       await log({ text });
@@ -318,7 +321,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
 
   /** Streams the answer as one JSON event per line. */
   app.post('/api/chats/:id/messages', async (req, res) => {
-    const { text, attachments } = messageSchema.parse(req.body) as { text: string; attachments: Attachment[] };
+    const { text, attachments } = messageSchema.parse(req.body);
     const chat = await findChat(req.params.id);
     if (engines.status().state !== 'ready') throw new HttpError(409, 'The model is not running');
     if (switching) throw new HttpError(409, 'The engine is being switched');
@@ -380,17 +383,20 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
 
   app.post('/api/pick-folder', async (_req, res) => void res.json({ folder: (await pickFolder()) ?? null }));
   app.get('/api/chats/:id/tree', async (req, res) => {
-    res.json(await listFolder((await findChat(req.params.id)).folder, String(req.query.path ?? '.')));
+    res.json(await listFolder((await findChat(req.params.id)).folder, textOf(req.query.path) || '.'));
   });
   app.get('/api/chats/:id/preview', async (req, res) => {
-    res.json({ text: await previewFile((await findChat(req.params.id)).folder, String(req.query.path ?? '')) });
+    res.json({ text: await previewFile((await findChat(req.params.id)).folder, textOf(req.query.path)) });
   });
   app.get('/api/library', async (req, res) => {
-    res.json(await library.search(String(req.query.q ?? ''), 50));
+    res.json(await library.search(textOf(req.query.q), 50));
   });
 
   app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) return next(error);
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
     if (error instanceof z.ZodError) return void res.status(400).json({ error: 'Invalid request' });
     const status = (error as { status?: number }).status ?? 500;
     res.status(status).json({ error: error instanceof Error ? error.message : 'Something went wrong' });

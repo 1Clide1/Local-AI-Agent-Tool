@@ -3,6 +3,8 @@ import { MEDIA_NAMES, type EngineId } from '../shared/media.js';
 import { applyEvent } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
+import { setEffects } from './effects.js';
+import { isLowSpec } from '../shared/lowSpec.js';
 import { BrowserLinks } from './browserLinks.js';
 import { Composer } from './Composer.js';
 import { DesktopOffer } from './DesktopOffer.js';
@@ -93,7 +95,7 @@ export function App() {
         () => {
           setStatus(undefined);
           // The app was turned off. Loading the page again shows the start page, which the service worker keeps.
-          if (++failures >= OFF_AFTER && navigator.serviceWorker?.controller) location.reload();
+          if (++failures >= OFF_AFTER && 'serviceWorker' in navigator && navigator.serviceWorker.controller) location.reload();
         },
       );
     };
@@ -184,7 +186,10 @@ export function App() {
     try {
       const { folder } = await api.pickFolder();
       if (!folder) return;
-      if (!chat) return setNextFolder(folder);
+      if (!chat) {
+        setNextFolder(folder);
+        return;
+      }
       setChat(await api.moveChat(chat.id, folder));
       setFilesVersion((v) => v + 1);
     } catch (e) {
@@ -226,7 +231,10 @@ export function App() {
     setAttachments([]);
     setError('');
     const target = await ensureChat().catch(report);
-    if (!target) return setDraft(text);
+    if (!target) {
+      setDraft(text);
+      return;
+    }
     queue.add({ chatId: target.id, text, files, engine: status.engine });
     if (!chat) void refreshChats();
   };
@@ -251,10 +259,10 @@ export function App() {
       // By now the server has named a new chat after its first message.
       if (!isListed) void refreshChats();
       isListed = true;
-      if (event.type === 'prompt') return setPrompts((list) => [...list, event.prompt]);
-      if (event.type === 'prompt_closed') return setPrompts((list) => list.filter((p) => p.id !== event.id));
-      if (event.type === 'progress') return setProgress({ text: event.text, share: event.share });
-      if (event.type === 'usage') return update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
+      if (event.type === 'prompt') setPrompts((list) => [...list, event.prompt]);
+      if (event.type === 'prompt_closed') setPrompts((list) => list.filter((p) => p.id !== event.id));
+      if (event.type === 'progress') setProgress({ text: event.text, share: event.share });
+      if (event.type === 'usage') update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
       if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
       // An estimate until the model reports the exact number after each step.
       if (event.type === 'text' || event.type === 'thinking') update(id, (c) => ({ ...c, contextUsed: (c.contextUsed ?? 0) + event.text.length / CHARS_PER_TOKEN }));
@@ -289,6 +297,9 @@ export function App() {
   const startModel = (id: string) => {
     api.startModel(id).then(() => api.status()).then(setStatus, report);
   };
+  const isLight = !!status && isLowSpec(status.settings);
+  const isModelWorking = !!busyChat || status?.model.state === 'starting';
+  useEffect(() => setEffects(isLight, isModelWorking), [isLight, isModelWorking]);
   const media = status && status.engine !== 'chat' ? status.engine : undefined;
   const theme = status?.settings.theme;
   useEffect(() => {
@@ -338,11 +349,11 @@ export function App() {
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
             {media && running ? (
-              <span>{model?.id ?? MEDIA_NAMES[media]}</span>
+              <span>{model.id ?? MEDIA_NAMES[media]}</span>
             ) : status && running ? (
               <select
                 aria-label="Model"
-                value={model?.id}
+                value={model.id}
                 disabled={!!busyChat}
                 onChange={(e) => startModel(e.target.value)}
               >
@@ -354,8 +365,8 @@ export function App() {
               <span>{status ? 'No model running' : 'Local AI Agent is not running'}</span>
             )}
           </div>
-          <span className="small muted">{running && model && STATE_LABEL[model.state]}</span>
-          {running && model?.isShortOfMemory && (
+          <span className="small muted">{running && STATE_LABEL[model.state]}</span>
+          {running && model.isShortOfMemory && (
             <span className="small low-ram" title="Other programs used much of the RAM when the model started. For full speed, close some of them, such as browser tabs, then stop and start the model.">
               Slower: little free RAM
             </span>
@@ -445,7 +456,7 @@ export function App() {
         {(error || model?.state === 'error') && (
           <p className="composer error" role="alert">{error || model?.detail}</p>
         )}
-        {view === 'chat' && queue.waiting.length > 0 && (busyChat || queue.isPaused || model?.state !== 'ready') && (
+        {view === 'chat' && queue.waiting.length > 0 && (!!busyChat || queue.isPaused || model?.state !== 'ready') && (
           <div className="composer queue">
             <WaitingList
               waiting={queue.waiting}

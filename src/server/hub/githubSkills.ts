@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Skill } from '../../shared/types.js';
 import { readHeader } from '../agent/skills.js';
 import { SKILLS_DIR } from '../config.js';
-import { download, openPublic } from '../web/fetcher.js';
+import { download, openPublic, readBody } from '../web/fetcher.js';
 
 const LIMITS = { skills: 100, files: 500, fileBytes: 1_000_000, totalBytes: 10_000_000 };
 const TIMEOUT_MS = 30_000;
@@ -22,9 +22,10 @@ export interface RepoLink {
 /** Understands links to a repository, to a folder in it, and to one SKILL.md file. */
 export function parseRepoLink(link: string): RepoLink {
   const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/?#]+)(?:\/([^?#]*))?)?\/?(?:[?#].*)?$/i.exec(link.trim());
-  if (!match || /^\.+$/.test(match[2]!)) throw new Error('This is not a link to a GitHub repository, such as https://github.com/owner/name');
+  const [, owner, repo] = match ?? [];
+  if (!match || !owner || !repo || /^\.+$/.test(repo)) throw new Error('This is not a link to a GitHub repository, such as https://github.com/owner/name');
   const folder = decodeURIComponent(match[4] ?? '').replace(/\/?(SKILL\.md)?\/?$/, '');
-  return { owner: match[1]!, repo: match[2]!, ...(match[3] ? { ref: match[3] } : {}), folder };
+  return { owner, repo, ...(match[3] ? { ref: match[3] } : {}), folder };
 }
 
 export interface TreeFile {
@@ -108,14 +109,14 @@ export async function lookUpSkills(link: RepoLink, signal?: AbortSignal): Promis
 /** Name and description of the skills behind a link, for the user to look at before adding them. */
 export async function previewSkills(link: RepoLink, signal?: AbortSignal): Promise<Skill[]> {
   const { ref, skills } = await lookUpSkills(link, signal);
-  const headers = new Map<FoundSkill, Record<string, string>>();
+  const previews = new Map<FoundSkill, Skill>();
   await forEach(skills, async (skill) => {
     const { body } = await download(rawUrl(link, ref, path.posix.join(skill.folder, 'SKILL.md')), signal);
-    headers.set(skill, readHeader(body));
+    const { name = skill.name, description = '', 'disable-model-invocation': isDisabled } = readHeader(body);
+    if (isDisabled !== 'true') previews.set(skill, { id: skill.name, name, description });
   });
-  return skills
-    .filter((s) => headers.get(s)!['disable-model-invocation'] !== 'true')
-    .map((s) => ({ id: s.name, name: headers.get(s)!.name ?? s.name, description: headers.get(s)!.description ?? '' }));
+  // In the order of the repository, whichever download ended first.
+  return skills.flatMap((s) => previews.get(s) ?? []);
 }
 
 /** Includes the owner, because many repositories are simply called "skills". */
@@ -124,14 +125,7 @@ export const pluginName = ({ owner, repo }: RepoLink) => `${owner}-${repo}`.toLo
 /** Downloads one file and stops if it is larger than allowed. */
 async function readFile(url: string, signal?: AbortSignal): Promise<Buffer> {
   const { response } = await openPublic(url, TIMEOUT_MS, signal);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body ?? []) {
-    size += chunk.byteLength;
-    if (size > LIMITS.fileBytes) throw new Error('A file is larger than GitHub said');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
+  return readBody(response, LIMITS.fileBytes, 'A file is larger than GitHub said');
 }
 
 /**

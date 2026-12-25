@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AmbientLight, BoxGeometry, Color, DirectionalLight, InstancedMesh, MeshLambertMaterial, Object3D, Vector3 } from 'three';
 import { knock, passes, type Flight, type Point } from './knock.js';
 import { createStage } from './stage.js';
+import { must } from '../shared/must.js';
 
 const SIZE = 25;
 const FLY_SECONDS = 1.1;
@@ -28,12 +29,14 @@ async function readPixels(): Promise<{ x: number; y: number; color: string }[]> 
 export default function SplashScene({ onProblem }: { onProblem: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
+    const screen = canvas.current;
+    if (!screen) return;
     let isGone = false;
     let end: (() => void) | undefined;
     const build = async () => {
       const pixels = await readPixels();
       if (isGone) return;
-      const stage = createStage(canvas.current!, 34);
+      const stage = createStage(screen, 34, false);
       const cubes = new InstancedMesh(new BoxGeometry(0.94, 0.94, 0.94), new MeshLambertMaterial(), pixels.length);
       const light = new DirectionalLight('#ffffff', 2.4);
       light.position.set(-6, 10, 14);
@@ -49,7 +52,7 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
       const spot = new Vector3();
       let lastDraw = 0;
       const hitCubes = (seconds: number) => {
-        const { width, height, left, top } = canvas.current!.getBoundingClientRect();
+        const { width, height, left, top } = screen.getBoundingClientRect();
         // Pixels per cube size in the middle of the scene.
         const scale = (stage.camera.projectionMatrix.elements[5] * height) / 2 / stage.camera.position.z;
         cubes.updateMatrixWorld();
@@ -60,8 +63,12 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
           cubes.getMatrixAt(i, place.matrix);
           spot.setFromMatrixPosition(place.matrix).applyMatrix4(cubes.matrixWorld).project(stage.camera);
           const at = { x: (spot.x * width) / 2 / scale, y: (spot.y * height) / 2 / scale };
-          const n = way.findIndex((to, step) => step > 0 && passes(at, way[step - 1]!, to, REACH));
-          if (n > 0) hits[i] = { ...knock(way[n - 1]!, way[n]!, passed / (way.length - 1), Math.random()), at: seconds };
+          for (const [step, to] of way.entries()) {
+            const from = way[step - 1];
+            if (!from || !passes(at, from, to, REACH)) continue;
+            hits[i] = { ...knock(from, to, passed / (way.length - 1), Math.random()), at: seconds };
+            break;
+          }
         }
         trail = trail.slice(-1); // the next way starts where this one ended
       };
@@ -78,7 +85,7 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
         pixels.forEach(({ x, y }, i) => {
           const delay = ((x - y + SIZE) / (2 * SIZE)) * SPREAD_SECONDS;
           const share = settle(Math.min(1, Math.max(0, (seconds - delay) / FLY_SECONDS)));
-          const from = starts[i]!;
+          const from = must(starts[i], 'start of a cube');
           place.position.set(from.x + (x - from.x) * share, from.y + (y - from.y) * share, from.z * (1 - share));
           place.rotation.set(from.spin * (1 - share), from.spin * (1 - share), 0);
           place.scale.setScalar(share || 0.0001);

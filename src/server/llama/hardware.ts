@@ -65,17 +65,22 @@ export async function readGraphics(): Promise<Graphics | undefined> {
   return gpu && { name: gpu.name, gb: gpu.totalMb / 1024, isShared: false };
 }
 
+let isToolMissing = false;
+
 /** Asks NVIDIA's own tool about the graphics card. Returns nothing without an NVIDIA card. */
 export async function readGpu(): Promise<Status['gpu']> {
+  if (isToolMissing) return undefined;
   try {
     const { stdout } = await run(
       'nvidia-smi',
       ['--query-gpu=name,memory.used,memory.total,utilization.gpu', '--format=csv,noheader,nounits'],
       { timeout: 3000, windowsHide: true },
     );
-    const [name, used, total, load] = stdout.trim().split('\n')[0]!.split(', ');
-    return { name: name!, usedMb: Number(used), totalMb: Number(total), utilization: Number(load) };
-  } catch {
+    const [name = '', used, total, load] = (stdout.trim().split('\n')[0] ?? '').split(', ');
+    return { name, usedMb: Number(used), totalMb: Number(total), utilization: Number(load) };
+  } catch (error) {
+    // The status is read every two seconds, so a computer without the tool is only asked once.
+    isToolMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
     return undefined;
   }
 }

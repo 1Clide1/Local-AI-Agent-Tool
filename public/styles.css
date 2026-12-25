@@ -303,3 +303,9 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .low-ram { color: var(--warm); cursor: help; }
 .row .note { color: var(--accent); }
 .composer.queue { padding-bottom: 0; }
+.light-effects .shimmer { animation-timing-function: steps(16); }
+.model-search { display: flex; gap: 8px; }
+.model-search input { flex: 1; min-width: 0; }
+.found-models { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.found-models li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.found-models li > span > .muted { display: block; }

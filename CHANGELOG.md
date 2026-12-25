@@ -3,6 +3,24 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.2.0 - 2026-12-25
+
+### New
+- Download a model: Settings and the chat find quantized models on Hugging Face by a description, a name or a link, and say who
+  quantized each one. Links lead to exact versions, are checked before use, and are remembered.
+- Low-spec mode for weak laptops turns itself on. It offers three quick models with about 2 billion parameters, and draws lighter
+  animations.
+- Weak laptops start faster: the model gets shorter instructions and fewer tools at once, with your most used ones first.
+- Small models get help with tools: a hint about the right one, shorter results, and no repeated calls.
+
+### Changed
+- The setup searches for models instead of using a fixed list. Qwen 4 and Inkling 2 Mini stay the first choices where they fit.
+- Downloads check the free space first, also from Settings.
+- The code follows the strictest ESLint rules for TypeScript, without the type `any`.
+
+### Fixed
+- A model that never finishes its preparation no longer keeps the app waiting for good.
+
 ## 1.1.0 - 2026-12-25
 
 ### New

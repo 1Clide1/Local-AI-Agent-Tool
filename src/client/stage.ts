@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { effects } from './effects.js';
 import { limiter, slownessCheck } from './frameRate.js';
 
 export interface Stage {
@@ -11,9 +12,10 @@ export interface Stage {
 
 /**
  * A small 3D scene. It shares the graphics card with the model, so it asks for the low-power mode,
- * draws at most one pixel per screen point, and gives its memory back when it is done.
+ * draws at most one pixel per screen point, and gives its memory back when it is done. On weak computers, a background
+ * scene also pauses while the model works.
  */
-export function createStage(canvas: HTMLCanvasElement, distance: number): Stage {
+export function createStage(canvas: HTMLCanvasElement, distance: number, isBackground = true): Stage {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' });
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 100);
@@ -38,7 +40,8 @@ export function createStage(canvas: HTMLCanvasElement, distance: number): Stage 
       let seconds = 0;
       // Browsers do not call this for hidden tabs and minimized windows.
       renderer.setAnimationLoop((now) => {
-        if (!isTime(now)) return;
+        // The first picture is always drawn, so that a paused animation is not just empty.
+        if ((isBackground && effects.isPaused && last > 0) || !isTime(now)) return;
         check(now);
         // A long pause must not make everything jump.
         seconds += Math.min(now - last, 100) / 1000;

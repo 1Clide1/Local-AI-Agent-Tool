@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isWeak } from '../shared/lowSpec.js';
 import { contextFor } from '../shared/types.js';
 import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import type { Feature, LibraryHit, Settings, Status } from '../shared/types.js';
@@ -11,9 +12,11 @@ import { SkillsField } from './SkillsField.js';
 import { useRefreshRate } from './frameRate.js';
 import { InstallField } from './InstallApp.js';
 import { ModelListField } from './ModelListField.js';
+import { ModelSearchField } from './ModelSearchField.js';
 import { ModelsField } from './ModelsField.js';
 import { RecentModels } from './RecentModels.js';
 import { MicrophoneField } from './MicrophoneField.js';
+import { toError } from '../shared/errors.js';
 
 const FEATURES: { id: Feature; label: string; detail: string }[] = [
   { id: 'web', label: 'Web access', detail: 'Search, open and save web pages and pictures. Saving still asks where to save.' },
@@ -24,15 +27,15 @@ const FEATURES: { id: Feature; label: string; detail: string }[] = [
 /** All settings. A change is saved at once and undone on the page if saving fails. */
 export function SettingsPage({ status, onPlayIntro, onError }: { status: Status; onPlayIntro: () => void; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
-  const model = status.models.find((m) => m.id === ((status.engine === 'chat' && status.model.id) || settings.lastModel)) ?? status.models[0];
+  const model = status.models.find((m) => m.id === ((status.engine === 'chat' ? status.model.id : undefined) ?? settings.lastModel)) ?? status.models[0];
   const monitor = useRefreshRate();
   const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
   const save = (next: Partial<Settings>) => {
     const before = settings;
     setSettings({ ...before, ...next }); // shown at once, undone if saving fails
-    api.saveSettings(next).then(setSettings, (e: Error) => {
+    api.saveSettings(next).then(setSettings, (e: unknown) => {
       setSettings(before);
-      onError(e);
+      onError(toError(e));
     });
   };
   return (
@@ -89,11 +92,26 @@ export function SettingsPage({ status, onPlayIntro, onError }: { status: Status;
           </select>
         </label>
       )}
+      <label className="field">
+        <span>
+          Low-spec mode
+          <p className="small muted">
+            For computers with little memory and no graphics card. Offers quick models with about 2 billion parameters, gives them fewer tools at once
+            with your most used ones first, and draws lighter animations that pause while the model works. Applies fully the next time a model starts.
+          </p>
+        </span>
+        <select value={settings.lowSpec} onChange={(e) => save({ lowSpec: e.target.value as Settings['lowSpec'] })}>
+          <option value="auto">Automatic ({settings.computer && isWeak(settings.computer) ? 'on' : 'off'} for this computer)</option>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
       <InstallField />
       <DesktopField onError={onError} />
       <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
       <SetupField status={status} onError={onError} />
       <ModelsField status={status} onError={onError} />
+      <ModelSearchField status={status} onError={onError} />
       <ModelListField status={status} onError={onError} />
       <RecentModels status={status} />
       {model && (

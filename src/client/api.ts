@@ -1,5 +1,6 @@
 import type { EngineId } from '../shared/media.js';
 import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
+import { must } from '../shared/must.js';
 
 const PAGE = crypto.randomUUID();
 /** Tells the server which pages are open, so that it can stop when the app's own window is closed. */
@@ -29,6 +30,8 @@ export const api = {
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
+  searchModels: (description: string) => json<SuggestedModel[]>('GET', `/api/models/search?q=${encodeURIComponent(description)}`),
+  downloadModel: (repo: string, file: string) => request('POST', '/api/models/download', { repo, file }),
   install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
   switchEngine: (id: EngineId) => request('POST', '/api/engine', { id }),
@@ -92,14 +95,14 @@ export const api = {
 
   async send(id: string, text: string, attachments: Attachment[], onEvent: (event: RunEvent) => void): Promise<void> {
     const response = await request('POST', `/api/chats/${id}/messages`, { text, attachments });
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const reader = must(response.body, 'answer').pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
       buffer += value;
       const lines = buffer.split('\n');
-      buffer = lines.pop()!;
+      buffer = lines.pop() ?? '';
       for (const line of lines) onEvent(JSON.parse(line) as RunEvent);
     }
   },

@@ -105,5 +105,5 @@ export function timeLine(date: Date, locale?: string): string {
   const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
   const day = date.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
   const lines = LINES[dayPart(date)];
-  return `It is ${time} on ${day}. ${lines[date.getDate() % lines.length]!}`;
+  return `It is ${time} on ${day}. ${lines[date.getDate() % lines.length] ?? ''}`;
 }

@@ -20,12 +20,13 @@ export function RecycleBinButton({ isOpen, onOpen, onEmptied, onError }: Props) 
     e.preventDefault();
     measure();
     const box = e.currentTarget.getBoundingClientRect();
-    menu.current!.style.left = `${box.left + 12}px`;
-    menu.current!.style.top = `${box.bottom}px`;
-    menu.current!.showPopover();
+    if (!menu.current) return;
+    menu.current.style.left = `${box.left + 12}px`;
+    menu.current.style.top = `${box.bottom}px`;
+    menu.current.showPopover();
   };
   const empty = () => {
-    menu.current!.hidePopover();
+    menu.current?.hidePopover();
     if (!confirm('Delete everything in the recycle bin for good? This cannot be undone.')) return;
     api.emptyRecycleBin().then(() => {
       setBytes(0);

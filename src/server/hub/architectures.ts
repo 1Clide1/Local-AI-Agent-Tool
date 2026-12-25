@@ -1,0 +1,10 @@
+/**
+ * Model types that the app's version of llama.cpp (b13708) can run as a chat model. Newer ones would download and then
+ * fail to start. LFM3 is missing on purpose: in our test it never finished preparing in the app. When the engine is updated, copy the names from LLM_ARCH_NAMES in its src/llama-arch.cpp.
+ */
+export const SUPPORTED_ARCHITECTURES: ReadonlySet<string> = new Set(
+  ('llama llama4 qwen2 qwen2moe qwen3 qwen3moe qwen3next qwen3vl qwen3vlmoe qwen35 qwen35moe qwen4exp flint phi3 phimoe gemma3 gemma3n gemma4 ' +
+  'mistral3 mistral4 granite granitemoe granitehybrid lfm2 lfm2moe smollm3 gpt-oss glm4 glm4moe nemotron nemotron_h nemotron_h_moe ' +
+  'ernie4_5 ernie4_5-moe exaone4 seed_oss hunyuan-dense hunyuan-moe bailingmoe2 bailingmoe3 spark2_5 nanbeige inkling2 k2-horizon minimax-m2 minimax-m3 ' +
+  'cohere2 olmo2 falcon-h1 apertus').split(' '),
+);

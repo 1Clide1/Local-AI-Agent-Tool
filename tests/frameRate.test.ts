@@ -20,7 +20,7 @@ test('draws at the chosen rate on any monitor', () => {
 test('notices a computer that cannot keep up, once', () => {
   const play = (real: number, seconds = 12) => {
     let warnings = 0;
-    const check = slownessCheck(60, () => void warnings++);
+    const check = slownessCheck(60, () => { warnings++; });
     for (let i = 0; i < real * seconds; i++) check(1000 + (i * 1000) / real);
     return warnings;
   };
@@ -29,7 +29,7 @@ test('notices a computer that cannot keep up, once', () => {
   assert.equal(play(30), 1);
 
   let warnings = 0;
-  const check = slownessCheck(60, () => void warnings++);
+  const check = slownessCheck(60, () => { warnings++; });
   for (let i = 0; i < 240; i++) check(1000 + (i * 1000) / 60);
   for (let i = 0; i < 240; i++) check(90_000 + (i * 1000) / 60);
   assert.equal(warnings, 0, 'a hidden window is not a slow one');

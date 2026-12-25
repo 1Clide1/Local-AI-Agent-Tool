@@ -21,7 +21,7 @@ export class Run {
   async untilStopped(work: () => Promise<void>): Promise<void> {
     const { signal } = this.abort;
     signal.throwIfAborted();
-    let onAbort = () => {};
+    let onAbort = (): void => undefined;
     const stopped = new Promise<never>((_resolve, reject) => {
       onAbort = () => reject(new Error('Stopped'));
       signal.addEventListener('abort', onAbort, { once: true });
@@ -57,7 +57,7 @@ export class Run {
     const id = randomUUID();
     const known = new Set(question.options.map((o) => o.value));
     const answer = await new Promise<string[] | undefined>((resolve) => {
-      const accepts = (values: string[]) => values.every((v) => known.has(v)) && (question.multiple || values.length === 1);
+      const accepts = (values: string[]) => values.every((v) => known.has(v)) && (question.multiple === true || values.length === 1);
       this.pending.set(id, { resolve, accepts });
       this.emit({ type: 'prompt', prompt: { id, ...question } });
     });

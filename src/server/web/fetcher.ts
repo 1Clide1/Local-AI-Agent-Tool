@@ -1,6 +1,7 @@
-import { Agent, fetch } from 'undici';
+import { Agent, fetch, type Response } from 'undici';
 import { assertPublicUrl, publicLookup } from './guard.js';
 import { htmlToPage, type Page } from './page.js';
+import { toError } from '../../shared/errors.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
@@ -40,8 +41,8 @@ export async function openPublic(raw: string, timeoutMs: number, signal?: AbortS
       redirect: 'manual',
       headers: { 'user-agent': USER_AGENT, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...extraHeaders },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    }).catch((error: Error) => {
-      throw explain(error, url.hostname);
+    }).catch((error: unknown) => {
+      throw explain(toError(error), url.hostname);
     });
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
@@ -66,6 +67,19 @@ export async function downloadReliably(url: string, signal?: AbortSignal): Retur
   });
 }
 
+/** Reads an answer and stops as soon as it is larger than allowed. */
+export async function readBody(response: Response, maxBytes: number, tooLarge: string): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const body: AsyncIterable<Uint8Array> | null = response.body;
+  for await (const chunk of body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw new Error(tooLarge);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Downloads text, up to 5 MB. */
 export async function download(raw: string, signal?: AbortSignal): Promise<{ url: string; type: string; body: string }> {
   const { url, response } = await openPublic(raw, TIMEOUT_MS, signal);
@@ -74,13 +88,7 @@ export async function download(raw: string, signal?: AbortSignal): Promise<{ url
     await response.body?.cancel();
     throw new Error(`Unsupported content type: ${type}`);
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_BYTES) throw new Error('Page is larger than 5 MB');
-    chunks.push(chunk);
-  }
+  const bytes = await readBody(response, MAX_BYTES, 'Page is larger than 5 MB');
   const charset = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? 'utf-8';
   let decoder: TextDecoder;
   try {
@@ -88,7 +96,7 @@ export async function download(raw: string, signal?: AbortSignal): Promise<{ url
   } catch {
     decoder = new TextDecoder();
   }
-  return { url, type, body: decoder.decode(Buffer.concat(chunks)) };
+  return { url, type, body: decoder.decode(bytes) };
 }
 
 /** Loads a page and returns its readable text, title and media. */
@@ -99,7 +107,8 @@ export async function fetchPage(url: string, signal?: AbortSignal): Promise<Page
   const page = /html/i.test(type)
     ? htmlToPage(body, finalUrl)
     : { url: finalUrl, title: finalUrl, markdown: body, links: [], videos: [], images: [] };
-  if (recent.size >= 50) recent.delete(recent.keys().next().value!);
+  const [oldest] = recent.keys();
+  if (oldest !== undefined && recent.size >= 50) recent.delete(oldest);
   recent.set(url, { page, at: Date.now() });
   return page;
 }
@@ -114,13 +123,13 @@ function robotsRules(robots: string, agent: string): RobotsRule[] {
   const groups: { agents: string[]; rules: RobotsRule[] }[] = [];
   let readingAgents = false;
   for (const line of robots.split(/\r?\n/)) {
-    const match = /^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i.exec(line);
-    if (!match) continue;
-    const key = match[1]!.toLowerCase();
-    const value = match[2]!.trim();
+    const [, name, text = ''] = /^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i.exec(line) ?? [];
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const value = text.trim();
     if (key === 'user-agent') {
       if (!readingAgents) groups.push({ agents: [], rules: [] });
-      groups.at(-1)!.agents.push(value.toLowerCase());
+      groups.at(-1)?.agents.push(value.toLowerCase());
       readingAgents = true;
     } else {
       readingAgents = false;
@@ -173,9 +182,8 @@ export async function* crawl(start: string, maxPages: number, signal?: AbortSign
   const queue = [start];
   const seen = new Set(queue);
   const visited = new Set<string>();
-  while (queue.length > 0 && visited.size < maxPages) {
+  for (let url = queue.shift(); url !== undefined && visited.size < maxPages; url = queue.shift()) {
     signal?.throwIfAborted();
-    const url = queue.shift()!;
     const isStart = origin === undefined;
     let page: Page;
     try {

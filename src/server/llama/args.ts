@@ -64,7 +64,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramG
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
-    '--cache-ram', ramGb < SMALL_RAM_GB ? '0' : '1024',
+    '--cache-ram', ramGb < SMALL_RAM_GB ? '256' : '1024',
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
     '--cache-disk-max-size', '2048',
@@ -74,7 +74,8 @@ export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramG
     '--jinja',
     ...(template ? ['--chat-template-file', template] : []),
     '--no-ui',
-    // The module guesses 3 tokens and the model checks them in one go: same text, about 40% faster.
+    // The module guesses 3 tokens and the model checks them in one go: same text, about 40% faster for code.
+    // With 1 token, ordinary text is 12% faster, but code is 19% slower.
     ...(predictsAhead ? ['--spec-type', 'draft-mtp', '--spec-draft-n-max', '3'] : []),
     ...(vision ? ['--mmproj', vision, '--no-mmproj-offload'] : []),
   ];

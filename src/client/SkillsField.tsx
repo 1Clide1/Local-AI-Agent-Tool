@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Settings, Skill, SkillSource } from '../shared/types.js';
 import { api } from './api.js';
 
@@ -29,7 +29,7 @@ export function SkillsField({ skills, onChange, onError }: Props) {
       setBusy('');
     }
   };
-  const lookUp = (e: FormEvent) => {
+  const lookUp = (e: SyntheticEvent) => {
     e.preventDefault();
     void work('Looking for skills…', async () => setFound(await api.findSkills(link)));
   };

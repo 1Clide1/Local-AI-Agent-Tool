@@ -70,6 +70,7 @@ const DEFAULTS: Settings = {
   desktopAsked: false,
   holidayAnimations: true,
   animationFps: 60,
+  lowSpec: 'auto',
   modelDrives: [],
   browserLinks: 'ask',
   media: DEFAULT_MEDIA,

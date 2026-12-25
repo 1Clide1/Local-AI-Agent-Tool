@@ -3,6 +3,7 @@ import type { ChatMessage } from '../../shared/types.js';
 import { fetchPage } from './fetcher.js';
 import { htmlToPage, type Page } from './page.js';
 import { SnapshotTaker } from './snapshot.js';
+import { errorText } from '../../shared/errors.js';
 
 /** Pages with less text than this usually build their content in the browser. */
 const LITTLE_TEXT = 200;
@@ -32,7 +33,7 @@ export async function viewPage(url: string, screenshot: string, wantsScreenshot:
   const browser = new SnapshotTaker();
   const open = () => browser.take(url, screenshot, signal).then(
     (html) => ({ html, problem: undefined }),
-    (error: Error) => ({ html: undefined, problem: error.message.split('\n')[0]! }),
+    (error: unknown) => ({ html: undefined, problem: errorText(error).replace(/\n.*$/s, '') }),
   );
   const early = wantsScreenshot ? open() : undefined;
   try {

@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import type { PromptOption } from '../../shared/types.js';
 import { formatMinutes } from '../../shared/duration.js';
 import { ROOT } from '../config.js';
 import { featuresOf, type Switches } from './features.js';
 import { isOrdinaryOutside, isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript } from './guardrails.js';
+import { PREFIX, realCall } from './moreTools.js';
 import type { Run } from './run.js';
 import type { TimedPass } from './timedPass.js';
+import { textOf } from '../../shared/textOf.js';
+import { hook } from './hook.js';
 
 const TITLES: Record<string, string> = {
   Write: 'Create a file?',
@@ -46,7 +49,7 @@ interface Question {
 
 /** An edit can swap out nearly everything in a file, which is a replacement in all but name. */
 async function replacesMost(file: string, input: Record<string, unknown>): Promise<boolean> {
-  const old = String(input.old_string ?? '');
+  const old = textOf(input.old_string);
   const text = await readFile(file, 'utf8').catch(() => '');
   const count = input.replace_all && old ? text.split(old).length - 1 : 1;
   return old.length * count > text.length / 2;
@@ -56,7 +59,7 @@ async function replacesMost(file: string, input: Record<string, unknown>): Promi
 async function questionFor(tool: string, input: Record<string, unknown>, folder: string): Promise<Question> {
   const title = TITLES[tool] ?? `Use ${tool}?`;
   if (tool === 'Bash') {
-    const command = String(input.command ?? '');
+    const command = textOf(input.command);
     const verdict = judgeCommand(command);
     if (verdict.kind !== 'normal') return { title, warning: verdict.reason };
     if (await runsHarmfulScript(folder, command)) {
@@ -66,7 +69,7 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
   }
   if (tool in LOOKING && mayHoldSecrets(input)) return { title, warning: SECRETS };
   if (tool === 'Write' || tool === 'Edit') {
-    const target = String(input.file_path ?? '');
+    const target = textOf(input.file_path);
     const file = path.resolve(folder, target);
     const isOutside = !(await isReallyInside(folder, target));
     const where = isOutside ? ' It is outside the chosen folder.' : '';
@@ -127,7 +130,9 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
     return allowed;
   };
 
-  return async (tool, input) => {
+  return async (name, given) => {
+    const { tool, input } = realCall(name, given);
+    if (ASKS_ITSELF.includes(tool)) return { behavior: 'allow', updatedInput: given };
     const { title, warning, isOutside } = await questionFor(tool, input, folder);
     const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
     let allowed: Promise<boolean>;
@@ -143,7 +148,7 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
     }
     if (await allowed) {
       refusals = 0;
-      return { behavior: 'allow', updatedInput: input };
+      return { behavior: 'allow', updatedInput: given };
     }
     if (++refusals === MAX_REFUSALS && !run.abort.signal.aborted) {
       run.emit({ type: 'notice', text: `The model kept asking after ${MAX_REFUSALS} refusals, so the app stopped it. Tell it what you want instead.` });
@@ -154,18 +159,18 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
 }
 
 /** These show their own question before they do anything. Turning a feature off needs none. */
-export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'create_media', 'change_feature'].map((name) => `mcp__harness__${name}`);
+export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'create_media', 'change_feature'].map((name) => PREFIX + name);
 
 /** Sends every other tool to `askForPermission`. Without this, reading inside the chosen folder would never ask. */
-export const alwaysAsk: HookCallback = async (input) => {
-  if (input.hook_event_name !== 'PreToolUse' || ASKS_ITSELF.includes(input.tool_name)) return {};
+export const alwaysAsk = hook((input) => {
+  if (input.hook_event_name !== 'PreToolUse' || ASKS_ITSELF.includes(realCall(input.tool_name, input.tool_input).tool)) return {};
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
-};
+});
 
 /** Refuses commands that could ruin the computer, before any permission rule is looked at. */
-export const blockDangerousCommands: HookCallback = async (input) => {
+export const blockDangerousCommands = hook((input) => {
   if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'Bash') return {};
-  const verdict = judgeCommand(String((input.tool_input as { command?: unknown }).command ?? ''));
+  const verdict = judgeCommand(textOf((input.tool_input as { command?: unknown }).command));
   if (verdict.kind !== 'blocked') return {};
   return {
     hookSpecificOutput: {
@@ -174,4 +179,4 @@ export const blockDangerousCommands: HookCallback = async (input) => {
       permissionDecisionReason: `Local AI Agent never runs this command because it ${verdict.reason}. Tell the user.`,
     },
   };
-};
+});

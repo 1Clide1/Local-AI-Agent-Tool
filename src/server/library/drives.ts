@@ -22,7 +22,7 @@ async function probe(root: string): Promise<Drive | undefined> {
 export async function listDrives(): Promise<Drive[]> {
   const roots =
     process.platform === 'win32'
-      ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:\\`)
+      ? Array.from('CDEFGHIJKLMNOPQRSTUVWXYZ').map((letter) => `${letter}:\\`)
       : [os.homedir()];
   const found = await Promise.all(roots.map(probe));
   return found.filter((d): d is Drive => d !== undefined);
