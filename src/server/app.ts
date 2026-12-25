@@ -64,6 +64,7 @@ const settingsSchema = z.object({
   contexts: z.record(z.string(), z.number().min(CONTEXT.min).max(CONTEXT.max).multipleOf(CONTEXT.step)),
   lastModel: z.string().optional(),
   theme: z.enum(['dark', 'light']),
+  desktopAsked: z.boolean(),
   holidayAnimations: z.boolean(),
   animationFps: z.union([z.literal(0), z.literal(30), z.literal(60)]),
   browserLinks: z.enum(['ask', 'on', 'off']),
@@ -101,6 +102,14 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
     } finally {
       switching = false;
     }
+  };
+
+  const startModel = async (id: string) => {
+    const model = (await listModels()).find((m) => m.id === id);
+    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    await changeEngine(() => engines.startChat(model));
+    const settings = loadSettings();
+    saveSettings({ ...settings, lastModel: id, recentModels: markUsed(settings.recentModels, id) });
   };
 
   const findChat = async (id: unknown): Promise<Chat> => {
@@ -146,7 +155,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
     shutDown();
   });
   addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy });
-  addModelRoutes(app, { engines, listModels, forgetModels: () => (modelScan = undefined) });
+  addModelRoutes(app, { engines, listModels, forgetModels: () => (modelScan = undefined), startModel });
   addSkillRoutes(app);
   addRecycleBinRoutes(app, chats);
 
@@ -185,12 +194,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
 
   /** Loads a model, replacing the current one. The outcome is reported through /api/status. */
   app.post('/api/model/start', async (req, res) => {
-    const { id } = z.object({ id: z.string() }).parse(req.body);
-    const model = (await listModels()).find((m) => m.id === id);
-    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
-    const settings = loadSettings();
-    await changeEngine(() => engines.startChat(model));
-    saveSettings({ ...settings, lastModel: id, recentModels: markUsed(settings.recentModels, id) });
+    await startModel(z.object({ id: z.string() }).parse(req.body).id);
     res.status(202).end();
   });
   app.post('/api/model/stop', async (_req, res) => {

@@ -8,6 +8,9 @@ export type Feature = 'web' | 'files' | 'commands';
 export interface Settings {
   theme: 'dark' | 'light';
   /** Greeting and moving pictures on the welcome screen on holidays. */
+  /** The app asked whether to put it on the desktop. */
+  desktopAsked: boolean;
+  /** Animations on the welcome screen: for holidays, and quiet ones on other days. */
   holidayAnimations: boolean;
   /** Pictures per second of the background animation. 0 follows the monitor. */
   animationFps: number;
@@ -93,11 +96,17 @@ export interface SetupPack {
   sizeGb: number;
   /** Needs an NVIDIA card with about this much memory. */
   gpuGb?: number;
+  /** Why it cannot be downloaded here, with a link to the official instructions. */
+  blocked?: { reason: string; url: string };
   licenses: { name: string; url: string }[];
   isInstalled: boolean;
 }
 
 export interface Computer {
+  /** Name of the operating system. */
+  system: string;
+  /** The graphics chip uses the RAM. */
+  isShared?: boolean;
   gpu?: string;
   gpuGb: number;
   ramGb: number;

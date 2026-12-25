@@ -4,19 +4,24 @@ const SplashScene = lazy(() => import('./SplashScene.js'));
 const SEEN = 'welcomed';
 const SHOWN_MS = 3400;
 
-/** The welcome animation. Plays only the very first time the app is opened. */
-export function Splash() {
+/**
+ * The welcome animation. Plays only once: the first time that everything is installed.
+ * `isSetUp` is unknown until the first answer of the server.
+ */
+export function Splash({ isSetUp }: { isSetUp?: boolean }) {
   const [isDone, setDone] = useState(() => localStorage.getItem(SEEN) !== null || matchMedia('(prefers-reduced-motion: reduce)').matches);
   const finish = useCallback(() => {
     localStorage.setItem(SEEN, 'yes');
     setDone(true);
   }, []);
   useEffect(() => {
-    if (isDone) return;
+    if (isDone || !isSetUp) return;
     const timer = setTimeout(finish, SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [isDone, finish]);
-  if (isDone) return null;
+  }, [isDone, isSetUp, finish]);
+  if (isDone || isSetUp === false) return null;
+  // Covers the page while it is unknown, so that nothing flashes up before the animation.
+  if (isSetUp === undefined) return <div className="splash" aria-hidden="true" />;
   return (
     <div className="splash" aria-hidden="true" onClick={finish}>
       <Suspense fallback={null}>

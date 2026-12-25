@@ -34,7 +34,14 @@ const secure = certificate && isTrusted(certificate) ? certificate : undefined;
 const url = `${secure ? 'https' : 'http'}://localhost:${APP_PORT}`;
 
 const server = secure ? https.createServer({ key: secure.key, cert: secure.cert }, app) : http.createServer(app);
-server.on('error', (error) => {
+/** Whether the program that already uses the port is this app. */
+const isThisApp = () => fetch(`${url}/api/status`, { headers: { 'x-harness': '1' } }).then((r) => r.ok, () => false);
+server.on('error', async (error: NodeJS.ErrnoException) => {
+  if (error.code === 'EADDRINUSE' && (await isThisApp())) {
+    console.log(`Local AI Agent is already running at ${url}`);
+    if (!process.env.NO_OPEN) openBrowser(url);
+    process.exit(0);
+  }
   console.error(`Could not start on ${url}: ${error.message}`);
   process.exit(1);
 });

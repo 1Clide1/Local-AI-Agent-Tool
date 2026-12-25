@@ -21,6 +21,15 @@ class HttpStatusError extends Error {
 const dispatcher = new Agent({ connect: { lookup: publicLookup } });
 const recent = new Map<string, { page: Page; at: number }>();
 
+const NO_CONNECTION = /ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN/;
+
+/** Says in plain words that a site or the internet cannot be reached. Other errors stay as they are. */
+export function explain(error: Error, host: string): Error {
+  const { code = '' } = (error.cause ?? {}) as { code?: string };
+  if (!NO_CONNECTION.test(code)) return error;
+  return new Error(`Could not reach ${host}. Check the internet connection. Everything except web features and downloads works without it.`, { cause: error });
+}
+
 /** Opens a public address, checking every redirect. The caller must read or cancel the body. */
 export async function openPublic(raw: string, timeoutMs: number, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -31,6 +40,8 @@ export async function openPublic(raw: string, timeoutMs: number, signal?: AbortS
       redirect: 'manual',
       headers: { 'user-agent': USER_AGENT, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }).catch((error: Error) => {
+      throw explain(error, url.hostname);
     });
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {

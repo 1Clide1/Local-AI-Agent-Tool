@@ -9,9 +9,12 @@ const SPEEDS: Record<SuggestedModel['speed'], string> = {
   medium: 'Medium speed, shares the work with RAM',
   slow: 'Slow, mostly runs from RAM',
 };
-const describe = ({ gpu, gpuGb, ramGb, cpu }: Computer) => `${gpu ? `${gpu} (${gpuGb} GB)` : 'No NVIDIA graphics card'}, ${cpu}, ${ramGb} GB of RAM`;
+const describe = ({ system, gpu, gpuGb, ramGb, cpu, isShared }: Computer) =>
+  `${system}, ${gpu ? (isShared ? '' : `${gpu} (${gpuGb} GB), `) : 'no NVIDIA graphics card, '}${cpu}, ${ramGb} GB of RAM`;
 
-const isTooWeak = (computer: Computer, pack: SetupPack) => computer.gpuGb < (pack.gpuGb ?? 0);
+/** Why a feature cannot be downloaded here, if so. */
+const obstacle = (computer: Computer, { blocked, gpuGb = 0 }: SetupPack) =>
+  blocked?.reason ?? (computer.gpuGb < gpuGb ? `Needs an NVIDIA graphics card with ${gpuGb} GB` : undefined);
 
 function Licenses({ packs }: { packs: SetupPack[] }) {
   const licenses = [...new Map(packs.flatMap((p) => p.licenses).map((l) => [l.name, l])).values()];
@@ -74,13 +77,13 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
   if (status.download?.state === 'running') {
     return (
       <div className="setup">
-        <p className="muted">Setting up. You can leave this window open and do something else.</p>
+        <p className="muted">Setting up. You can leave this window open and do something else. The chat opens when everything is ready.</p>
         <DownloadProgress download={status.download} onError={onError} />
       </div>
     );
   }
   const missing = info.packs.filter((p) => !p.isInstalled);
-  const packs = missing.filter((p) => picked.includes(p.id));
+  const packs = missing.filter((p) => picked.includes(p.id) && !p.blocked);
   const model = models?.find((m) => m.repo === chosen);
   const total = packs.reduce((sum, p) => sum + p.sizeGb, 0) + (model?.bytes ?? 0) / GB;
   const toggle = (id: PackId) => setPicked((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
@@ -112,10 +115,13 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
         <legend>Features</legend>
         {missing.map((p) => (
           <label key={p.id}>
-            <input type="checkbox" checked={picked.includes(p.id)} disabled={p.id === 'chat' || isTooWeak(info.computer, p)} onChange={() => toggle(p.id)} />
+            <input type="checkbox" checked={picked.includes(p.id)} disabled={p.id === 'chat' || !!obstacle(info.computer, p)} onChange={() => toggle(p.id)} />
             <span>
               <b>{p.name}</b>
-              <span className="small muted">{isTooWeak(info.computer, p) ? `Needs an NVIDIA graphics card with ${p.gpuGb} GB.` : `${p.detail}. ${p.sizeGb} GB.`}</span>
+              <span className="small muted">
+                {obstacle(info.computer, p) ?? `${p.detail}. ${p.sizeGb} GB`}.{' '}
+                {p.blocked && <a href={p.blocked.url} target="_blank" rel="noreferrer">Official instructions</a>}
+              </span>
             </span>
           </label>
         ))}
@@ -152,7 +158,7 @@ export function SetupField({ status, onError }: { status: Status; onError: (e: E
             <span>{p.name} <span className="small muted">{p.detail}</span></span>
             {p.isInstalled
               ? <span className="small muted">Installed</span>
-              : <button className="outline small" disabled={status.download?.state === 'running' || isTooWeak(info.computer, p)} title={isTooWeak(info.computer, p) ? `Needs an NVIDIA graphics card with ${p.gpuGb} GB` : undefined} onClick={() => add(p)}>Download {p.sizeGb} GB</button>}
+              : <button className="outline small" disabled={status.download?.state === 'running' || !!obstacle(info.computer, p)} title={obstacle(info.computer, p)} onClick={() => add(p)}>Download {p.sizeGb} GB</button>}
           </li>
         ))}
       </ul>

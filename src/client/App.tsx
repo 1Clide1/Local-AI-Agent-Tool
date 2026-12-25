@@ -5,6 +5,7 @@ import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent,
 import { api } from './api.js';
 import { BrowserLinks } from './browserLinks.js';
 import { Composer } from './Composer.js';
+import { DesktopOffer } from './DesktopOffer.js';
 import { EngineSwitch } from './EngineSwitch.js';
 import { Files } from './Files.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
@@ -49,6 +50,8 @@ export function App() {
   /** What the engine is doing while it makes a picture or video. */
   const [progress, setProgress] = useState<{ text: string; share?: number }>();
   const [error, setError] = useState('');
+  /** The question about the desktop comes after the first answer, when the user knows what the app does. */
+  const [canOffer, setCanOffer] = useState(false);
   const [showFiles, setShowFiles] = useState(true);
   /** Changes when the recycle bin is emptied, which reloads its page. */
   const [binVersion, setBinVersion] = useState(0);
@@ -243,6 +246,7 @@ export function App() {
       setLive(undefined);
       setBusyChat(undefined);
       sending.current = false;
+      setCanOffer(true);
       await refreshChats();
     }
   };
@@ -278,7 +282,8 @@ export function App() {
 
   return (
     <BrowserLinks value={browserLinks}>
-    <Splash />
+    <Splash isSetUp={status && status.chatInstalled && status.models.length > 0} />
+    {canOffer && status && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />}
     <div className="shell">
       <Sidebar
         status={status}

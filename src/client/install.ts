@@ -7,7 +7,6 @@ interface InstallPrompt extends Event {
 
 export type InstallState = 'installed' | 'ready' | 'unavailable';
 
-const DISMISSED = 'install-dismissed';
 let waiting: InstallPrompt | undefined;
 let state: InstallState = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'unavailable';
 const listeners = new Set<() => void>();
@@ -43,11 +42,5 @@ export async function install(): Promise<void> {
   if (!offer) return;
   waiting = undefined; // each offer works once
   const { outcome } = await offer.prompt();
-  if (outcome === 'dismissed') {
-    dismissInstall();
-    change('unavailable');
-  }
+  if (outcome === 'dismissed') change('unavailable');
 }
-
-export const wasInstallDismissed = () => localStorage.getItem(DISMISSED) !== null;
-export const dismissInstall = () => localStorage.setItem(DISMISSED, 'yes');

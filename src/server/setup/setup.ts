@@ -5,19 +5,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import type { Computer, PackId, SetupInfo, SuggestedModel } from '../../shared/types.js';
+import type { Computer, PackId, SetupInfo, SetupPack, SuggestedModel } from '../../shared/types.js';
 import { DATA_DIR, MODELS_DIR, ROOT, loadSettings, saveSettings } from '../config.js';
 import { listFiles, lookUpFile, partsOf, type HubFile } from '../hub/huggingFace.js';
 import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
 import { bestVersion, suggestModels, type Machine } from '../hub/suggest.js';
-import { readGpu, readRam } from '../llama/hardware.js';
+import { SYSTEM, SYSTEM_NAMES, programName } from '../platform.js';
+import { readGraphics, readRam } from '../llama/hardware.js';
 import { download } from '../web/fetcher.js';
-import { ENGINES, PACKS, type Archive, type Engine, type ModelFile } from './packs.js';
+import { ENGINES, PACKS, llamaArchives, type Archive, type Engine, type ModelFile, type Pack } from './packs.js';
 
 const run = promisify(execFile);
 const GB = 1024 ** 3;
 const RESERVE_GB = 2;
-const TAR = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe');
+/** Windows' own version also unpacks .zip files, unlike the one that comes with Git. */
+const TAR = SYSTEM === 'windows' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar';
 /** The app's own choices, largest first. The first one that fits this computer is preselected. */
 const DEFAULTS: { repo: string; note: string; isSmall?: boolean }[] = [
   { repo: 'unsloth/Qwen4-35B-A3B-GGUF', note: 'The app is tuned for it. Best for long coding sessions.' },
@@ -33,16 +35,27 @@ const MAX_SUGGESTIONS = 6;
 
 /** Reads what this computer has and remembers it. */
 export async function readComputer(): Promise<Computer> {
-  const gpu = await readGpu();
+  const graphics = await readGraphics();
   const computer: Computer = {
-    ...(gpu ? { gpu: gpu.name } : {}),
-    gpuGb: Math.round((gpu?.totalMb ?? 0) / 1024),
+    system: SYSTEM_NAMES[SYSTEM],
+    ...(graphics ? { gpu: graphics.name } : {}),
+    ...(graphics?.isShared ? { isShared: true } : {}),
+    gpuGb: Math.round(graphics?.gb ?? 0),
     ramGb: Math.round(readRam().totalGb),
     cpu: os.cpus()[0]?.model.trim() ?? 'Unknown processor',
   };
   const settings = loadSettings();
   if (JSON.stringify(settings.computer) !== JSON.stringify(computer)) saveSettings({ ...settings, computer });
   return computer;
+}
+
+const hasNvidia = ({ gpu, isShared }: Computer) => !!gpu && !isShared;
+
+/** Why a feature cannot be downloaded on this computer, if so. */
+function blockedPack({ engines, systems }: Pack, computer: Computer): SetupPack['blocked'] {
+  if (systems && !systems.includes(SYSTEM)) return { reason: `Only on Windows so far`, url: ENGINES[engines[0]!].help };
+  const missing = engines.find((e) => !(e === 'llama' ? llamaArchives(hasNvidia(computer)) : (ENGINES[e] as Engine).archives));
+  return missing && { reason: `${ENGINES[missing].name} has no ready-made version for ${computer.system} on this processor`, url: ENGINES[missing].help };
 }
 
 /** What this computer has, what is installed, and what can be added. */
@@ -52,7 +65,11 @@ export async function setupInfo(hasChatModel: boolean): Promise<SetupInfo> {
     computer,
     freeGb: (disk.bavail * disk.bsize) / GB,
     needsModel: !hasChatModel,
-    packs: Object.values(PACKS).map(({ id, name, detail, sizeGb, gpuGb, licenses, isInstalled }) => ({ id, name, detail, sizeGb, licenses, ...(gpuGb ? { gpuGb } : {}), isInstalled: isInstalled() })),
+    packs: Object.values(PACKS).map((pack) => {
+      const { id, name, detail, sizeGb, gpuGb, licenses, isInstalled } = pack;
+      const blocked = blockedPack(pack, computer);
+      return { id, name, detail, sizeGb, licenses, ...(gpuGb ? { gpuGb } : {}), ...(blocked ? { blocked } : {}), isInstalled: isInstalled() };
+    }),
   };
 }
 
@@ -88,7 +105,10 @@ const releaseSchema = z.object({
 });
 
 /** The downloads for an engine, looked up first if the maker replaces them often. */
-async function archivesOf({ archives, name }: Engine, signal: AbortSignal): Promise<Archive[]> {
+async function archivesOf(engine: Engine, signal: AbortSignal): Promise<Archive[]> {
+  const { name, help } = engine;
+  const archives = engine === ENGINES.llama ? llamaArchives(hasNvidia(await readComputer())) : engine.archives;
+  if (!archives) throw new Error(`There is no ready-made ${name} for this computer. See ${help}`);
   if (Array.isArray(archives)) return archives;
   const { body } = await download(`https://api.github.com/repos/${archives.repo}/releases/tags/${archives.tag}`, signal);
   const asset = releaseSchema.parse(JSON.parse(body)).assets.find((a) => a.name === archives.file);
@@ -108,7 +128,7 @@ export async function unpackEngine({ folder, program, onlyProgram }: Pick<Engine
       await rm(unpacked, { recursive: true, force: true });
       await mkdir(unpacked, { recursive: true });
       await run(TAR, ['-xf', zip, '-C', unpacked], { windowsHide: true });
-      const entries = (await readdir(unpacked, { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
+      const entries = (await readdir(unpacked, { recursive: true, withFileTypes: true })).filter((e) => e.isFile() || e.isSymbolicLink());
       // An archive without the program holds libraries for it.
       const home = entries.find((e) => e.name === program)?.parentPath ?? unpacked;
       for (const entry of entries) {
@@ -185,7 +205,7 @@ async function fetchModelFile(downloads: ModelDownloads, source: HubFile, { to, 
   status.name = `Shrinking ${path.basename(convertTo)}`;
   const unfinished = convertTo.replace(/\.gguf$/, '.unfinished.gguf');
   try {
-    await run(path.join(ENGINES.media.folder, 'sd-cli.exe'), ['-M', 'convert', '--diffusion-model', to, '--type', 'q8_0', '-o', unfinished], { windowsHide: true, signal, maxBuffer: 64 * 1024 * 1024 });
+    await run(path.join(ENGINES.media.folder, programName('sd-cli')), ['-M', 'convert', '--diffusion-model', to, '--type', 'q8_0', '-o', unfinished], { windowsHide: true, signal, maxBuffer: 64 * 1024 * 1024 });
     await rename(unfinished, convertTo);
     await rm(to, { force: true });
   } finally {

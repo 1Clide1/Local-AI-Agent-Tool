@@ -17,6 +17,7 @@ const BLOCKED: [RegExp, string][] = [
   [/\breg(\.exe)?\s+delete\s+["']?(hklm|hkey_local_machine)/i, 'deletes system registry settings'],
   [new RegExp(String.raw`\b(rm|rmdir|rd|del|erase|remove-item)\b[^;&|]*\s["']?(${WHOLE_PLACES})["']?[\\/]?\*?(\s|$|["';&|])`, 'i'), 'deletes a whole drive or your user folder'],
   [/\b(rm|rmdir|rd|del|erase|remove-item)\b[^;&|]*([a-z]:|\/[a-z])[\\/]+(windows|program files|programdata)\b/i, 'deletes Windows or program files'],
+  [/\b(rm|rmdir|unlink|shred)\b[^;&|]*\s["']?\/(etc|usr|bin|sbin|lib\w*|boot|dev|var|opt|root|system|library|applications|private)\b\/*(\*|\s|$|["';&|])/i, 'deletes system files'],
   [/\bdd\b.*\bof=(\/dev\/|\\\\\.\\)/i, 'writes directly to a disk'],
 ];
 

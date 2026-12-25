@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { OpenPages } from '../src/server/openPages.js';
-import { ENGINES, PACKS } from '../src/server/setup/packs.js';
+import { ENGINES, PACKS, llamaArchives, type Engine } from '../src/server/setup/packs.js';
 import { unpackEngine } from '../src/server/setup/setup.js';
 
 const TAR = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe');
@@ -45,9 +45,10 @@ test('every pack names real engines and safe places', () => {
     assert.ok(pack.engines.every((e) => e in ENGINES));
     assert.ok(pack.files.every((f) => path.isAbsolute(f.to)));
   }
-  for (const engine of Object.values(ENGINES)) {
-    if (Array.isArray(engine.archives)) assert.ok(engine.archives.every((a) => /^https:\/\/github\.com\//.test(a.url) && /^[0-9a-f]{64}$/.test(a.sha256)));
-  }
+  const targets = ['windows-x64', 'windows-arm64', 'linux-x64', 'linux-arm64', 'mac-arm64'];
+  const builds = targets.flatMap((target) => [true, false].flatMap((hasNvidia) => llamaArchives(hasNvidia, target) ?? []));
+  for (const engine of Object.values(ENGINES) as Engine[]) if (Array.isArray(engine.archives)) builds.push(...engine.archives);
+  assert.ok(builds.every((a) => /^https:\/\/github\.com\//.test(a.url) && /^[0-9a-f]{64}$/.test(a.sha256)));
 });
 
 test('closing the app window stops the app, unless something still needs it', async () => {
@@ -68,12 +69,22 @@ test('closing the app window stops the app, unless something still needs it', as
 
   isBetween(await closeWindow([]), 1_000, 5_000);
   assert.equal(await closeWindow([], (pages) => pages.see('new visible window')), undefined, 'a reload is not a close');
-  assert.equal(await closeWindow([], (pages) => pages.see('other visible tab')), undefined, 'a browser tab still uses it');
-  isBetween(await closeWindow(['crashed visible tab']), 10_000, 15_000);
-  isBetween(await closeWindow(['crashed hidden tab']), 150_000, 155_000);
+  isBetween(await closeWindow(['a visible tab'], (pages) => pages.see('a visible tab')), 1_000, 5_000);
+  assert.equal(await closeWindow(['second hidden window'], (pages, now) => { if (now > 50_000) pages.see('second hidden window'); }), undefined, 'another window is still open');
+  isBetween(await closeWindow(['crashed visible window']), 10_000, 15_000);
+  isBetween(await closeWindow(['crashed hidden window']), 150_000, 155_000);
   isBetween(await closeWindow([], undefined, 60_000), 60_000, 65_000);
 
   let stops = 0;
   await new OpenPages(() => stops++, () => false, () => 0, async () => undefined).closed('a visible tab');
   assert.equal(stops, 0, 'closing a browser tab does nothing');
+});
+
+test('every system gets its own build of the chat engine', () => {
+  const names = (hasNvidia: boolean, target: string) => llamaArchives(hasNvidia, target)?.map((a) => path.posix.basename(a.url)).join(' ') ?? 'none';
+  assert.match(names(true, 'windows-x64'), /win-cuda/);
+  assert.match(names(false, 'windows-x64'), /^llama-b\d+-bin-win-vulkan-x64\.zip$/);
+  assert.match(names(true, 'linux-x64'), /ubuntu-cuda/);
+  assert.match(names(false, 'mac-arm64'), /macos-arm64/);
+  assert.equal(names(false, 'mac-x64'), 'none', 'older Macs get a link to the instructions');
 });

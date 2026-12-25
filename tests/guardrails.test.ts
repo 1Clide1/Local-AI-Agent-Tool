@@ -87,3 +87,8 @@ test('edits through a link, in the home folder, or of a whole file still ask', a
   assert.equal(asked.length, 3);
   await rm(outside, { recursive: true, force: true });
 });
+
+test('system folders of Linux and Mac are protected', () => {
+  for (const command of ['rm -rf /etc', 'sudo rm -rf /usr/*', 'rm -r "/Applications"', 'rm -rf /System/']) assert.equal(judgeCommand(command).kind, 'blocked', command);
+  for (const command of ['rm -rf /tmp/work', 'rm etc/notes.txt', 'rm -rf ./usr']) assert.notEqual(judgeCommand(command).kind, 'blocked', command);
+});

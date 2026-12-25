@@ -1,20 +1,22 @@
-/** A visible page calls the server every 2 seconds. Browsers slow hidden ones down to about once a minute. */
+/** A visible page calls the server every 2 seconds, and a hidden one about every minute. */
 const FORGET_VISIBLE_MS = 10_000;
 const FORGET_HIDDEN_MS = 150_000;
 /** Reloading a page also closes it for a moment. */
 const RELOAD_MS = 4_000;
 const LOOK_AGAIN_MS = 3_000;
 
-interface Page {
-  /** When the page counts as gone, if it does not call again. */
+interface AppWindow {
+  seenAt: number;
+  /** When it counts as gone, if it does not call again. */
   goneAt: number;
-  /** The installed app's own window, and not a browser tab. */
-  isAppWindow: boolean;
 }
 
-/** Knows which pages show the app, so that everything stops once the app's window is closed and no other page is left. */
+/**
+ * Knows which windows of the desktop app are open, and stops everything once the last one is closed.
+ * Browser tabs do not count: closing one changes nothing, and an open one does not keep the app running.
+ */
 export class OpenPages {
-  private readonly pages = new Map<string, Page>();
+  private readonly windows = new Map<string, AppWindow>();
   private isWaiting = false;
 
   constructor(
@@ -28,29 +30,32 @@ export class OpenPages {
   /** Understands the header that every page sends: its id, "hidden" or "visible", and "window" or "tab". */
   see(header: string): void {
     const [id, visibility, kind] = header.split(' ');
-    if (!id) return;
-    this.pages.set(id, { goneAt: this.now() + (visibility === 'hidden' ? FORGET_HIDDEN_MS : FORGET_VISIBLE_MS), isAppWindow: kind === 'window' });
+    if (!id || kind !== 'window') return;
+    const seenAt = this.now();
+    this.windows.set(id, { seenAt, goneAt: seenAt + (visibility === 'hidden' ? FORGET_HIDDEN_MS : FORGET_VISIBLE_MS) });
   }
 
-  /** Called when a page goes away. Only closing the app's own window stops the app; closing a browser tab does not. */
+  /** Called when a page goes away. */
   async closed(header: string): Promise<void> {
     const [id, , kind] = header.split(' ');
-    this.pages.delete(id!);
-    if (kind !== 'window' || this.isWaiting) return;
+    if (!id || kind !== 'window') return;
+    this.windows.delete(id);
+    if (this.isWaiting) return;
     this.isWaiting = true;
+    const closedAt = this.now();
     await this.wait(RELOAD_MS);
-    // A page that crashed never says goodbye, so this keeps looking until it is forgotten.
-    let open = this.openPages();
-    while ((open.length > 0 || this.isBusy()) && !open.some((p) => p.isAppWindow)) {
-      await this.wait(LOOK_AGAIN_MS);
-      open = this.openPages();
-    }
+    // A window that crashed never says goodbye, so this keeps looking until it is forgotten or calls again.
+    while (!this.hasCalledSince(closedAt) && (this.openWindows().length > 0 || this.isBusy())) await this.wait(LOOK_AGAIN_MS);
     this.isWaiting = false;
-    if (open.length === 0) this.stop();
+    if (!this.hasCalledSince(closedAt)) this.stop();
   }
 
-  private openPages(): Page[] {
-    for (const [id, { goneAt }] of this.pages) if (goneAt < this.now()) this.pages.delete(id);
-    return [...this.pages.values()];
+  private hasCalledSince(time: number): boolean {
+    return this.openWindows().some((w) => w.seenAt > time);
+  }
+
+  private openWindows(): AppWindow[] {
+    for (const [id, { goneAt }] of this.windows) if (goneAt < this.now()) this.windows.delete(id);
+    return [...this.windows.values()];
   }
 }

@@ -19,6 +19,7 @@ interface Options {
   listModels: () => Promise<Model[]>;
   /** Makes the next `listModels` look at the folders again. */
   forgetModels: () => void;
+  startModel: (id: string) => Promise<void>;
 }
 
 const setupSchema = z.object({
@@ -27,7 +28,7 @@ const setupSchema = z.object({
 });
 
 /** The files of engines and models: list, move, delete, download, and set up a new computer. */
-export function addModelRoutes(app: Express, { engines, listModels, forgetModels }: Options): void {
+export function addModelRoutes(app: Express, { engines, listModels, forgetModels, startModel }: Options): void {
   const isLoaded = (model: StoredModel) => isInUse(model, { engine: engines.active, model: engines.status() });
   const findUnused = async (id: string): Promise<StoredModel> => {
     const model = storedModels(await listModels()).find((m) => m.id === id);
@@ -76,11 +77,16 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
 
   app.get('/api/setup', async (_req, res) => void res.json(await setupInfo((await listModels()).length > 0)));
   app.get('/api/setup/models', async (_req, res) => void res.json(await recommendModels(await readComputer())));
-  /** The window shows the sizes and licences before it calls this. */
+  /** The window shows the sizes and licences before it calls this. The new model starts by itself afterwards. */
   app.post('/api/setup', (req, res) => {
     const { packs, model } = setupSchema.parse(req.body);
     requireNoDownload();
-    void installPacks(packs, model).then(forgetModels);
+    void installPacks(packs, model).then(async () => {
+      forgetModels();
+      if (!model || modelDownloads.status?.state !== 'done') return;
+      const id = path.posix.basename(model.file).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, '');
+      await startModel(id).catch((error: Error) => console.error(`Could not start ${id}: ${error.message}`));
+    });
     res.status(202).end();
   });
 }

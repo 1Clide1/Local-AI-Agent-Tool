@@ -1,18 +1,23 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { motionAfter } from './calmMotions.js';
+import { minutesUsed } from './usageTime.js';
 import { dayPart, holidayOn, timeLine, type DayPart } from '../shared/greeting.js';
 
 const HolidayScene = lazy(() => import('./HolidayScene.js'));
+const CalmScene = lazy(() => import('./CalmScene.js'));
 const TEXT: Record<DayPart, string> = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Hello, night owl' };
+
 interface Props {
-  holidays: boolean;
+  /** Moving pictures behind the greeting. */
+  isAnimated: boolean;
   fps: number;
   onSetFps: (fps: number) => void;
 }
 
 const KEEP = 'keep-frame-rate';
 
-/** Greets by the time of day, or for the holiday. */
-export function Greeting({ holidays, fps, onSetFps }: Props) {
+/** Greets by the time of day, or for the holiday. Other days have a quiet animation that changes the longer the app is used. */
+export function Greeting({ isAnimated, fps, onSetFps }: Props) {
   const [isSlow, setSlow] = useState(false);
   const warn = useCallback(() => setSlow(localStorage.getItem(KEEP) === null), []);
   const [now, setNow] = useState(() => new Date());
@@ -23,17 +28,20 @@ export function Greeting({ holidays, fps, onSetFps }: Props) {
   // Without 3D graphics, or if the user prefers less motion, only the greeting stays.
   const [canDraw, setCanDraw] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const giveUp = useCallback(() => setCanDraw(false), []);
-  const holiday = holidays ? holidayOn(now) : undefined;
+  const holiday = isAnimated ? holidayOn(now) : undefined;
+  const motion = motionAfter(minutesUsed());
   const part = dayPart(now);
   return (
     <>
       <div className={`sky ${part}`} aria-hidden="true" />
-      {holiday && canDraw && (
+      {isAnimated && canDraw && (
         <Suspense fallback={null}>
-          <HolidayScene {...holiday} fps={fps} onSlow={warn} onProblem={giveUp} />
+          {holiday
+            ? <HolidayScene {...holiday} fps={fps} onSlow={warn} onProblem={giveUp} />
+            : <CalmScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />}
         </Suspense>
       )}
-      {holiday && isSlow && fps !== 30 && (
+      {isAnimated && isSlow && fps !== 30 && (
         <div className="install slow" role="alertdialog" aria-label="Slow animation">
           <span>
             <b>The animation is slowing this computer down</b>
@@ -43,7 +51,7 @@ export function Greeting({ holidays, fps, onSetFps }: Props) {
           <button className="outline" onClick={() => { localStorage.setItem(KEEP, 'yes'); setSlow(false); }}>Keep it</button>
         </div>
       )}
-      <p className="muted hello">{holiday ? TEXT[part] : 'Welcome back'}</p>
+      <p className="muted hello">{holiday ? TEXT[part] : 'Welcome'}</p>
       <h1>{holiday?.greeting ?? TEXT[part]}</h1>
       <p className="time-line">{timeLine(now)}</p>
     </>

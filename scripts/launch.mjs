@@ -1,6 +1,6 @@
 // Starts the app without a terminal window. Used by the desktop shortcut and the "Start the harness" button.
-// With --open it also opens the app in its own window. Anything else on the command line is ignored,
-// because websites can trigger the button's link.
+// With --open it also opens the app in its own window, except for the button, whose page is already open.
+// Anything else on the command line is ignored, because websites can trigger the button's link.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import net from 'node:net';
@@ -26,6 +26,18 @@ const isRunning = () =>
 const changedAt = (file) => (existsSync(file) ? statSync(file).mtimeMs : 0);
 const newestIn = (dir) => Math.max(...readdirSync(dir, { recursive: true }).map((file) => changedAt(path.join(dir, file))));
 
+/** Chrome or Edge, which can show a page as an app window. */
+function findBrowser() {
+  const { env } = process;
+  const places = {
+    win32: ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe']
+      .flatMap((file) => [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map((folder) => path.join(folder, file))),
+    darwin: ['Google Chrome', 'Microsoft Edge'].map((name) => `/Applications/${name}.app/Contents/MacOS/${name}`),
+    linux: ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].map((name) => `/usr/bin/${name}`),
+  };
+  return places[process.platform]?.find((file) => existsSync(file));
+}
+
 mkdirSync(path.dirname(ADDRESS), { recursive: true });
 const log = openSync(path.join(ROOT, '.harness/app.log'), 'w');
 const npm = (...args) => {
@@ -48,13 +60,12 @@ if (!(await isRunning())) {
   while (!(await isRunning()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
 }
 
-if (process.argv.includes('--open')) {
+const isButton = process.argv.some((argument) => argument.startsWith('local-ai-agent:'));
+if (process.argv.includes('--open') && !isButton) {
   const url = existsSync(ADDRESS) ? readFileSync(ADDRESS, 'utf8') : `http://localhost:${PORT}`;
-  const folders = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
-  const browser = ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe']
-    .flatMap((file) => folders.map((folder) => path.join(folder, file)))
-    .find((file) => existsSync(file));
+  const browser = findBrowser();
   // An app window has no tabs or address bar. Other browsers cannot open one.
   if (browser) spawn(browser, [`--app=${url}`], { detached: true, stdio: 'ignore' }).unref();
-  else spawn('cmd', ['/c', 'start', '', url], { windowsHide: true, stdio: 'ignore' });
+  else if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url], { windowsHide: true, stdio: 'ignore' });
+  else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
 }

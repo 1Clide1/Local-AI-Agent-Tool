@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { PackId, SetupPack } from '../../shared/types.js';
+import { SYSTEM, programName, type System } from '../platform.js';
 import { MODELS_DIR, ROOT, ffmpegPath, llamaServerPath, mediaServerPath, whisperPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { isModelInstalled } from '../media/mediaModels.js';
@@ -19,8 +20,12 @@ export interface Engine {
   /** Only the folder of the archive that holds this program is used. */
   program: string;
   isInstalled: () => boolean;
-  /** Ready-made builds from the makers, or where to look up a build that changes often. */
-  archives: Archive[] | { repo: string; tag: string; file: string };
+  /**
+   * Ready-made builds from the makers for this system, or where to look up a build that changes often.
+   * Missing if the maker has none. Then `help` leads to the official instructions.
+   */
+  archives?: Archive[] | { repo: string; tag: string; file: string };
+  help: string;
   /** Copy only the program and not what is next to it. */
   onlyProgram?: boolean;
 }
@@ -30,30 +35,68 @@ const release = (repo: string, tag: string, file: string, bytes: number, sha256:
 });
 const vendor = (name: string) => path.join(ROOT, 'vendor', name, 'bin');
 
+const LLAMA = 'ggml-org/llama.cpp';
+const WHISPER = 'ggml-org/whisper.cpp';
+const llama = (file: string, bytes: number, sha256: string) => release(LLAMA, 'b13708', file, bytes, sha256);
+const whisper = (file: string, bytes: number, sha256: string) => release(WHISPER, 'b5907', file, bytes, sha256);
+/** System and processor, such as "linux-x64". */
+const TARGET = `${SYSTEM}-${process.arch}`;
+
+/** For NVIDIA cards. The first archive holds NVIDIA's libraries. */
+const LLAMA_CUDA: Record<string, Archive[]> = {
+  'windows-x64': [
+    llama('cudart-llama-bin-win-cuda-13.5-x64.zip', 426_314_199, 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba'),
+    llama('llama-b13708-bin-win-cuda-13.5-x64.zip', 229_816_815, 'c8352a9b85b499369ad5a692971e2b648431ec20338c4eba86a0585c45968d19'),
+  ],
+  'linux-x64': [
+    llama('cudart-llama-b13708-bin-ubuntu-cuda-13.5-x64.tar.gz', 444_078_802, 'c329a658e5e9e12df53783723ed4ef14fa837c3c43ee7f96ebba9a67ff5c1c6a'),
+    llama('llama-b13708-bin-ubuntu-cuda-13.5-x64.tar.gz', 227_643_843, 'db6d1890b4a3007eda7aff7f170c291af766d6e2d9942daba8a959eb77ac9cb0'),
+  ],
+};
+/** For everything else. Vulkan uses graphics chips by AMD and Intel, and falls back to the processor without one. */
+const LLAMA_OTHER: Record<string, Archive[]> = {
+  'windows-x64': [llama('llama-b13708-bin-win-vulkan-x64.zip', 31_191_924, '0a3da03bb171c3e587044b727765617c1822f0198318dd86b9f4476a761bb680')],
+  'windows-arm64': [llama('llama-b13708-bin-win-cpu-arm64.zip', 15_610_852, '4900ddf70554c374fc2483d820c349d53cbf18231b5bb425f8dbc4305b139606')],
+  'linux-x64': [llama('llama-b13708-bin-ubuntu-vulkan-x64.tar.gz', 29_524_701, '1daf217746266b015a78422c55085fa010030209ec444f237a40af1cd025a2f4')],
+  'linux-arm64': [llama('llama-b13708-bin-ubuntu-vulkan-arm64.tar.gz', 24_955_981, 'a650c6733392b540c868074f36ae2738f4f7e2b7e62049101740f76b113bd538')],
+  'mac-arm64': [llama('llama-b13708-bin-macos-arm64.tar.gz', 17_924_231, '9ae6c3eceefd71c26280680c7bfe62ec4d7c881e08d54491541f85057709edf6')],
+};
+const WHISPER_ARCHIVES: Record<string, Archive[]> = {
+  'windows-x64': [whisper('whisper-bin-x64.zip', 9_168_428, 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b')],
+  'windows-arm64': [whisper('whisper-bin-win-cpu-arm64.zip', 4_379_517, '4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd')],
+  'linux-x64': [whisper('whisper-bin-ubuntu-x64.tar.gz', 10_413_708, 'a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd')],
+  'linux-arm64': [whisper('whisper-bin-ubuntu-arm64.tar.gz', 4_623_550, 'da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef')],
+};
+
+/** The build of llama.cpp for this computer. */
+export function llamaArchives(hasNvidia: boolean, target = TARGET): Archive[] | undefined {
+  return (hasNvidia ? LLAMA_CUDA[target] : undefined) ?? LLAMA_OTHER[target];
+}
+
 /** The versions this app was tested with. */
 export const ENGINES = {
   llama: {
-    name: 'llama.cpp', folder: vendor('llama.cpp'), program: 'llama-server.exe', isInstalled: () => existsSync(llamaServerPath()),
-    archives: [
-      release('ggml-org/llama.cpp', 'b13708', 'cudart-llama-bin-win-cuda-13.5-x64.zip', 426_314_199, 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba'),
-      release('ggml-org/llama.cpp', 'b13708', 'llama-b13708-bin-win-cuda-13.5-x64.zip', 229_816_815, 'c8352a9b85b499369ad5a692971e2b648431ec20338c4eba86a0585c45968d19'),
-    ],
+    name: 'llama.cpp', folder: vendor('llama.cpp'), program: programName('llama-server'), isInstalled: () => existsSync(llamaServerPath()),
+    // Chosen by `llamaArchives` once the graphics card is known.
+    help: 'https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md',
   },
   media: {
-    name: 'stable-diffusion.cpp', folder: vendor('stable-diffusion.cpp'), program: 'sd-server.exe', isInstalled: () => existsSync(mediaServerPath()),
+    name: 'stable-diffusion.cpp', folder: vendor('stable-diffusion.cpp'), program: programName('sd-server'), isInstalled: () => existsSync(mediaServerPath()),
+    help: 'https://github.com/leejet/stable-diffusion.cpp',
     archives: [
       release('leejet/stable-diffusion.cpp', 'master-1307-0a45f1e', 'cudart-sd-bin-win-cu12-x64.zip', 563_452_046, 'fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d'),
       release('leejet/stable-diffusion.cpp', 'master-1307-0a45f1e', 'sd-master-0a45f1e-bin-win-cuda12-x64.zip', 450_331_959, 'b5af0f0f6ef5e758646ff217bada1ac2a922890c9ffab1871120efcd1a9f51c7'),
     ],
   },
   ffmpeg: {
-    name: 'FFmpeg', folder: vendor('ffmpeg'), program: 'ffmpeg.exe', isInstalled: () => existsSync(ffmpegPath()), onlyProgram: true,
+    name: 'FFmpeg', folder: vendor('ffmpeg'), program: programName('ffmpeg'), isInstalled: () => existsSync(ffmpegPath()), onlyProgram: true,
+    help: 'https://ffmpeg.org/download.html',
     // Rebuilt every day, so its size and fingerprint are looked up.
     archives: { repo: 'BtbN/FFmpeg-Builds', tag: 'latest', file: 'ffmpeg-n8.1-latest-win64-lgpl-8.1.zip' },
   },
   whisper: {
-    name: 'whisper.cpp', folder: vendor('whisper.cpp'), program: 'whisper-cli.exe', isInstalled: () => existsSync(whisperPath()),
-    archives: [release('ggml-org/whisper.cpp', 'b5907', 'whisper-bin-x64.zip', 9_168_428, 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b')],
+    name: 'whisper.cpp', folder: vendor('whisper.cpp'), program: programName('whisper-cli'), isInstalled: () => existsSync(whisperPath()),
+    help: 'https://github.com/ggml-org/whisper.cpp#quick-start', archives: WHISPER_ARCHIVES[TARGET],
   },
 } satisfies Record<string, Engine>;
 export type EngineName = keyof typeof ENGINES;
@@ -67,7 +110,9 @@ export interface ModelFile {
   convertTo?: string;
 }
 
-interface Pack extends Omit<SetupPack, 'isInstalled'> {
+export interface Pack extends Omit<SetupPack, 'isInstalled' | 'blocked'> {
+  /** Systems it was made for. Missing if it runs everywhere. */
+  systems?: System[];
   engines: EngineName[];
   files: ModelFile[];
   isInstalled: () => boolean;
@@ -88,7 +133,7 @@ export const PACKS: Record<PackId, Pack> = {
     engines: ['whisper'], files: [file(SPEECH_FOLDER, 'ggerganov/whisper.cpp', 'ggml-small.en-q5_1.bin')], isInstalled: speechAvailable,
   },
   image: {
-    id: 'image', gpuGb: 8, name: 'Pictures', detail: 'Z-Image Turbo, about 15 seconds for a picture', sizeGb: 9, licenses: [{ name: 'Z-Image Turbo', url: 'https://huggingface.co/unsloth/Z-Image-Turbo-GGUF' }],
+    id: 'image', gpuGb: 8, systems: ['windows'], name: 'Pictures', detail: 'Z-Image Turbo, about 15 seconds for a picture', sizeGb: 9, licenses: [{ name: 'Z-Image Turbo', url: 'https://huggingface.co/unsloth/Z-Image-Turbo-GGUF' }],
     engines: ['media'], isInstalled: () => isModelInstalled('image'),
     files: [
       media('unsloth/Z-Image-Turbo-GGUF', 'z-image-turbo-Q6_K.gguf'),
@@ -97,7 +142,7 @@ export const PACKS: Record<PackId, Pack> = {
     ],
   },
   silentVideo: {
-    id: 'silentVideo', gpuGb: 8, name: 'Video without sound', detail: 'FastWan 2.2, about 2 minutes for a video', sizeGb: 16, licenses: [{ name: 'FastWan 2.2', url: `https://huggingface.co/${WAN}` }],
+    id: 'silentVideo', gpuGb: 8, systems: ['windows'], name: 'Video without sound', detail: 'FastWan 2.2, about 2 minutes for a video', sizeGb: 16, licenses: [{ name: 'FastWan 2.2', url: `https://huggingface.co/${WAN}` }],
     engines: ['media', 'ffmpeg'], isInstalled: () => isModelInstalled('silentVideo'),
     files: [
       { ...media(WAN, 'transformer/diffusion_pytorch_model.safetensors'), convertTo: path.join(MODELS_DIR, MEDIA_FOLDER, 'fastwan_ti2v_5b_q8_0.gguf') },
@@ -106,7 +151,7 @@ export const PACKS: Record<PackId, Pack> = {
     ],
   },
   soundVideo: {
-    id: 'soundVideo', gpuGb: 8, name: 'Video with sound', detail: 'LTX-2.3, about 3 minutes for a video. Free below $10 million yearly revenue', sizeGb: 25,
+    id: 'soundVideo', gpuGb: 8, systems: ['windows'], name: 'Video with sound', detail: 'LTX-2.3, about 3 minutes for a video. Free below $10 million yearly revenue', sizeGb: 25,
     licenses: [{ name: 'LTX-2.3', url: `https://huggingface.co/${LTX}` }, { name: 'Gemma 3', url: 'https://ai.google.dev/gemma/terms' }],
     engines: ['media', 'ffmpeg'], isInstalled: () => isModelInstalled('soundVideo'),
     files: [

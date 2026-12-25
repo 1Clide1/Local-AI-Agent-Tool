@@ -4,6 +4,7 @@ import { fetchPage, robotsAllows } from '../src/server/web/fetcher.js';
 import { foundPages, usedEngines } from '../src/shared/searchEngines.js';
 import { blocksReaders, buildQuery, compareResults, parseResults, parseWikipedia } from '../src/server/web/search.js';
 import { assertPublicUrl, isPrivateAddress } from '../src/server/web/guard.js';
+import { explain } from '../src/server/web/fetcher.js';
 import { htmlToPage } from '../src/server/web/page.js';
 
 test('reads search results and skips ads', () => {
@@ -87,4 +88,11 @@ test('compares engines: shared pages come once, and a failing engine is named', 
 test('reads Wikipedia results', () => {
   const json = { query: { search: [{ title: 'Node.js', snippet: 'A <span class="searchmatch">runtime</span> &amp; more' }] } };
   assert.deepEqual(parseWikipedia(json), [{ title: 'Node.js', url: 'https://en.wikipedia.org/wiki/Node.js', snippet: 'A runtime & more' }]);
+});
+
+test('a missing internet connection is explained', () => {
+  const offline = new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) });
+  assert.match(explain(offline, 'example.com').message, /Could not reach example\.com\. Check the internet connection/);
+  const other = new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) });
+  assert.equal(explain(other, 'example.com'), other);
 });

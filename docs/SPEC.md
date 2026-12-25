@@ -116,3 +116,12 @@ What the owner asked for, in the order it was asked. Later items override earlie
 79. Qwen 4 is the default model. The first setup preselects it, unless the computer cannot run it.
     Then Inkling 2 Mini is preselected. If both fit, the user picks one of them. A weak computer, such as a laptop with
     4 GB of RAM and no graphics card, gets the best small model that fits, and is told what to expect.
+80. After the first answer, the app asks once whether to save it to the desktop. The README starts with how
+    the app works, step by step, with pictures and GIFs.
+81. The setup works on Windows, Linux and macOS. It detects the system and the hardware, downloads the matching engine, links to
+    the official instructions where there is no ready-made download, and then opens the chat with the new model by itself.
+82. The first time everything is installed, the splash screen plays, then the greeting. Without a holiday, one of ten quiet
+    animations plays, and the next one comes after ten minutes of use.
+83. The desktop shortcut starts the app, or opens a window if it already runs. Closing the window with X turns everything off, also
+    when a browser tab is open. Only a running download finishes first.
+84. Everything except downloads and web features works without the internet. Web features say that they need a connection.

@@ -1,1 +1,5 @@
 * text=auto eol=lf
+
+# Scripts only run with the line endings of their system.
+*.sh text eol=lf
+*.cmd text eol=crlf

@@ -46,6 +46,25 @@ export function readCpu(): Status['cpu'] {
   return { utilization: lastShare };
 }
 
+/** Part of the memory that macOS lets the graphics chip of an Apple processor use. */
+const APPLE_GRAPHICS_SHARE = 0.7;
+
+export interface Graphics {
+  name: string;
+  gb: number;
+  /** Uses the same memory as the processor. */
+  isShared: boolean;
+}
+
+/** The graphics chip that models can use. Cards by AMD and Intel work too, but do not tell how much memory they have. */
+export async function readGraphics(): Promise<Graphics | undefined> {
+  if (process.platform === 'darwin' && process.arch === 'arm64') {
+    return { name: os.cpus()[0]?.model ?? 'Apple processor', gb: (os.totalmem() / 1024 ** 3) * APPLE_GRAPHICS_SHARE, isShared: true };
+  }
+  const gpu = await readGpu();
+  return gpu && { name: gpu.name, gb: gpu.totalMb / 1024, isShared: false };
+}
+
 /** Asks NVIDIA's own tool about the graphics card. Returns nothing without an NVIDIA card. */
 export async function readGpu(): Promise<Status['gpu']> {
   try {

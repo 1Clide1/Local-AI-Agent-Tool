@@ -1,7 +1,6 @@
 import { MEDIA_WORDS, type EngineId, type MediaKind } from '../shared/media.js';
 import type { Status } from '../shared/types.js';
 import { Greeting } from './Greeting.js';
-import { InstallOffer } from './InstallApp.js';
 import { LOADING_WORDS, Loader } from './Loader.js';
 import { ModelPicker } from './ModelPicker.js';
 import { Setup } from './Setup.js';
@@ -45,8 +44,7 @@ export function Welcome({ onSetFps, ...next }: Props) {
   return (
     <div className="log">
       <div className="welcome">
-        <InstallOffer />
-        <Greeting holidays={settings?.holidayAnimations ?? false} fps={settings?.animationFps ?? 60} onSetFps={onSetFps} />
+        <Greeting isAnimated={settings?.holidayAnimations ?? false} fps={settings?.animationFps ?? 60} onSetFps={onSetFps} />
         <NextStep {...next} />
       </div>
     </div>

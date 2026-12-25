@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MEDIA } from '../shared/media.js';
 import type { Settings } from '../shared/types.js';
+import { programName } from './platform.js';
 
 /** Both `npm run dev` and `npm start` run from the project root. */
 export const ROOT = process.cwd();
@@ -33,28 +34,29 @@ for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkd
 
 /** A build made on this computer comes before the ready-made one that the app downloads. */
 function builtOrDownloaded(engine: string, program: string): string {
-  const built = path.join(ROOT, 'vendor', engine, 'build/bin/Release', program);
-  return existsSync(built) ? built : path.join(ROOT, 'vendor', engine, 'bin', program);
+  // Visual Studio puts programs in a folder of their own.
+  const built = ['build/bin/Release', 'build/bin'].map((dir) => path.join(ROOT, 'vendor', engine, dir, program)).find((file) => existsSync(file));
+  return built ?? path.join(ROOT, 'vendor', engine, 'bin', program);
 }
 
 /** llama.cpp's program for running chat models. */
 export function llamaServerPath(): string {
-  return process.env.LLAMA_SERVER ?? builtOrDownloaded('llama.cpp', 'llama-server.exe');
+  return process.env.LLAMA_SERVER ?? builtOrDownloaded('llama.cpp', programName('llama-server'));
 }
 
 /** stable-diffusion.cpp's program for making pictures and videos. */
 export function mediaServerPath(): string {
-  return process.env.SD_SERVER ?? path.join(ROOT, 'vendor/stable-diffusion.cpp/bin/sd-server.exe');
+  return process.env.SD_SERVER ?? path.join(ROOT, 'vendor/stable-diffusion.cpp/bin', programName('sd-server'));
 }
 
 /** The picture and video engine needs this program to put sound in a video. */
 export function ffmpegPath(): string {
-  return process.env.FFMPEG_PATH ?? path.join(ROOT, 'vendor/ffmpeg/bin/ffmpeg.exe');
+  return process.env.FFMPEG_PATH ?? path.join(ROOT, 'vendor/ffmpeg/bin', programName('ffmpeg'));
 }
 
 /** whisper.cpp's program for turning speech into text. */
 export function whisperPath(): string {
-  return process.env.WHISPER_CLI ?? builtOrDownloaded('whisper.cpp', 'whisper-cli.exe');
+  return process.env.WHISPER_CLI ?? builtOrDownloaded('whisper.cpp', programName('whisper-cli'));
 }
 
 export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
@@ -62,6 +64,7 @@ export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
+  desktopAsked: false,
   holidayAnimations: true,
   animationFps: 60,
   modelDrives: [],

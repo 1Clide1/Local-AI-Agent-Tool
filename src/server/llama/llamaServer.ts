@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath } from '../config.js';
 import { launchArgs, type MemoryMode } from './args.js';
+import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
 
@@ -97,7 +98,8 @@ export class LlamaServer {
       vision: model.vision,
       memory: MEMORY_MODES[attempt]!,
       fitsGpu: model.fitsGpu,
-      hasGpu: model.hasGpu,
+      // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
+      hasGpu: model.hasGpu && SYSTEM !== 'mac',
       cores: physicalCores(),
       ramGb: readRam().totalGb,
       predictsAhead: model.predictsAhead,

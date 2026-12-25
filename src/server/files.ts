@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isInside } from './agent/guardrails.js';
 import type { FileEntry } from '../shared/types.js';
+import { SYSTEM } from './platform.js';
 
 const run = promisify(execFile);
 const PREVIEW_BYTES = 200_000;
@@ -52,9 +53,25 @@ $dialog.Description = 'Choose the folder the model can work in'
 if ($dialog.ShowDialog($owner) -eq 'OK') { $dialog.SelectedPath }
 `;
 
-/** Opens the Windows folder dialog. Returns undefined if the user cancels. */
+/** Folder dialogs of the other systems. The first one that is installed is used. */
+const DIALOGS: Record<'linux' | 'mac', [program: string, args: string[]][]> = {
+  linux: [['zenity', ['--file-selection', '--directory', '--title=Choose the folder the model can work in']], ['kdialog', ['--getexistingdirectory']]],
+  mac: [['osascript', ['-e', 'POSIX path of (choose folder with prompt "Choose the folder the model can work in")']]],
+};
+
+/** Opens the system's folder dialog. Returns undefined if the user cancels. */
 export async function pickFolder(): Promise<string | undefined> {
-  if (process.platform !== 'win32') throw new Error('The folder dialog is only available on Windows');
+  if (SYSTEM !== 'windows') {
+    for (const [program, args] of DIALOGS[SYSTEM]) {
+      try {
+        return (await run(program, args)).stdout.trim() || undefined;
+      } catch (error) {
+        // Any other failure means that the user closed the dialog.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+      }
+    }
+    throw new Error('No folder dialog found. Install zenity, for example with: sudo apt install zenity');
+  }
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-STA', '-Command', PICKER], { windowsHide: true });
   return stdout.trim() || undefined;
 }

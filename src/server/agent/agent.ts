@@ -14,6 +14,7 @@ import { afterSummary } from './recall.js';
 import { Run } from './run.js';
 import { activeSkills } from './skills.js';
 import { TimedPass } from './timedPass.js';
+import { SYSTEM, SYSTEM_NAMES } from '../platform.js';
 import { createTools } from './tools.js';
 
 const THINKING_BUDGET = 4096;
@@ -34,7 +35,7 @@ export const timedPass = new TimedPass(() => loadSettings().allowMinutes);
  * Must be identical in every chat, or llama.cpp cannot reuse its work between chats.
  * Anything that varies, such as the folder, goes in the first message instead.
  */
-const SYSTEM_PROMPT = `You are a helpful assistant running locally on the user's Windows PC.
+const SYSTEM_PROMPT = `You are a helpful assistant running locally on the user's ${SYSTEM_NAMES[SYSTEM]} computer.
 Before you use a tool, say in one short sentence what you are about to do and why, for example "I'll search the web for the latest version."
 Read files before editing them. Use Glob and Grep to find files rather than guessing names.
 When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. If the user gives a link, open it with web_fetch before you answer. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
@@ -184,7 +185,9 @@ export async function warmUp(deps: Dependencies): Promise<void> {
  */
 export async function answer(chat: Chat, prompt: string, run: Run, deps: Dependencies): Promise<void> {
   const isNewSession = !chat.sessionId;
-  const fullPrompt = isNewSession ? `${prompt}\n\n(The chosen folder is ${chat.folder})` : prompt;
+  // The Agent SDK only gives the date, and models guess the weekday wrong.
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const fullPrompt = isNewSession ? `${prompt}\n\n(The chosen folder is ${chat.folder}. Today is ${today}.)` : prompt;
   for await (const message of query({ prompt: fullPrompt, options: agentOptions(chat, run, deps) })) {
     if ('session_id' in message && message.session_id) chat.sessionId = message.session_id;
     if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;

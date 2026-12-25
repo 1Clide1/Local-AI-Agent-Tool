@@ -5,7 +5,7 @@ import type { ModelInfo, Settings } from '../../shared/types.js';
 import { CONTEXT } from '../../shared/types.js';
 import { modelDirs } from '../modelFolders.js';
 import { readModelFacts } from './gguf.js';
-import { readGpu } from './hardware.js';
+import { readGraphics } from './hardware.js';
 
 export interface Model extends ModelInfo {
   path: string;
@@ -99,8 +99,7 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
 
 /** Every model the user can run right now. */
 export async function installedModels(): Promise<Model[]> {
-  const gpu = await readGpu();
-  return findModels((gpu?.totalMb ?? 0) / 1024);
+  return findModels((await readGraphics())?.gb ?? 0);
 }
 
 /** Moves a model to the front of the recently used ones. */

@@ -8,6 +8,8 @@ export type Purpose = (typeof PURPOSES)[number];
 export interface Machine {
   gpuGb: number;
   ramGb: number;
+  /** The graphics chip uses the RAM, so the two do not add up. */
+  isShared?: boolean;
 }
 
 export type Speed = 'fast' | 'medium' | 'slow';
@@ -42,7 +44,7 @@ const NOT_A_CHAT_MODEL = /(?:^|\/)(?:mmproj|mtp|dflash|dspark|imatrix)/i;
 const isMixture = (model: HubModel) => /moe|flint|inkling/i.test(`${model.architecture} ${model.id}`) || /-A\d+(?:\.\d+)?B\b/i.test(model.id);
 
 /** The best version of a model for this computer, or nothing if no good version fits. */
-export function bestVersion(model: HubModel, files: HubFile[], { gpuGb, ramGb }: Machine): Suggestion | undefined {
+export function bestVersion(model: HubModel, files: HubFile[], { gpuGb, ramGb, isShared }: Machine): Suggestion | undefined {
   const versions = files
     .filter((f) => GOOD_VERSION.test(f.path) && !NOT_A_CHAT_MODEL.test(f.path))
     .map((f) => ({ file: f.path, bytes: partsOf(files, f.path).reduce((sum, p) => sum + p.bytes, 0) }))
@@ -52,7 +54,7 @@ export function bestVersion(model: HubModel, files: HubFile[], { gpuGb, ramGb }:
   const onGpu = versions.findLast((v) => v.bytes / GIB <= gpuGb - GPU_RESERVE_GB);
   if (onGpu) return found(onGpu, 'fast');
   const smallest = versions[0];
-  if (!smallest || smallest.bytes / GIB > gpuGb + ramGb - ramReserveGb(ramGb)) return undefined;
+  if (!smallest || smallest.bytes / GIB > (isShared ? 0 : gpuGb) + ramGb - ramReserveGb(ramGb)) return undefined;
   return found(smallest, isMixture(model) ? 'medium' : 'slow');
 }
 
@@ -64,7 +66,7 @@ export async function suggestModels(purpose: ChatPurpose, machine: Machine, sign
   const searches = authors.flatMap((author) => names.map((search) => topModels({ author, search }, signal)));
   const found = (await Promise.all(searches)).flat().filter((m) => m.usesTools);
   // The last copy of a model is the one that stays, so the preferred publisher has to come last.
-  const byName = new Map(preferredFirst(found).reverse().map((m) => [m.id.split('/')[1], m]));
+  const byName = new Map(preferredFirst(found).reverse().map((m) => [m.id.split('/')[1]!.toLowerCase(), m]));
   const unique = [...byName.values()].sort((a, b) => b.downloads - a.downloads).slice(0, MAX_REPOS);
   const versions = await Promise.all(unique.map(async (m) => bestVersion(m, await listFiles(m.id, signal).catch(() => []), machine)));
   const rank = (s: Suggestion) => SPEED_ORDER.indexOf(s.speed);
