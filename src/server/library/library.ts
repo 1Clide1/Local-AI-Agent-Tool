@@ -148,6 +148,7 @@ export class Library {
     });
   }
 
+  /** Reads a saved page, from RAM if it was used lately. */
   private async load(file: string, hits: number): Promise<string | undefined> {
     const cached = this.cache.peek(file);
     if (cached !== undefined) return cached;
@@ -165,6 +166,7 @@ export class Library {
     return Promise.all(roots.map((root) => this.readShelf(path.join(root, LIBRARY_FOLDER))));
   }
 
+  /** Reads the list of saved pages on one drive. A damaged list counts as empty. */
   private async readShelf(dir: string): Promise<Shelf> {
     let raw: string;
     try {

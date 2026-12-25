@@ -1,16 +1,22 @@
 import type { EngineId } from '../shared/media.js';
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, RecycleBin, RunEvent, Settings, Skill, SkillSource, Status } from '../shared/types.js';
+import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
 
+const PAGE = crypto.randomUUID();
+/** Tells the server which pages are open, so that it can stop when the app's own window is closed. */
+const pageHeader = () => `${PAGE} ${document.hidden ? 'hidden' : 'visible'} ${matchMedia('(display-mode: standalone)').matches ? 'window' : 'tab'}`;
+
+/** Calls the server. The extra header proves that the call comes from this page and not from another website. */
 async function request(method: string, url: string, body?: unknown): Promise<Response> {
   const response = await fetch(url, {
     method,
-    headers: { 'x-harness': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    headers: { 'x-harness': '1', 'x-page': pageHeader(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!response.ok) await fail(response);
   return response;
 }
 
+/** Turns the server's error message into an error that the page can show. */
 async function fail(response: Response): Promise<never> {
   const data = (await response.json().catch(() => ({}))) as { error?: string };
   throw new Error(data.error ?? `Request failed (${response.status})`);
@@ -21,6 +27,9 @@ const json = async <T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const api = {
   status: () => json<Status>('GET', '/api/status'),
+  setup: () => json<SetupInfo>('GET', '/api/setup'),
+  recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
+  install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
   switchEngine: (id: EngineId) => request('POST', '/api/engine', { id }),
   openCreationsFolder: () => request('POST', '/api/creations/open-folder'),
@@ -93,3 +102,15 @@ export const api = {
     }
   },
 };
+
+/** Lets the app stop itself when its own window is closed. */
+export function reportClosing(): void {
+  addEventListener('pagehide', (event) => {
+    if (event.persisted) return; // kept in memory, and may come back
+    void fetch('/api/page-closed', {
+      method: 'POST',
+      keepalive: true, // finishes after the page is gone
+      headers: { 'x-harness': '1', 'x-page': pageHeader() },
+    }).catch(() => undefined);
+  });
+}

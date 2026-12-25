@@ -28,6 +28,7 @@ const DENY: PromptOption = { value: 'deny', label: 'Deny' };
 const LOOKING = { Read: true, Glob: true, Grep: true };
 const SECRETS = 'This may show passwords or keys to the model.';
 
+/** The input of a tool as readable lines for a question. */
 function describe(input: Record<string, unknown>): string {
   return Object.entries(input)
     .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
@@ -48,6 +49,7 @@ async function replacesMost(file: string, input: Record<string, unknown>): Promi
   return old.length * count > text.length / 2;
 }
 
+/** The title, text and warning of the question that the user sees before a tool runs. */
 async function questionFor(tool: string, input: Record<string, unknown>, folder: string): Promise<Question> {
   const title = TITLES[tool] ?? `Use ${tool}?`;
   if (tool === 'Bash') {

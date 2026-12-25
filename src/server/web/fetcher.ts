@@ -8,6 +8,7 @@ const MAX_REDIRECTS = 5;
 const CACHE_MS = 15 * 60_000;
 const USER_AGENT = 'local-ai-agent/0.1';
 
+/** An error for pages that answer with a failure, such as 404. */
 class HttpStatusError extends Error {
   constructor(
     readonly status: number,
@@ -71,6 +72,7 @@ export async function download(raw: string, signal?: AbortSignal): Promise<{ url
   return { url, type, body: decoder.decode(Buffer.concat(chunks)) };
 }
 
+/** Loads a page and returns its readable text, title and media. */
 export async function fetchPage(url: string, signal?: AbortSignal): Promise<Page> {
   const cached = recent.get(url);
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.page;

@@ -37,7 +37,7 @@ export const timedPass = new TimedPass(() => loadSettings().allowMinutes);
 const SYSTEM_PROMPT = `You are a helpful assistant running locally on the user's Windows PC.
 Before you use a tool, say in one short sentence what you are about to do and why, for example "I'll search the web for the latest version."
 Read files before editing them. Use Glob and Grep to find files rather than guessing names.
-When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
+When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. If the user gives a link, open it with web_fetch before you answer. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
 Only delete, move or overwrite files when the user asked for exactly that. If they deny an action, stop and ask. Check library_search before fetching a page again.
 If the user refers to an earlier chat, or you lack something they may have told you before, use chat_search.
 If the user says they do not want web access, file changes or commands, call change_feature to turn that feature off. If a later message needs a feature that is off, such as asking for a web search, call change_feature with on true right away. The app then asks the user, so do not ask in text.
@@ -48,6 +48,7 @@ Use absolute paths inside the user's chosen folder.
 ## Compact Instructions
 When you summarise the conversation, keep exact: the goal and every requirement, decisions with their reasons, file paths and what is in them, names of functions and settings, commands that work, errors with their fixes, and the next steps. Leave out greetings and file contents that can be read again.`;
 
+/** Environment for the Agent SDK: sends every request to the model on this computer and never to an online service. */
 export function agentEnv(
   llama: Pick<LlamaServer, 'url' | 'apiKey'>,
   contextTokens: number,
@@ -86,6 +87,7 @@ export function agentEnv(
   };
 }
 
+/** Adds the paths of attached files to the user's message, so that the model can open them. */
 export function promptText(text: string, attachments: Attachment[]): string {
   if (attachments.length === 0) return text;
   const files = attachments.map((a) => `- ${a.name}: ${a.path}`).join('\n');
@@ -101,6 +103,7 @@ interface Dependencies {
   orderMedia?: (order: MediaOrder) => void;
 }
 
+/** Everything the Agent SDK needs for one answer: tools, skills, permission checks and what happens after a summary. */
 function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages' | 'visibleFrom'>, run: Run, deps: Dependencies): Options {
   const contextTokens = deps.llama.contextTokens ?? CONTEXT.min;
   // About a tenth of the working space, at roughly 3 characters per token.

@@ -8,6 +8,7 @@ export function chooseMicrophone(id: string): void {
   else localStorage.removeItem(KEY);
 }
 
+/** Asks the browser for the microphone that was chosen in Settings. */
 export function openMicrophone(): Promise<MediaStream> {
   const id = chosenMicrophone();
   return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...(id ? { deviceId: { exact: id } } : {}) } });
@@ -23,6 +24,7 @@ export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
   return devices.filter((d) => d.kind === 'audioinput' && !['default', 'communications'].includes(d.deviceId));
 }
 
+/** Replaces the browser's technical message with one that says what to do. */
 export function explainMicrophoneError(error: Error): Error {
   switch (error.name) {
     case 'NotAllowedError':

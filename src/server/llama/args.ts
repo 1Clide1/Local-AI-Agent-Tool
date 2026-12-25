@@ -7,6 +7,11 @@ export interface LaunchOptions {
   vision?: string;
   /** The whole model fits on the graphics card. */
   fitsGpu: boolean;
+  /** There is a graphics card for the engine to use. */
+  hasGpu: boolean;
+  /** Physical cores of the processor. */
+  cores: number;
+  ramGb: number;
   /** The model has a built-in module that predicts the next few tokens. */
   predictsAhead: boolean;
   alias: string;
@@ -18,12 +23,15 @@ export interface LaunchOptions {
   savedState: string;
 }
 
+const MAX_THREADS = 6;
+const SMALL_RAM_GB = 12;
+
 /**
- * Tuned for an RTX 3070 (8 GB), Ryzen 5 3600 (6 cores) and 32 GB of DDR4.
+ * Tuned for an RTX 3070 (8 GB), Ryzen 5 3600 (6 cores) and 32 GB of DDR4. Uses less on smaller computers.
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alias, port, contextTokens, promptCache, savedState }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramGb, predictsAhead, alias, port, contextTokens, promptCache, savedState }: LaunchOptions): string[] {
   return [
     '--model', model,
     '--alias', alias,
@@ -39,19 +47,19 @@ export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alia
     // Graphics memory left free, for Windows and the browser. Models in RAM gain speed from every bit of it.
     '--fit-target', fitsGpu ? '768' : '512',
     // Writing is limited by memory speed, so extra threads slow it down.
-    '--threads', '6',
-    ...(fitsGpu
-      ? ['--batch-size', '2048', '--ubatch-size', '2048']
-      : // Keeps the most used experts on the graphics card: 46% faster writing, 60% faster reading than leaving a fixed
-        // set there. It picks batch sizes itself, and only locks the model in RAM if at least 4 GB stays free.
-        // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
-        // needs 18 GB less of the memory that Windows can promise to programs.
-        // The processor computes part of what is missing on the card, which is faster than waiting for all of it to arrive.
-        ['--moe-cache-fit', '--moe-cache-cpu-share', '0.6', ...(memory === 'light' ? ['--load-mode', 'auto'] : [])]),
+    '--threads', String(Math.min(cores, MAX_THREADS)),
+    ...(fitsGpu ? ['--batch-size', '2048', '--ubatch-size', '2048'] : []),
+    // Keeps the most used experts on the graphics card: 46% faster writing, 60% faster reading than leaving a fixed
+    // set there. It picks batch sizes itself, and only locks the model in RAM if at least 4 GB stays free.
+    // The processor computes part of what is missing on the card, which is faster than waiting for all of it to arrive.
+    ...(hasGpu && !fitsGpu ? ['--moe-cache-fit', '--moe-cache-cpu-share', '0.6'] : []),
+    // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
+    // needs 18 GB less of the memory that Windows can promise to programs.
+    ...(!fitsGpu && memory === 'light' ? ['--load-mode', 'auto'] : []),
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
-    '--cache-ram', '1024',
+    '--cache-ram', ramGb < SMALL_RAM_GB ? '0' : '1024',
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
     '--cache-disk-max-size', '2048',

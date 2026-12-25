@@ -124,7 +124,7 @@ for long coding sessions.
 
 - **Models are compressed (quantized).** Qwen 4 takes 32 GB instead of about 70 GB, with little loss in quality.
 - **The model's memory of a chat is stored at half size** (8 instead of 16 bits).
-- **Long chats are summarised**, between 55% and 70% full depending on the context size. Long files and pages are read in parts.
+- **Long chats are summarised**, at 98,000 tokens with the default context size. Long files and pages are read in parts.
 - **An 11.5 GB table of Qwen 4 stays on the SSD** and is read only where needed.
 - **Limits:** saved prompts use up to 2 GB per model. Deleted chats go for good after 48 hours, with their unsaved pictures and videos.
 - **This repository is small.** Models, engines, chats and creations are in `.gitignore`, and its pictures are compressed.
@@ -191,7 +191,7 @@ Keep them on an SSD, because part of the model is read from disk as it runs.
 
 **Other models (optional)**: any `.gguf` file in `models/` or in the Hugging Face cache shows up in the model list.
 **Settings → Models folder → Open folder** opens it in File Explorer, so you can drop files in.
-You can also ask the model to suggest one for coding or general use. It checks your graphics card, RAM and processor, lists
+You can also ask the model to suggest one for coding or finance. It checks your graphics card, RAM and processor, lists
 models that can use tools with an estimated speed, and downloads the one you pick. You can ask for a specific model too.
 It gets `.gguf` files from Hugging Face, asks you first with the size,
 and checks that the file arrived undamaged.

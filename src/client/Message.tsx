@@ -45,11 +45,13 @@ const TOOL_LABELS: Record<string, string> = {
   mcp__harness__library_read: 'Read from library',
 };
 
+/** What a tool works on, such as the file or the command, for its one-line summary. */
 function toolTarget(input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   return String(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.skill ?? i.prompt ?? i.id ?? '');
 }
 
+/** A tool call as one line that opens to show its input and result. */
 function Tool({ call }: { call: ToolCall }) {
   const search = call.name === 'mcp__harness__web_search' ? (call.input as { query?: string; engines?: unknown; site?: unknown }) : undefined;
   const state = call.result === undefined ? 'running' : call.isError ? 'failed' : 'done';
@@ -74,6 +76,7 @@ function Tool({ call }: { call: ToolCall }) {
 
 type OnSave = (name: string, save: boolean) => void;
 
+/** Shows one part of a message in the way that fits its type. */
 function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onSave?: OnSave }) {
   switch (part.type) {
     case 'text':
@@ -104,6 +107,7 @@ function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onS
   }
 }
 
+/** One message of the chat, from the user or the model. */
 export function Message({ message, chatId, onSave }: { message: ChatMessage; chatId: string; onSave?: OnSave }) {
   if (message.role === 'user') {
     return (

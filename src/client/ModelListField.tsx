@@ -13,6 +13,7 @@ interface RowProps {
   onDeleted: () => void;
 }
 
+/** One model with its Move and Delete buttons. */
 function Row({ model, targets, blocked, onError, onDeleted }: RowProps) {
   const [isMoving, setMoving] = useState(false);
   const { id, name, use, sizeGb, drive, isShared } = model;
@@ -64,7 +65,7 @@ export function ModelListField({ status, onError }: { status: Status; onError: (
   const [list, setList] = useState<ModelList>();
   const [deleted, setDeleted] = useState(0);
   // The status notices new chat models and finished moves, and then the full list is read again.
-  const changes = `${status.models.map((m) => m.id).join('|')} ${status.download?.state} ${deleted}`;
+  const changes = `${status.models.map((m) => m.id).join('|')} ${status.download?.id} ${status.download?.state} ${deleted}`;
   useEffect(() => {
     api.allModels().then(setList, onError);
   }, [changes, onError]);

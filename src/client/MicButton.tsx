@@ -3,6 +3,7 @@ import { useRecorder } from './useRecorder.js';
 
 const LABELS = { idle: 'Speak', recording: 'Stop recording', transcribing: 'Writing down what you said' };
 
+/** Records speech and hands over the text that Whisper heard. */
 export function MicButton({ onText, onError }: { onText: (text: string, send: boolean) => void; onError: (e: Error) => void }) {
   const { state, stream, toggle } = useRecorder(onText, onError);
   return (

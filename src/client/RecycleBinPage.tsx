@@ -8,6 +8,7 @@ function timeLeft(until: number): string {
   return hours < 1 ? 'less than an hour' : `${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'}`;
 }
 
+/** Deleted chats with the time they have left. Each can be restored or deleted for good. */
 export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) => void; onRestored: () => void }) {
   const [bin, setBin] = useState<RecycleBin>();
   const refresh = useCallback(() => api.recycleBin().then(setBin, onError), [onError]);

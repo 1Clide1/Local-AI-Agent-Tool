@@ -90,6 +90,7 @@ export class ChatStore {
     return [...(await this.readAll(this.dir)), ...(await this.inBin())];
   }
 
+  /** Whether a chat in the recycle bin is still inside its 48 hours. */
   private isKept(chat: StoredChat): boolean {
     return (chat.deletedAt ?? 0) + KEEP_MS > this.now();
   }
@@ -99,12 +100,14 @@ export class ChatStore {
     return chats.filter((c): c is StoredChat & { deletedAt: number } => this.isKept(c));
   }
 
+  /** Reads every chat in a folder and skips damaged files. */
   private async readAll(dir: string): Promise<StoredChat[]> {
     const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json'));
     const chats = await Promise.all(names.map((n) => this.read(dir, n.slice(0, -5))));
     return chats.filter((c) => c !== undefined);
   }
 
+  /** Reads one chat. Returns nothing if it does not exist or is damaged. */
   private async read(dir: string, id: string): Promise<StoredChat | undefined> {
     if (!ID.test(id)) return undefined;
     try {

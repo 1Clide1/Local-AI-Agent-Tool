@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MEDIA } from '../shared/media.js';
 import type { Settings } from '../shared/types.js';
@@ -31,9 +31,15 @@ export const MODEL_ALIAS = 'local-model';
 
 for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
 
+/** A build made on this computer comes before the ready-made one that the app downloads. */
+function builtOrDownloaded(engine: string, program: string): string {
+  const built = path.join(ROOT, 'vendor', engine, 'build/bin/Release', program);
+  return existsSync(built) ? built : path.join(ROOT, 'vendor', engine, 'bin', program);
+}
+
+/** llama.cpp's program for running chat models. */
 export function llamaServerPath(): string {
-  if (process.env.LLAMA_SERVER) return process.env.LLAMA_SERVER;
-  return path.join(ROOT, 'vendor/llama.cpp/build/bin/Release/llama-server.exe');
+  return process.env.LLAMA_SERVER ?? builtOrDownloaded('llama.cpp', 'llama-server.exe');
 }
 
 /** stable-diffusion.cpp's program for making pictures and videos. */
@@ -48,7 +54,7 @@ export function ffmpegPath(): string {
 
 /** whisper.cpp's program for turning speech into text. */
 export function whisperPath(): string {
-  return process.env.WHISPER_CLI ?? path.join(ROOT, 'vendor/whisper.cpp/build/bin/Release/whisper-cli.exe');
+  return process.env.WHISPER_CLI ?? builtOrDownloaded('whisper.cpp', 'whisper-cli.exe');
 }
 
 export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
@@ -57,6 +63,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
   holidayAnimations: true,
+  animationFps: 60,
   modelDrives: [],
   browserLinks: 'ask',
   media: DEFAULT_MEDIA,
@@ -69,6 +76,7 @@ const DEFAULTS: Settings = {
   features: { web: 'ask', files: 'ask', commands: 'ask' },
 };
 
+/** Reads the settings. Missing or damaged values fall back to the defaults. */
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>;

@@ -1,52 +1,37 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MEDIA_NAMES, type EngineId } from '../shared/media.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Status, UserPrompt } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
-import { ContextMeter } from './ContextMeter.js';
-import { DownloadProgress } from './DownloadProgress.js';
-import { EngineSwitch } from './EngineSwitch.js';
-import { MediaOptions } from './MediaOptions.js';
-import { applyTheme } from './theme.js';
-import { ENGINE_LABELS, MEDIA_NAMES, MEDIA_WORDS, type EngineId, type MediaSettings } from '../shared/media.js';
 import { BrowserLinks } from './browserLinks.js';
+import { Composer } from './Composer.js';
+import { EngineSwitch } from './EngineSwitch.js';
 import { Files } from './Files.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
-import { Greeting } from './Greeting.js';
-import { InstallOffer } from './InstallApp.js';
-import { MicButton } from './MicButton.js';
 import { Message } from './Message.js';
-import { Prompt } from './Prompt.js';
 import { ModelPicker } from './ModelPicker.js';
-import { RecycleBinButton } from './RecycleBinButton.js';
-import { withTransition } from './transition.js';
+import { Prompt } from './Prompt.js';
+import { Sidebar, type View } from './Sidebar.js';
 import { Splash } from './Splash.js';
+import { applyTheme } from './theme.js';
+import { withTransition } from './transition.js';
 import { useAttention } from './useAttention.js';
+import { Welcome } from './Welcome.js';
 
 const LibraryPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.LibraryPage })));
 const SettingsPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.SettingsPage })));
 
 const RecycleBinPage = lazy(() => import('./RecycleBinPage.js').then((m) => ({ default: m.RecycleBinPage })));
 
-type View = 'chat' | 'library' | 'recycle' | 'settings';
-
+const POLL_MS = 2_000;
+const HIDDEN_POLL_MS = 50_000;
 const CHARS_PER_TOKEN = 4;
 /** Failed status checks in a row before the app counts as turned off. */
 const OFF_AFTER = 2;
 
 const STATE_LABEL = { ready: 'Ready', starting: 'Loading', stopped: '', error: '' };
 
-function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
-  return (
-    <div className="meter">
-      <div>
-        <span>{label}</span>
-        <span>{text}</span>
-      </div>
-      <progress value={value} max={max} aria-label={label} />
-    </div>
-  );
-}
-
+/** The whole window: sidebar, top bar, and a chat or another page. Holds what all of them share, such as the open chat. */
 export function App() {
   const [status, setStatus] = useState<Status>();
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -65,14 +50,12 @@ export function App() {
   const [progress, setProgress] = useState<{ text: string; share?: number }>();
   const [error, setError] = useState('');
   const [showFiles, setShowFiles] = useState(true);
-  const [dropping, setDropping] = useState(false);
   /** Changes when the recycle bin is emptied, which reloads its page. */
   const [binVersion, setBinVersion] = useState(0);
   const [filesVersion, setFilesVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
-  const picker = useRef<HTMLInputElement>(null);
   /** The chat being created, so that quick repeated actions share one. */
   const creating = useRef<Promise<Chat>>(undefined);
   const sending = useRef(false);
@@ -87,8 +70,11 @@ export function App() {
   useEffect(() => {
     void refreshChats();
     let failures = 0;
+    let lastPoll = 0;
     const poll = () => {
-      if (document.hidden) return;
+      // A hidden page only shows now and then that it is still open.
+      if (document.hidden && Date.now() - lastPoll < HIDDEN_POLL_MS) return;
+      lastPoll = Date.now();
       api.status().then(
         (next) => {
           failures = 0;
@@ -101,9 +87,17 @@ export function App() {
         },
       );
     };
+    const pollNow = () => {
+      lastPoll = 0;
+      poll();
+    };
     poll();
-    const timer = setInterval(poll, 2000);
-    return () => clearInterval(timer);
+    const timer = setInterval(poll, POLL_MS);
+    document.addEventListener('visibilitychange', pollNow);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', pollNow);
+    };
   }, [refreshChats]);
 
   /** Follows the end of the chat, also when a picture finishes loading and makes the chat longer. */
@@ -253,31 +247,6 @@ export function App() {
     }
   };
 
-  const onSpoken = (said: string, sendNow: boolean) => {
-    const text = draft.trim() ? `${draft.trimEnd()} ${said}` : said;
-    setDraft(text); // stays in the box if it cannot be sent yet
-    if (sendNow) void send(text);
-  };
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void send();
-    }
-  };
-  /** Pasted screenshots and files become attachments; pasted text is left to the browser. */
-  const onPaste = (e: ClipboardEvent) => {
-    const files = [...e.clipboardData.files];
-    if (files.length === 0) return;
-    e.preventDefault();
-    void upload(files);
-  };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDropping(false);
-    void upload([...e.dataTransfer.files]);
-  };
-
   const model = status?.model;
   const running = model?.state === 'ready' || model?.state === 'starting';
   const prompt = prompts[0];
@@ -295,69 +264,35 @@ export function App() {
     setError('');
     api.switchEngine(id).then(() => api.status()).then(setStatus, report);
   };
-  const saveMedia = (next: MediaSettings) => {
-    api.saveSettings({ media: next }).then((settings) => setStatus((s) => s && { ...s, settings }), report);
-  };
+  const changeSettings = useCallback((change: Partial<Settings>) => {
+    api.saveSettings(change).then((settings) => setStatus((s) => s && { ...s, settings }), report);
+  }, [report]);
 
   const browserLinks = useMemo(
     () => ({
       choice: status?.settings.browserLinks ?? 'off',
-      choose: (choice: 'on' | 'off') => {
-        api.saveSettings({ browserLinks: choice }).then((settings) => setStatus((s) => s && { ...s, settings }), report);
-      },
+      choose: (choice: 'on' | 'off') => changeSettings({ browserLinks: choice }),
     }),
-    [status?.settings.browserLinks, report],
+    [status?.settings.browserLinks, changeSettings],
   );
 
   return (
     <BrowserLinks value={browserLinks}>
     <Splash />
     <div className="shell">
-      <nav className="side">
-        <div className="brand">
-          <img src="icon.svg" alt="" width="40" height="40" />
-          Local AI Agent
-        </div>
-        <button onClick={newChat}>New chat</button>
-        <button className={view === 'library' ? 'on' : ''} onClick={() => withTransition(() => setView('library'))}>Saved pages</button>
-        <RecycleBinButton
-          isOpen={view === 'recycle'}
-          onOpen={() => withTransition(() => setView('recycle'))}
-          onEmptied={() => setBinVersion((v) => v + 1)}
-          onError={report}
-        />
-        <button className={view === 'settings' ? 'on' : ''} onClick={() => withTransition(() => setView('settings'))}>Settings</button>
-        <h2>Recents</h2>
-        <div className="recents">
-          {chats.map((c) => (
-            <div key={c.id} className={view === 'chat' && chat?.id === c.id ? 'row on' : 'row'}>
-              <button title={c.title} onClick={() => void open(c.id)}>{c.title}</button>
-              <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => void remove(c.id)}>✕</button>
-            </div>
-          ))}
-        </div>
-        {status?.download && <DownloadProgress download={status.download} onError={report} />}
-        {status && (
-          <div className="meters">
-            {!media && model?.contextTokens && <ContextMeter used={chat?.contextUsed ?? 0} size={model.contextTokens} />}
-            {status.gpu && (
-              <Meter
-                label="GPU memory"
-                value={status.gpu.usedMb}
-                max={status.gpu.totalMb}
-                text={`${(status.gpu.usedMb / 1024).toFixed(1)} / ${(status.gpu.totalMb / 1024).toFixed(0)} GB`}
-              />
-            )}
-            <Meter label="Processor" value={status.cpu.utilization} max={100} text={`${status.cpu.utilization}%`} />
-            <Meter
-              label="Memory"
-              value={status.ram.usedGb}
-              max={status.ram.totalGb}
-              text={`${status.ram.usedGb.toFixed(1)} / ${status.ram.totalGb.toFixed(0)} GB`}
-            />
-          </div>
-        )}
-      </nav>
+      <Sidebar
+        status={status}
+        chats={chats}
+        view={view}
+        openChat={chat?.id}
+        contextUsed={chat?.contextUsed ?? 0}
+        onView={(next) => withTransition(() => setView(next))}
+        onNewChat={newChat}
+        onOpenChat={(id) => void open(id)}
+        onRemoveChat={(id) => void remove(id)}
+        onBinEmptied={() => setBinVersion((v) => v + 1)}
+        onError={report}
+      />
 
       <main className="main">
         <header className="top">
@@ -407,25 +342,14 @@ export function App() {
           {view === 'settings' && status && <SettingsPage status={status} onError={report} />}
         </Suspense>
         {view === 'chat' && !chat?.messages.length && (
-          <div className="log">
-            <div className="welcome">
-              <InstallOffer />
-              <Greeting holidays={status?.settings.holidayAnimations ?? false} />
-              {status && !running ? (
-                <>
-                  <p className="muted">Which model do you want to use?</p>
-                  <ModelPicker status={status} onPick={startModel} onPickEngine={switchEngine} />
-                </>
-              ) : model?.state === 'starting' ? (
-                <>
-                  <Loader large words={LOADING_WORDS} label={`Loading ${model.id}`} detail={model.id} />
-                  <p className="muted small">{media ? 'You can already type your description.' : 'Large models take about 40 seconds. You can already type your question.'}</p>
-                </>
-              ) : (
-                <p className="muted">{media ? `Describe the ${MEDIA_WORDS[media]} you want.` : 'Ask a question, attach files, or choose a folder to work in.'}</p>
-              )}
-            </div>
-          </div>
+          <Welcome
+            status={status}
+            media={media}
+            onPickModel={startModel}
+            onPickEngine={switchEngine}
+            onSetFps={(animationFps) => changeSettings({ animationFps })}
+            onError={report}
+          />
         )}
         {view === 'chat' && chat && chat.messages.length > 0 && (
           <div
@@ -467,79 +391,22 @@ export function App() {
           <p className="composer error" role="alert">{error || model?.detail}</p>
         )}
         {view === 'chat' && (
-          <div className="composer">
-            {media && running && !busyChat && (
-              <p className="small muted engine-note">
-                Messages make {MEDIA_WORDS[media]}s now. The chat model is off.
-                <button className="small outline" onClick={() => switchEngine('chat')}>Switch back to {ENGINE_LABELS.chat.toLowerCase()}</button>
-              </p>
-            )}
-            <div
-              className={dropping ? 'box drop' : 'box'}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDropping(true);
-              }}
-              onDragLeave={() => setDropping(false)}
-              onDrop={onDrop}
-            >
-              {attachments.length > 0 && (
-                <div className="chips">
-                  {attachments.map((a) => (
-                    <span className="chip" key={a.path}>
-                      {a.name}
-                      <button
-                        aria-label={`Remove ${a.name}`}
-                        onClick={() => setAttachments(attachments.filter((x) => x !== a))}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <textarea
-                aria-label="Message"
-                placeholder={media ? `Describe the ${MEDIA_WORDS[media]} you want` : 'Ask anything, or drop files here'}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={onKeyDown}
-                onPaste={onPaste}
-              />
-              <div className="bar">
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(e) => {
-                    void upload([...(e.target.files ?? [])]);
-                    e.target.value = '';
-                  }}
-                />
-                {media && status ? (
-                  <MediaOptions kind={media} settings={status.settings.media} onChange={saveMedia} />
-                ) : (
-                  <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
-                )}
-                {status?.speech && status.settings.voice && (
-                  <MicButton onText={onSpoken} onError={report} />
-                )}
-                <span className="grow" style={{ flex: 1 }} />
-                {chat && busyChat === chat.id ? (
-                  <button className="outline" onClick={() => void api.stop(chat.id).catch(report)}>Stop</button>
-                ) : (
-                  <button
-                    className="primary"
-                    disabled={!draft.trim() || !!busyChat || model?.state !== 'ready'}
-                    onClick={() => void send()}
-                  >
-                    {media ? 'Create' : 'Send'}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          <Composer
+            status={status}
+            media={media}
+            draft={draft}
+            attachments={attachments}
+            isAnswering={!!chat && busyChat === chat.id}
+            isBusy={!!busyChat}
+            onDraft={setDraft}
+            onAttachments={setAttachments}
+            onUpload={(files) => void upload(files)}
+            onSend={(text) => void send(text)}
+            onStop={() => chat && void api.stop(chat.id).catch(report)}
+            onMediaSettings={(settings) => changeSettings({ media: settings })}
+            onBackToChat={() => switchEngine('chat')}
+            onError={report}
+          />
         )}
       </main>
       {view === 'chat' && chat && showFiles && <Files key={chat.id + chat.folder} chatId={chat.id} version={filesVersion} />}

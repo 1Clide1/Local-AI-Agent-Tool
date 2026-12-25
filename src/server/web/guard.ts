@@ -18,6 +18,7 @@ export function isPrivateAddress(address: string): boolean {
   return family === 0 || blocked.check(address, family === 6 ? 'ipv6' : 'ipv4');
 }
 
+/** Refuses addresses that are not normal public web pages, such as ones on this computer or the home network. */
 export function assertPublicUrl(raw: string): URL {
   const url = new URL(raw);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`Unsupported protocol: ${url.protocol}`);

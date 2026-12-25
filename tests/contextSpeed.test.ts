@@ -22,5 +22,6 @@ test('estimates sizes between the measured ones', () => {
 });
 
 test('does not claim speeds for models that were not measured', () => {
-  assert.equal(contextFacts('google_gemma-4-E4B-it-Q4_K_M', 32768).speed, undefined);
+  assert.equal(contextFacts('some-other-model', 32768).speed, undefined);
+  assert.equal(contextFacts('google_gemma-4-E4B-it-Q4_K_M', 131072).slower, 1);
 });

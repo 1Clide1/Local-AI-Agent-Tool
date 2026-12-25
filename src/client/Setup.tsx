@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react';
+import type { Computer, PackId, SetupInfo, SetupPack, Status, SuggestedModel } from '../shared/types.js';
+import { DownloadProgress } from './DownloadProgress.js';
+import { api } from './api.js';
+
+const GB = 1024 ** 3;
+const SPEEDS: Record<SuggestedModel['speed'], string> = {
+  fast: 'Fast, fits on your graphics card',
+  medium: 'Medium speed, shares the work with RAM',
+  slow: 'Slow, mostly runs from RAM',
+};
+const describe = ({ gpu, gpuGb, ramGb, cpu }: Computer) => `${gpu ? `${gpu} (${gpuGb} GB)` : 'No NVIDIA graphics card'}, ${cpu}, ${ramGb} GB of RAM`;
+
+const isTooWeak = (computer: Computer, pack: SetupPack) => computer.gpuGb < (pack.gpuGb ?? 0);
+
+function Licenses({ packs }: { packs: SetupPack[] }) {
+  const licenses = [...new Map(packs.flatMap((p) => p.licenses).map((l) => [l.name, l])).values()];
+  if (licenses.length === 0) return null;
+  return (
+    <p className="small muted">
+      By downloading you accept the licences of{' '}
+      {licenses.map(({ name, url }, i) => <span key={name}>{i > 0 && ', '}<a href={url} target="_blank" rel="noreferrer">{name}</a></span>)}.
+    </p>
+  );
+}
+
+/** Loads what is installed, and again whenever a download ends. */
+function useSetup(status: Status, onError: (e: Error) => void): SetupInfo | undefined {
+  const [info, setInfo] = useState<SetupInfo>();
+  const download = `${status.download?.id} ${status.download?.state}`;
+  useEffect(() => {
+    api.setup().then(setInfo, onError);
+  }, [download, onError]);
+  return info;
+}
+
+interface ModelChoiceProps {
+  model: SuggestedModel;
+  isRecommended?: boolean;
+  isChosen: boolean;
+  onChoose: (repo: string) => void;
+}
+
+/** One model to pick, with its size, speed and what it is good for. */
+function ModelChoice({ model: { repo, bytes, speed, note }, isRecommended, isChosen, onChoose }: ModelChoiceProps) {
+  return (
+    <label>
+      <input type="radio" name="model" checked={isChosen} onChange={() => onChoose(repo)} />
+      <span>
+        <b>{repo.split('/')[1]!.replace(/-GGUF$/i, '')}</b> {isRecommended && <span className="tag">Recommended for this computer</span>}
+        <span className="small muted">{note && `${note} `}{(bytes / GB).toFixed(1)} GB. {SPEEDS[speed]}.</span>
+      </span>
+    </label>
+  );
+}
+
+/** Shown on a new computer: one click downloads the engine, a chat model that fits and the features the user picks. */
+export function Setup({ status, onError }: { status: Status; onError: (e: Error) => void }) {
+  const info = useSetup(status, onError);
+  const [models, setModels] = useState<SuggestedModel[]>();
+  const [problem, setProblem] = useState('');
+  const [chosen, setChosen] = useState('');
+  const [picked, setPicked] = useState<PackId[]>(['chat', 'voice']);
+  const needsModel = info?.needsModel;
+  useEffect(() => {
+    if (!needsModel) return;
+    api.recommendedModels().then((found) => {
+      setModels(found);
+      setChosen(found[0]?.repo ?? '');
+    }, (e: Error) => setProblem(e.message));
+  }, [needsModel]);
+
+  if (!info) return null;
+  if (status.download?.state === 'running') {
+    return (
+      <div className="setup">
+        <p className="muted">Setting up. You can leave this window open and do something else.</p>
+        <DownloadProgress download={status.download} onError={onError} />
+      </div>
+    );
+  }
+  const missing = info.packs.filter((p) => !p.isInstalled);
+  const packs = missing.filter((p) => picked.includes(p.id));
+  const model = models?.find((m) => m.repo === chosen);
+  const total = packs.reduce((sum, p) => sum + p.sizeGb, 0) + (model?.bytes ?? 0) / GB;
+  const toggle = (id: PackId) => setPicked((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
+  const isLooking = info.needsModel && !models && !problem;
+  return (
+    <div className="setup">
+      <p className="muted">Let’s download what the app needs. This computer has: {describe(info.computer)}.</p>
+      {info.needsModel && (
+        <fieldset>
+          <legend>Chat model</legend>
+          {isLooking && <p className="small muted" role="status">Looking on Hugging Face for models that fit…</p>}
+          {problem && <p className="small error">{problem}</p>}
+          {models?.[0]?.isSmall && (
+            <p className="small notice">
+              Qwen 4 and Inkling 2 need more memory than this computer has, so a smaller model is recommended. It is less
+              capable, and the first answer can take a few minutes. Close other programs while you use it.
+            </p>
+          )}
+          {models?.filter((m) => m.note).map((m, i) => <ModelChoice key={m.repo} model={m} isRecommended={i === 0} isChosen={chosen === m.repo} onChoose={setChosen} />)}
+          {models?.some((m) => !m.note) && <p className="small muted">Other models for code and finance</p>}
+          {models?.filter((m) => !m.note).map((m) => <ModelChoice key={m.repo} model={m} isChosen={chosen === m.repo} onChoose={setChosen} />)}
+          <label>
+            <input type="radio" name="model" checked={chosen === ''} onChange={() => setChosen('')} />
+            <span><b>I add my own</b><span className="small muted">Put a .gguf file in {status.modelsFolder}</span></span>
+          </label>
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>Features</legend>
+        {missing.map((p) => (
+          <label key={p.id}>
+            <input type="checkbox" checked={picked.includes(p.id)} disabled={p.id === 'chat' || isTooWeak(info.computer, p)} onChange={() => toggle(p.id)} />
+            <span>
+              <b>{p.name}</b>
+              <span className="small muted">{isTooWeak(info.computer, p) ? `Needs an NVIDIA graphics card with ${p.gpuGb} GB.` : `${p.detail}. ${p.sizeGb} GB.`}</span>
+            </span>
+          </label>
+        ))}
+        {missing.length === 0 && <p className="small muted">Everything is installed.</p>}
+      </fieldset>
+      <Licenses packs={packs} />
+      <button
+        className="primary"
+        disabled={isLooking || (packs.length === 0 && !model) || total > info.freeGb}
+        onClick={() => void api.install(packs.map((p) => p.id), model && { repo: model.repo, file: model.file }).catch(onError)}
+      >
+        Download {total.toFixed(1)} GB
+      </button>
+      <p className="small muted">{info.freeGb.toFixed(0)} GB is free on this drive.{status.download?.state === 'error' && ` The last try failed: ${status.download.error}`}</p>
+    </div>
+  );
+}
+
+/** The features and what they still need, for Settings. */
+export function SetupField({ status, onError }: { status: Status; onError: (e: Error) => void }) {
+  const info = useSetup(status, onError);
+  if (!info) return null;
+  const add = (pack: SetupPack) => {
+    const licenses = pack.licenses.length ? `\n\nYou accept the licences of ${pack.licenses.map((l) => `${l.name} (${l.url})`).join(' and ')}.` : '';
+    if (confirm(`Download ${pack.name} (about ${pack.sizeGb} GB)?${licenses}`)) api.install([pack.id]).catch(onError);
+  };
+  return (
+    <div className="field stack">
+      <span>Features on this computer</span>
+      <p className="small muted">{describe(info.computer)}</p>
+      <ul className="packs">
+        {info.packs.map((p) => (
+          <li key={p.id}>
+            <span>{p.name} <span className="small muted">{p.detail}</span></span>
+            {p.isInstalled
+              ? <span className="small muted">Installed</span>
+              : <button className="outline small" disabled={status.download?.state === 'running' || isTooWeak(info.computer, p)} title={isTooWeak(info.computer, p) ? `Needs an NVIDIA graphics card with ${p.gpuGb} GB` : undefined} onClick={() => add(p)}>Download {p.sizeGb} GB</button>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -33,6 +33,7 @@ const STAGES: Record<string, string> = {
   encoding: 'Saving',
 };
 
+/** The progress of a job in words and as a share between 0 and 1. */
 export function describeProgress({ progress }: Pick<Job, 'progress'>): Progress {
   const text = STAGES[progress?.stage ?? ''] ?? 'Preparing';
   if (progress?.stage !== 'sampling' || !progress.total) return { text };
@@ -50,6 +51,7 @@ export class MediaServer {
   private child?: ChildProcess;
   private closed: Promise<void> = Promise.resolve();
 
+  /** Starts the engine with a model. */
   start(model: MediaModel): void {
     if (this.state === 'ready' || this.state === 'starting') return;
     this.model = model;
@@ -127,6 +129,7 @@ export class MediaServer {
     }
   }
 
+  /** Asks for the progress of a job until it is finished. */
   private async follow(id: string, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<Job> {
     let shown = '';
     for (;;) {
@@ -141,6 +144,7 @@ export class MediaServer {
     }
   }
 
+  /** Calls the engine and turns its errors into readable ones. */
   private async request(method: string, route: string, body?: unknown): Promise<unknown> {
     const response = await fetch(this.url + route, {
       method,
@@ -151,6 +155,7 @@ export class MediaServer {
     return response.json();
   }
 
+  /** Waits until the engine has loaded its model. */
   private async waitUntilReady(child: ChildProcess): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS;
     // A stop or a crash replaces `child`, which ends the wait.

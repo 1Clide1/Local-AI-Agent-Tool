@@ -3,6 +3,8 @@ import { assertPublicUrl } from './guard.js';
 import { startPublicProxy, type PublicProxy } from './publicProxy.js';
 
 const PAGE_TIMEOUT_MS = 30_000;
+/** Scripts often load the text after the page itself. Pages that never become quiet are not waited for. */
+const QUIET_TIMEOUT_MS = 3_000;
 /** Very long pages are cut off here to keep the image small enough to open. */
 const MAX_HEIGHT = 12_000;
 const WIDTH = 1280;
@@ -31,7 +33,11 @@ async function launch(): Promise<{ browser: Browser; proxy: PublicProxy }> {
 export class SnapshotTaker {
   private launched?: ReturnType<typeof launch>;
 
-  async take(url: string, file: string, signal?: AbortSignal): Promise<void> {
+  /**
+   * Saves a picture of a web page, cut off if the page is extremely long. Uses a browser without a window.
+   * Returns the page's HTML after its scripts have run.
+   */
+  async take(url: string, file: string, signal?: AbortSignal): Promise<string> {
     signal?.throwIfAborted();
     assertPublicUrl(url);
     this.launched ??= launch();
@@ -42,6 +48,7 @@ export class SnapshotTaker {
     try {
       const page = await context.newPage();
       await page.goto(url, { waitUntil: 'load', timeout: PAGE_TIMEOUT_MS });
+      await page.waitForLoadState('networkidle', { timeout: QUIET_TIMEOUT_MS }).catch(() => undefined);
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
       await page.screenshot({
         path: file,
@@ -50,6 +57,7 @@ export class SnapshotTaker {
         fullPage: true,
         clip: { x: 0, y: 0, width: WIDTH, height: Math.min(Math.max(height, 800), MAX_HEIGHT) },
       });
+      return await page.content();
     } finally {
       signal?.removeEventListener('abort', close);
       await context.close().catch(() => undefined);

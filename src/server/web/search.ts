@@ -11,6 +11,7 @@ export interface SearchResult {
 
 const clean = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
 
+/** Reads the results from DuckDuckGo's page. */
 export function parseResults(html: string): SearchResult[] {
   const doc = domino.createDocument(html, true);
   const results: SearchResult[] = [];
@@ -43,6 +44,7 @@ export function buildQuery(query: string, site?: string): string {
 
 const wikipediaSchema = z.object({ query: z.object({ search: z.array(z.object({ title: z.string(), snippet: z.string() })) }) });
 
+/** Reads the results from Wikipedia's answer. */
 export function parseWikipedia(json: unknown): SearchResult[] {
   return wikipediaSchema.parse(json).query.search.map(({ title, snippet }) => ({
     title,
@@ -51,6 +53,7 @@ export function parseWikipedia(json: unknown): SearchResult[] {
   }));
 }
 
+/** Asks one search engine. */
 async function searchWith(engine: SearchEngine, query: string, site: string | undefined, limit: number, signal?: AbortSignal): Promise<SearchResult[]> {
   if (engine !== 'wikipedia') return searchWeb(buildQuery(query, engine === 'reddit' ? 'reddit.com' : site), limit, signal);
   const parameters = new URLSearchParams({ action: 'query', list: 'search', format: 'json', srsearch: query, srlimit: String(limit) });

@@ -42,11 +42,13 @@ export function preferredFirst<T extends { id: string }>(repos: T[]): T[] {
   return [...repos.filter(isPreferred), ...repos.filter((r) => !isPreferred(r))];
 }
 
+/** Refuses anything that is not a plain owner/name, because it becomes part of addresses and folder names. */
 export function checkRepo(repo: string): string {
   if (!REPO.test(repo) || repo.includes('..')) throw new Error('Give the repository as owner/name');
   return repo;
 }
 
+/** Searches for models, with the preferred publisher's versions first. */
 export async function searchRepos(query: string, limit: number, signal?: AbortSignal): Promise<z.infer<typeof repoSchema>[]> {
   const find = async (filters: Record<string, string>) => {
     const parameters = new URLSearchParams({ search: query, filter: 'gguf', sort: 'downloads', limit: String(limit), ...filters });
@@ -76,6 +78,16 @@ export async function listFiles(repo: string, signal?: AbortSignal): Promise<Hub
   return parseFiles(repo, JSON.parse(body));
 }
 
+/** One file of any type, for the models that this app names itself. */
+export async function lookUpFile(repo: string, path: string, signal?: AbortSignal): Promise<HubFile> {
+  const folder = path.includes('/') ? `/${path.slice(0, path.lastIndexOf('/'))}` : '';
+  const { body } = await download(`${SITE}/api/models/${checkRepo(repo)}/tree/main${folder}`, signal);
+  const found = z.array(fileSchema).parse(JSON.parse(body)).find((f) => f.path === path);
+  if (!found?.lfs) throw new Error(`${path} is no longer in ${repo}`);
+  return { path, bytes: found.size, sha256: found.lfs.oid, url: `${SITE}/${repo}/resolve/main/${path}` };
+}
+
+/** Keeps the model files that have a fingerprint to check the download with. */
 export function parseFiles(repo: string, listing: unknown): HubFile[] {
   return z.array(fileSchema).parse(listing).flatMap(({ path, size, lfs }) =>
     lfs && FILE.test(path) ? [{ path, bytes: size, sha256: lfs.oid, url: `${SITE}/${repo}/resolve/main/${path}` }] : [],

@@ -103,3 +103,16 @@ What the owner asked for, in the order it was asked. Later items override earlie
 73. After cloning the repository, the app offers to download what Git does not hold (engines and models) with one click.
     It reads the computer's hardware, remembers it, and recommends models from Hugging Face that fit. If models are already
     installed, it does not ask for one.
+74. Animations use three.js. They run at 60 fps by default, never faster than the monitor, and Settings can change it. If the
+    computer cannot keep up, the app offers 30 fps.
+75. The greeting mentions the time and the day.
+76. The models are the best ones for the app's purposes that this computer can run well. Each chat model has the largest
+    context size that does not make it slow.
+77. If a message contains a link, the model opens it and the chat shows a screenshot of the page. Pages that build themselves with
+    scripts are read in a real browser. If the content has to be kept, the app asks whether to save text, snapshots, video
+    or a mix (item 18).
+78. Chat models are chosen for coding first, including small ones, and otherwise only for finance. Suggestions and the
+    first setup follow this. Models for pictures, video and voice belong to their own features.
+79. Qwen 4 is the default model. The first setup preselects it, unless the computer cannot run it.
+    Then Inkling 2 Mini is preselected. If both fit, the user picks one of them. A weak computer, such as a laptop with
+    4 GB of RAM and no graphics card, gets the best small model that fits, and is told what to expect.

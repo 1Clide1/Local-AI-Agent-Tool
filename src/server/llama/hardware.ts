@@ -10,6 +10,9 @@ export function readRam(): Status['ram'] {
   return { usedGb: (os.totalmem() - os.freemem()) / gb, totalGb: os.totalmem() / gb };
 }
 
+/** Windows counts two for each core of nearly every processor. */
+export const physicalCores = (): number => Math.max(2, Math.ceil(os.cpus().length / 2));
+
 interface CpuTimes {
   busy: number;
   total: number;
@@ -43,6 +46,7 @@ export function readCpu(): Status['cpu'] {
   return { utilization: lastShare };
 }
 
+/** Asks NVIDIA's own tool about the graphics card. Returns nothing without an NVIDIA card. */
 export async function readGpu(): Promise<Status['gpu']> {
   try {
     const { stdout } = await run(

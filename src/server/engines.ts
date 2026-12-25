@@ -61,6 +61,7 @@ export class Engines {
     if (!signal?.aborted) this.active = 'chat';
   }
 
+  /** Loads a picture or video model after everything else has left the graphics card. */
   private async startMedia(kind: MediaKind, model: MediaModel, signal?: AbortSignal): Promise<void> {
     await this.stop();
     // The user may have stopped everything meanwhile.

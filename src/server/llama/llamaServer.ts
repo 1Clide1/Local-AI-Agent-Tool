@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath } from '../config.js';
 import { launchArgs, type MemoryMode } from './args.js';
+import { physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
@@ -46,6 +47,7 @@ export class LlamaServer {
     this.launch(model, contextTokens, 0);
   }
 
+  /** Starts the engine. Each attempt after a failure uses less memory. */
   private launch(model: Model, contextTokens: number, attempt: number): void {
     this.detail = undefined;
     try {
@@ -67,6 +69,7 @@ export class LlamaServer {
     if (this.current === launch) this.launch(model, contextTokens, attempt + 1);
   }
 
+  /** Saves the open conversation and stops the engine. */
   async stop(): Promise<void> {
     const launch = this.current;
     // Reading a long conversation again takes up to a minute, and restoring it about a second.
@@ -78,6 +81,7 @@ export class LlamaServer {
     await launch?.closed;
   }
 
+  /** Starts the program and watches it for errors and its end. */
   private spawnServer(model: Model, contextTokens: number, attempt: number): Launch {
     const executable = llamaServerPath();
     if (!existsSync(executable)) throw new Error(`llama-server was not found at ${executable}`);
@@ -93,6 +97,9 @@ export class LlamaServer {
       vision: model.vision,
       memory: MEMORY_MODES[attempt]!,
       fitsGpu: model.fitsGpu,
+      hasGpu: model.hasGpu,
+      cores: physicalCores(),
+      ramGb: readRam().totalGb,
       predictsAhead: model.predictsAhead,
       alias: MODEL_ALIAS,
       port: LLAMA_PORT,
@@ -131,6 +138,7 @@ export class LlamaServer {
     return launch;
   }
 
+  /** Waits until the model is loaded, brings back the last conversation, and prepares the instructions. */
   private async waitUntilReady(launch: Launch): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS;
     // A stop or a crash replaces `current`, which ends the wait.
@@ -177,6 +185,7 @@ export class LlamaServer {
     this.detail = detail;
   }
 
+  /** Whether the engine answers and has loaded its model. */
   private async healthy(): Promise<boolean> {
     try {
       const response = await fetch(`${this.url}/health`, { signal: AbortSignal.timeout(2000) });

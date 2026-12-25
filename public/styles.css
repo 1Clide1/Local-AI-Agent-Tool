@@ -103,7 +103,7 @@ button.outline { border: 1px solid var(--line); }
 .found b { font-weight: 600; }
 .elsewhere a { color: var(--text); text-decoration: none; }
 .elsewhere a:hover { border-color: var(--accent); }
-.top .grow { flex: 1; }
+.top .grow, .composer .grow { flex: 1; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ready { background: var(--good); }
 .dot.starting { background: var(--warm); }
@@ -198,14 +198,9 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .composer.error { overflow-wrap: anywhere; }
 
 /* Welcome animation */
-.splash { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--bg); animation: splash-out .4s 1.9s forwards; }
-.splash-logo { width: 176px; height: 176px; }
-.splash-logo svg { display: block; width: 100%; height: 100%; }
-.splash-logo path { transform-origin: center; animation: splash-tile .35s cubic-bezier(.2, 1.4, .5, 1) backwards; }
-.splash-logo rect { transform-box: fill-box; transform-origin: center; animation: splash-pixel .3s cubic-bezier(.2, 1.6, .5, 1) backwards; }
-.splash b { font-size: 26px; animation: splash-text .5s 1.2s backwards; }
-@keyframes splash-tile { from { opacity: 0; transform: scale(.6); } }
-@keyframes splash-pixel { from { opacity: 0; transform: translateY(-3px) scale(0); } }
+.splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 50% 40%, #6d5bff33, transparent 60%), var(--bg); animation: splash-out .4s 2.95s forwards; }
+.splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.splash b { position: absolute; inset: auto 0 12%; text-align: center; font-size: 30px; animation: splash-text .5s 1.9s backwards; }
 @keyframes splash-text { from { opacity: 0; transform: translateY(10px); } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 
@@ -231,17 +226,13 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 /* Welcome screen: sky for the time of day, and holiday pictures. Both stay behind the text. */
 .log:has(.welcome) { position: relative; isolation: isolate; }
 .hello { margin: 0; }
-.sky, .drift { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.sky, .holiday-scene { position: absolute; width: 100%; height: 100%; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .sky { opacity: .5; }
 .sky.morning { background: radial-gradient(60% 45% at 50% 0, #ffb86b55, transparent); }
 .sky.afternoon { background: radial-gradient(60% 45% at 50% 0, #6bb8ff44, transparent); }
 .sky.evening { background: radial-gradient(60% 45% at 50% 0, #ff6b9d55, transparent); }
 .sky.night { background: radial-gradient(60% 45% at 50% 0, #6d5bff55, transparent); }
-.drift span { position: absolute; top: 0; color: var(--accent); opacity: 0; will-change: transform, opacity; animation: drift-fall 14s linear infinite; }
-.drift.rise span { animation-name: drift-rise; }
-@keyframes drift-fall { from { transform: translateY(-40px); opacity: 0; } 12%, 80% { opacity: .55; } to { transform: translate(40px, 92vh) rotate(200deg); opacity: 0; } }
-@keyframes drift-rise { from { transform: translateY(92vh); opacity: 0; } 12%, 80% { opacity: .55; } to { transform: translate(30px, -40px) rotate(25deg); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .drift { display: none; } }
+.holiday-scene { color: var(--accent); }
 
 /* Context size */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -259,3 +250,22 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .model-table .actions { text-align: right; }
 .model-table .actions button + button { margin-left: 6px; }
 .move-to { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Setup on a new computer */
+.setup { display: grid; gap: 14px; text-align: left; max-width: 560px; margin: 0 auto; }
+.setup fieldset { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 6px 14px 12px; display: grid; gap: 10px; margin: 0; }
+.setup legend { font-weight: 600; padding: 0 6px; }
+.setup label { display: flex; gap: 10px; align-items: flex-start; }
+.setup label .small { display: block; }
+.setup input { margin-top: 5px; accent-color: var(--accent); }
+.tag { font-size: 11px; border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; }
+.packs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.packs li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+.install.slow { margin: 8px auto 16px; }
+
+.time-line { margin: 0 0 10px; }
+
+/* Long pages show their top. The whole screenshot can be scrolled. */
+.screenshot > div:first-child { width: min(100%, 560px); max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.screenshot img { width: 100%; max-width: 100%; max-height: none; border: 0; border-radius: 0; }

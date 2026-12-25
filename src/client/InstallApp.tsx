@@ -25,6 +25,7 @@ const HINTS = {
   unavailable: 'Already installed, or this browser has no install button for web pages. In Chrome and Edge, look for the install icon in the address bar.',
 };
 
+/** The install button in Settings, for users who said "Not now" before. */
 export function InstallField() {
   const state = useInstallState();
   return (

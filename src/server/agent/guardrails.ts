@@ -53,6 +53,7 @@ export function judgeCommand(command: string): Verdict {
   return reasons.length ? { kind: 'risky', reason: reasons.join(' ') } : { kind: 'normal' };
 }
 
+/** Whether a path stays inside a folder, also when it contains "..". */
 export function isInside(folder: string, target: string): boolean {
   const relative = path.relative(path.resolve(folder), path.resolve(folder, target));
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);

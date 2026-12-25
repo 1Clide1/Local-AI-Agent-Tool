@@ -10,7 +10,7 @@ export function DownloadProgress({ download, onError }: { download: DownloadStat
   const [hidden, setHidden] = useState('');
   const { action, name, state, receivedBytes, totalBytes, error } = download;
   const isMove = action === 'move';
-  const done = isMove ? 'Moved' : 'Ready in the model list';
+  const done = { move: 'Moved', download: 'Ready in the model list', install: 'Everything is ready' }[action];
   if (hidden === name && state !== 'running') return null;
   return (
     <div className="download small">
@@ -23,7 +23,7 @@ export function DownloadProgress({ download, onError }: { download: DownloadStat
               ? `${receivedBytes < totalBytes / 2 ? 'Moving' : 'Checking the copy'}, ${Math.round((receivedBytes / totalBytes) * 100)}%`
               : `${formatBytes(receivedBytes)} of ${formatBytes(totalBytes)}`}
           </span>
-          <button className="outline small" onClick={() => void api.cancelDownload().catch(onError)}>{isMove ? 'Cancel move' : 'Cancel download'}</button>
+          <button className="outline small" onClick={() => void api.cancelDownload().catch(onError)}>{isMove ? 'Cancel move' : 'Cancel'}</button>
         </>
       ) : (
         <>

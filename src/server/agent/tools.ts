@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type { ChatMessage, PromptOption } from '../../shared/types.js';
 import { searchChats } from '../chats/chatSearch.js';
 import type { ChatStore } from '../chats/chatStore.js';
-import { MODELS_DIR } from '../config.js';
+import { MODELS_DIR, PREVIEWS_DIR } from '../config.js';
+import { creationName } from '../media/creations.js';
 import { checkRepo, listFiles, partsOf, searchRepos, type HubFile } from '../hub/huggingFace.js';
 import { modelDownloads } from '../hub/modelDownloads.js';
 import { PURPOSES, suggestModels, type Speed } from '../hub/suggest.js';
@@ -19,10 +20,10 @@ import { readGpu } from '../llama/hardware.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import { installedModels } from '../llama/models.js';
 import { deleteFiles } from '../modelList.js';
-import { fetchPage } from '../web/fetcher.js';
 import { scrape, type Content } from '../web/scrape.js';
 import { usedEngines } from '../../shared/searchEngines.js';
 import { blocksReaders, searchAll } from '../web/search.js';
+import { isGivenByUser, viewPage } from '../web/viewPage.js';
 import { searchImages } from '../web/images.js';
 import { MEDIA, downloadMedia } from '../web/media.js';
 import { FEATURE_NAMES, type Switches } from './features.js';
@@ -38,6 +39,7 @@ const CONTENT_OPTIONS: (PromptOption & { value: Content })[] = [
   { value: 'video', label: 'Video', detail: `Up to ${MEDIA.video.maxMb} MB each. Only videos the page links to directly.` },
 ];
 
+/** Splits long text into numbered parts, so that one page cannot fill the context. */
 export function textPart(text: string, part: number): string {
   const parts = Math.max(1, Math.ceil(text.length / PART_CHARS));
   if (part > parts) return `There are only ${parts} parts.`;
@@ -54,6 +56,7 @@ const BLOCKED_SITE =
 const MIN_FREE_BYTES = 10e9;
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
 
+/** Free space on the drive that new models go to. */
 async function freeBytes(): Promise<number> {
   await mkdir(MODELS_DIR, { recursive: true });
   const disk = await statfs(MODELS_DIR);
@@ -78,6 +81,7 @@ const fail = (error: unknown) => ({
   isError: true,
 });
 
+/** Lets the user pick a drive for saved pages. Returns nothing if they cancel. */
 async function askForDrive(run: Run, what: string): Promise<string | undefined> {
   const drives = await writableDrives();
   const answer = await run.ask('Which drive should it be saved to?', what, [
@@ -100,6 +104,7 @@ interface ToolContext {
   switches: Switches;
 }
 
+/** The app's own tools for the model. Every tool that changes or loads something asks the user first. */
 export function createTools({ run, library, chats, chatId, messages, switches, llama, orderMedia }: ToolContext) {
   const { signal } = run.abort;
   return createSdkMcpServer({
@@ -130,15 +135,21 @@ export function createTools({ run, library, chats, chatId, messages, switches, l
       ),
       tool(
         'web_fetch',
-        'Read one web page as Markdown. Nothing is saved. Set links to true to also list the pages it links to.',
-        { url: z.string().url(), part: z.number().int().min(1).default(1), links: z.boolean().default(false) },
-        async ({ url, part, links }) => {
+        'Read one web page as Markdown. For a link from the user, the app also shows them a screenshot. Set screenshot to true if the look of another page matters. ' +
+          'Set links to true to also list the pages it links to. To keep a page, use web_scrape.',
+        { url: z.string().url(), part: z.number().int().min(1).default(1), links: z.boolean().default(false), screenshot: z.boolean().default(false) },
+        async ({ url, part, links, screenshot }) => {
           try {
             if (blocksReaders(url)) return fail(new Error(BLOCKED_SITE));
-            const page = await fetchPage(url, signal);
+            const name = creationName(`screenshot ${new URL(url).hostname}`, 'jpg');
+            const file = path.join(PREVIEWS_DIR, chatId, name);
+            await mkdir(path.dirname(file), { recursive: true });
+            const { page, hasScreenshot, problem } = await viewPage(url, file, part === 1 && (screenshot || isGivenByUser(url, messages)), signal);
+            if (hasScreenshot) run.emit({ type: 'media', kind: 'image', name, prompt: `Screenshot of ${page.title}`, source: url });
+            const picture = hasScreenshot ? `\n\n[The user sees a screenshot of this page. File: ${file}]` : problem ? `\n\n[No screenshot: ${problem}]` : '';
             if (!page.markdown.trim()) return fail(new Error(`This page has no readable text. ${BLOCKED_SITE}`));
             const list = links ? `\n\nLinks:\n${page.links.slice(0, 100).join('\n')}` : '';
-            return ok(`# ${page.title}\n\n${textPart(page.markdown, part)}${list}`);
+            return ok(`# ${page.title}\n\n${textPart(page.markdown, part)}${list}${picture}`);
           } catch (error) {
             return fail(error);
           }

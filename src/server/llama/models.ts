@@ -14,6 +14,7 @@ export interface Model extends ModelInfo {
   /** Vision projector found next to the model. */
   vision?: string;
   predictsAhead: boolean;
+  hasGpu: boolean;
 }
 
 const HUGGING_FACE = path.join(process.env.HF_HOME ?? path.join(os.homedir(), '.cache/huggingface'), 'hub');
@@ -24,6 +25,7 @@ const MAX_RECENT = 10;
 /** Parts of the picture and video models, which cannot chat. */
 export const MEDIA_FOLDER = 'media';
 
+/** Lists the model files in a folder and its subfolders. */
 async function findFiles(dir: string, depth: number): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const nested = await Promise.all(
@@ -36,9 +38,16 @@ async function findFiles(dir: string, depth: number): Promise<string[]> {
   return nested.flat();
 }
 
-/** Default context: large when the model shares RAM anyway, small enough to stay on the GPU when it does not. */
-function defaultContext(fitsGpu: boolean, maxContext: number): number {
-  return Math.min(fitsGpu ? 65536 : 131072, maxContext);
+/** Models that stayed fully on the graphics card with a large context when they were measured. */
+const FAST_WHEN_LARGE = /gemma-4-E4B/i;
+
+/**
+ * Default context: large when the model shares RAM anyway, small enough to stay on the GPU when it does not.
+ * A processor alone reads a long conversation too slowly, so it gets the smallest one.
+ */
+function defaultContext(id: string, hasGpu: boolean, fitsGpu: boolean, maxContext: number): number {
+  if (!hasGpu) return CONTEXT.min;
+  return Math.min(fitsGpu && !FAST_WHEN_LARGE.test(id) ? 65536 : 131072, maxContext);
 }
 
 /** Models in the project's folder and in the Hugging Face download cache, fastest first. */
@@ -48,7 +57,7 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
   const files = (await Promise.all(dirs.map((d) => findFiles(d, 4)))).flat().filter((f) => !isMediaFile(f));
   const isModel = (file: string) => {
     const shard = SHARD.exec(file)?.[1];
-    return !/^(mmproj|mtp|dflash)/i.test(path.basename(file)) && (!shard || shard === '00001');
+    return !/^(mmproj|mtp|dflash|dspark)/i.test(path.basename(file)) && (!shard || shard === '00001');
   };
   const modelFiles = files.filter(isModel);
   /** A projector only fits its own model, so it is ignored in a folder with several models. */
@@ -76,11 +85,12 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
         parts,
         isShared: !own.some((dir) => !/^\.\.|:/.test(path.relative(dir, file))),
         predictsAhead: facts.predictsAhead,
+        hasGpu: gpuGb > 0,
         vision: findVision(file),
         sizeGb,
         fitsGpu,
         maxContext,
-        defaultContext: defaultContext(fitsGpu, maxContext),
+        defaultContext: defaultContext(path.basename(prefix), gpuGb > 0, fitsGpu, maxContext),
       };
     }),
   );

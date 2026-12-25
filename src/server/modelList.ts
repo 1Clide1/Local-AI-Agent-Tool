@@ -25,6 +25,7 @@ export interface StoredModel extends Pick<ListedModel, 'id' | 'name' | 'use' | '
   folder: string;
 }
 
+/** Every model of every kind with its files. */
 export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   const speech = findSpeechModel();
   return [
@@ -38,6 +39,7 @@ export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   ].filter((m) => m.files.length > 0);
 }
 
+/** Adds the size and drive of a model. Returns nothing if its files are gone. */
 async function describe({ files, id, name, use, kind, isShared }: StoredModel): Promise<ListedModel | undefined> {
   // Hugging Face's folder holds links, and the data can be on another drive.
   const real = (await Promise.all(files.map((f) => realpath(f).catch(() => undefined)))).filter((f) => f !== undefined);
@@ -85,8 +87,9 @@ export async function planMove(model: StoredModel, root: string): Promise<FileMo
 export async function deleteFiles(files: string[]): Promise<void> {
   for (const file of files) {
     // Hugging Face's folder holds links, and the data is elsewhere.
-    const data = await realpath(file);
-    await rm(data);
+    const data = await realpath(file).catch(() => file);
+    // A part that is already gone must not keep the others from being deleted.
+    await rm(data, { force: true });
     if (data !== file) await rm(file, { force: true });
   }
   const folder = path.resolve(path.dirname(files[0]!));

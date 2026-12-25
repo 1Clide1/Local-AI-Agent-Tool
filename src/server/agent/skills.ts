@@ -18,6 +18,7 @@ function readJson(file: string): Record<string, unknown> {
   }
 }
 
+/** Removes the quotes around a YAML value. */
 function unquote(value: string): string {
   if (/^'.*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'");
   return /^".*"$/.test(value) ? value.slice(1, -1).replace(/\\(["\\])/g, '$1') : value;
@@ -40,6 +41,7 @@ export function readHeader(text: string): Record<string, string> {
   return values;
 }
 
+/** Reads one skill folder. Returns nothing if the model must not use the skill. */
 function readSkill(plugin: string, dir: string): Skill | undefined {
   const file = path.join(dir, 'SKILL.md');
   if (!existsSync(file)) return undefined;
@@ -50,6 +52,7 @@ function readSkill(plugin: string, dir: string): Skill | undefined {
   return { id: `${plugin}:${name}`, name: header.name ?? name, description: header.description ?? '' };
 }
 
+/** Reads a plugin folder with all its skills. */
 function readSource(dir: string, id: string, url: string | undefined): InstalledSource {
   const plugin = readJson(path.join(dir, '.claude-plugin/plugin.json'));
   const name = typeof plugin.name === 'string' ? plugin.name : path.basename(dir);

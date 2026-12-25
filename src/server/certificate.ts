@@ -16,6 +16,7 @@ export interface Certificate {
   caThumbprint: string;
 }
 
+/** Prepares a certificate with the fields that every certificate needs. */
 function build(name: string, publicKey: forge.pki.PublicKey): forge.pki.Certificate {
   const cert = forge.pki.createCertificate();
   cert.publicKey = publicKey;

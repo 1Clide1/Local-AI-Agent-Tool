@@ -29,6 +29,7 @@ export function watchInstall(): void {
   navigator.serviceWorker?.register('service-worker.js').catch(console.error);
 }
 
+/** Whether the browser can install the app right now. Updates the page when that changes. */
 export function useInstallState(): InstallState {
   return useSyncExternalStore((listener) => {
     listeners.add(listener);

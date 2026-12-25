@@ -51,6 +51,7 @@ export class Run {
     return true;
   }
 
+  /** Shows a question in the window and waits for the answer or for the end of the run. */
   private async prompt(question: Omit<UserPrompt, 'id'>): Promise<string[] | undefined> {
     if (this.abort.signal.aborted) return undefined;
     const id = randomUUID();

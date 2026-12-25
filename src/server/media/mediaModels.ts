@@ -42,6 +42,7 @@ export function modelFiles(model: MediaModel): string[] {
   return Object.values(FILES[model]).map(locate).filter((file) => existsSync(file));
 }
 
+/** Command line for a model. Keeps the graphics card free for the part that is working. */
 export function modelArgs(model: MediaModel): string[] {
   const files = Object.entries(FILES[model]).flatMap(([option, file]) => [option, locate(file)]);
   // Keeps the parts that are not in use in RAM. All parts together do not fit on an 8 GB card.
@@ -51,6 +52,7 @@ export function modelArgs(model: MediaModel): string[] {
   return [...files, ...memory];
 }
 
+/** Whether the engine and every file of a model are on this computer. */
 export function isModelInstalled(model: MediaModel): boolean {
   // FFmpeg turns the engine's videos into files that browsers can play.
   if (model !== 'image' && !existsSync(ffmpegPath())) return false;

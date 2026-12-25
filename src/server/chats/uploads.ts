@@ -5,12 +5,14 @@ import { UPLOADS_DIR } from '../config.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
+/** Makes a file name safe to use on Windows. */
 export function safeName(name: string): string {
   const base = path.basename(name.replace(/\\/g, '/'));
   // eslint-disable-next-line no-control-regex
   return base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(-120) || 'file';
 }
 
+/** Reads the text of PDF and Word files, which the model cannot open itself. */
 async function extractText(name: string, data: Buffer): Promise<string | undefined> {
   if (/\.pdf$/i.test(name)) {
     const { extractText: pdfText } = await import('unpdf');
@@ -25,6 +27,7 @@ async function extractText(name: string, data: Buffer): Promise<string | undefin
   return undefined;
 }
 
+/** Saves an attached file. PDF and Word files are saved as text, and files that the model cannot read are refused. */
 export async function saveUpload(chatId: string, originalName: string, data: Buffer, canSeeImages: boolean): Promise<Attachment> {
   const name = safeName(originalName);
   const image = IMAGE.test(name);

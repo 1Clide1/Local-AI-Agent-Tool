@@ -5,6 +5,7 @@ const MAX_FILES = 40;
 const MAX_COMMANDS = 10;
 const MAX_COMMAND_CHARS = 200;
 
+/** A message's text without tool calls, shortened if it is very long. */
 function textOf(message: ChatMessage): string {
   const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('').trim();
   return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)} [shortened]` : text;

@@ -21,6 +21,7 @@ export async function addPreview(chatId: string, kind: MediaKind, prompt: string
   return name;
 }
 
+/** Saves the same video a second time without its sound. */
 export async function addSilentCopy(chatId: string, name: string): Promise<string> {
   const copy = name.replace(/\.webm$/, '-no-sound.webm');
   await copyWithoutSound(path.join(PREVIEWS_DIR, chatId, name), path.join(PREVIEWS_DIR, chatId, copy));
@@ -29,7 +30,7 @@ export async function addSilentCopy(chatId: string, name: string): Promise<strin
 
 /** Copies a preview to the user's folder. Returns false if there is no such preview. */
 export async function saveCreation(chatId: string, name: string): Promise<boolean> {
-  if (!/^[\w-]+\.(png|webm)$/.test(name)) return false;
+  if (!/^[\w-]+\.(png|webm|jpg)$/.test(name)) return false;
   await mkdir(CREATIONS_DIR, { recursive: true });
   try {
     await copyFile(path.join(PREVIEWS_DIR, chatId, name), path.join(CREATIONS_DIR, name));

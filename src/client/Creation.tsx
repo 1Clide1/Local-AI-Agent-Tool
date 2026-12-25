@@ -11,9 +11,9 @@ interface Props {
 }
 
 /** A picture or video in the chat. Shows the original file, asks whether to save it, and offers that on a right click too. */
-export function Creation({ part: { kind, name, prompt, hasSound, saved }, chatId, onSave }: Props) {
+export function Creation({ part: { kind, name, prompt, hasSound, source, saved }, chatId, onSave }: Props) {
   const url = `/previews/${chatId}/${encodeURIComponent(name)}`;
-  const word = MEDIA_WORDS[kind];
+  const word = source ? 'screenshot' : MEDIA_WORDS[kind];
   const menu = useRef<HTMLDivElement>(null);
   const openMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -25,7 +25,7 @@ export function Creation({ part: { kind, name, prompt, hasSound, saved }, chatId
   };
   const closeMenu = () => menu.current!.hidePopover();
   return (
-    <figure className="creation">
+    <figure className={source ? 'creation screenshot' : 'creation'}>
       <div onContextMenu={openMenu}>
         {kind === 'image' ? <img src={url} alt={prompt} /> : <video src={url} controls loop aria-label={prompt} />}
       </div>
@@ -36,6 +36,7 @@ export function Creation({ part: { kind, name, prompt, hasSound, saved }, chatId
         <a href={url} download={name} onClick={closeMenu}>Download {word}</a>
       </div>
       <figcaption className="small">
+        {source && <a className="muted" href={source} target="_blank" rel="noreferrer">{new URL(source).hostname}</a>}
         {hasSound !== undefined && <span className="muted">{hasSound ? 'With sound' : 'Without sound'}</span>}
         {saved === undefined && onSave && (
           <>

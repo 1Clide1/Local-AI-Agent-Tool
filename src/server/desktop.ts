@@ -30,6 +30,7 @@ Remove-Item $file -ErrorAction SilentlyContinue
 Remove-Item '${LINK_KEY}' -Recurse -ErrorAction SilentlyContinue
 exit 0`;
 
+/** Runs a script that uses the paths in the AGENT_ variables. */
 async function powershell(script: string): Promise<string> {
   if (process.platform !== 'win32') throw new Error('This is only available on Windows');
   // Paths go through the environment, so that quotes in them cannot change the script.

@@ -22,6 +22,7 @@ export async function readModelFacts(file: string): Promise<ModelFacts> {
   }
 }
 
+/** Reads the facts at the start of a model file, without loading the model. */
 function parseFacts(data: Buffer): ModelFacts {
   const facts: ModelFacts = { predictsAhead: false };
   if (data.toString('latin1', 0, 4) !== 'GGUF') throw new Error('This is not a GGUF model file');

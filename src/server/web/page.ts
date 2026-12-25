@@ -28,6 +28,7 @@ const IMAGE_SOURCES: Source[] = [
 /** Smaller pictures are nearly always icons or tracking pixels. */
 const MIN_IMAGE_SIZE = 64;
 
+/** The addresses of pictures or videos on a page, without repeats. */
 function mediaLinks(doc: Document, base: string, sources: Source[]): string[] {
   const found = new Set<string>();
   for (const [selector, attribute] of sources) {

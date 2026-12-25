@@ -9,8 +9,12 @@ export interface Settings {
   theme: 'dark' | 'light';
   /** Greeting and moving pictures on the welcome screen on holidays. */
   holidayAnimations: boolean;
+  /** Pictures per second of the background animation. 0 follows the monitor. */
+  animationFps: number;
   /** Drives that the user moved models to, such as "D:\\". */
   modelDrives: string[];
+  /** What the app found out about this computer, for recommending models. */
+  computer?: Computer;
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Shape and length of pictures and videos. */
@@ -36,15 +40,16 @@ export interface Settings {
 /** Range of the context slider. Above the maximum, an 8 GB card becomes too slow to use. */
 export const CONTEXT = { min: 32768, max: 262144, step: 16384 };
 
+const TESTED_CONTEXT = 131072;
+
 /**
- * How full the context gets before older messages are summarised. Larger windows
- * are compressed sooner, because models lose track of details in very long
- * contexts. The working space still grows with the window: about 23K tokens at
- * 32K, 79K at 128K and 144K at 256K.
+ * How full the context gets before older messages are summarised. Small windows need the rest for the next answer
+ * and tool result. Qwen 4 still found every detail in a chat of 111K tokens. Larger windows were not tested, and models
+ * can lose track of details in them, so they fill up less: 98K tokens fit at 128K, and 144K at 256K.
  */
 export function compactAtPercent(contextTokens: number): number {
-  const doublings = Math.log2(contextTokens / CONTEXT.min);
-  return Math.round(70 - 5 * doublings);
+  if (contextTokens < TESTED_CONTEXT) return 70;
+  return Math.round(75 - 20 * Math.log2(contextTokens / TESTED_CONTEXT));
 }
 
 export type ModelState = 'stopped' | 'starting' | 'ready' | 'error';
@@ -60,18 +65,62 @@ export interface ModelInfo {
   isShared: boolean;
 }
 
+/** The context size for a model: the user's choice, or the model's default. */
 export function contextFor(model: ModelInfo, settings: Settings): number {
   return Math.min(settings.contexts[model.id] ?? model.defaultContext, model.maxContext);
 }
 
 export interface DownloadStatus {
-  /** A move copies the files and then checks them, so it counts every byte twice. */
-  action: 'download' | 'move';
+  /** Tells two downloads apart. A small one can start and end between two looks at the status. */
+  id: number;
+  /** A move copies the files and then checks them, so it counts every byte twice. An install covers several files. */
+  action: 'download' | 'move' | 'install';
   name: string;
   state: 'running' | 'done' | 'cancelled' | 'error';
   receivedBytes: number;
   totalBytes: number;
   error?: string;
+}
+
+export type PackId = 'chat' | 'voice' | 'image' | 'silentVideo' | 'soundVideo';
+
+/** One feature with everything that has to be downloaded for it. */
+export interface SetupPack {
+  id: PackId;
+  name: string;
+  detail: string;
+  /** Rough size of the downloads. */
+  sizeGb: number;
+  /** Needs an NVIDIA card with about this much memory. */
+  gpuGb?: number;
+  licenses: { name: string; url: string }[];
+  isInstalled: boolean;
+}
+
+export interface Computer {
+  gpu?: string;
+  gpuGb: number;
+  ramGb: number;
+  cpu: string;
+}
+
+export interface SetupInfo {
+  computer: Computer;
+  freeGb: number;
+  /** There is no chat model on this computer yet. */
+  needsModel: boolean;
+  packs: SetupPack[];
+}
+
+export interface SuggestedModel {
+  repo: string;
+  file: string;
+  bytes: number;
+  speed: 'fast' | 'medium' | 'slow';
+  /** Why the app offers it. Only for the app's own choices. */
+  note?: string;
+  /** Easily overwhelmed by large projects. */
+  isSmall?: boolean;
 }
 
 export interface Skill {
@@ -122,6 +171,8 @@ export interface Status {
   download?: DownloadStatus;
   /** The engine that `model` belongs to. */
   engine: EngineId;
+  /** The engine for chat models is on this computer. */
+  chatInstalled: boolean;
   mediaInstalled: Record<MediaKind, boolean>;
   /** `id` is the model that is loaded or loading. */
   model: { state: ModelState; id?: string; contextTokens?: number; detail?: string };
@@ -159,7 +210,8 @@ export type MessagePart =
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; saved?: boolean }
+  /** `source` is the address of the web page if this is a screenshot. */
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; saved?: boolean }
   | { type: 'notice'; text: string; details?: string; isError?: boolean };
 
 export interface ChatMessage {
@@ -227,7 +279,7 @@ export type RunEvent =
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
   | { type: 'notice'; text: string; details?: string }
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string }
   /** What is happening right now. Not kept in the chat. */
   | { type: 'progress'; text: string; share?: number }
   | { type: 'usage'; contextUsed: number }

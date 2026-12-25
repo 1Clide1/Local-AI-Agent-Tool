@@ -84,9 +84,10 @@ export class ModelDownloads {
     });
   }
 
-  private async run(action: DownloadStatus['action'], name: string, totalBytes: number, task: (status: DownloadStatus, signal: AbortSignal) => Promise<void>): Promise<void> {
+  /** Runs one piece of work that reports to the status. */
+  async run(action: DownloadStatus['action'], name: string, totalBytes: number, task: (status: DownloadStatus, signal: AbortSignal) => Promise<void>): Promise<void> {
     if (this.isBusy) throw new Error('Another model is still being downloaded or moved');
-    const status: DownloadStatus = { action, name, state: 'running', receivedBytes: 0, totalBytes };
+    const status: DownloadStatus = { id: (this.status?.id ?? 0) + 1, action, name, state: 'running', receivedBytes: 0, totalBytes };
     const abort = new AbortController();
     this.status = status;
     this.abort = abort;
@@ -103,7 +104,8 @@ export class ModelDownloads {
     this.abort?.abort();
   }
 
-  private async fetchFile(file: HubFile, target: string, status: DownloadStatus, signal: AbortSignal): Promise<void> {
+  /** Downloads one file under a temporary name and only keeps it if its fingerprint is right. */
+  async fetchFile(file: HubFile, target: string, status: Pick<DownloadStatus, 'receivedBytes'>, signal: AbortSignal): Promise<void> {
     if (existsSync(target)) throw new Error(`${path.basename(target)} is already in the models folder`);
     // The model list ignores this name, so an unfinished file is never offered.
     const partial = `${target}.part`;

@@ -13,6 +13,7 @@ const TIMEOUT_MS = 5 * 60_000;
 
 export const SPEECH_FOLDER = 'whisper';
 
+/** The first Whisper model in the models folders. */
 export function findSpeechModel(): string | undefined {
   for (const models of modelDirs()) {
     const dir = path.join(models, SPEECH_FOLDER);

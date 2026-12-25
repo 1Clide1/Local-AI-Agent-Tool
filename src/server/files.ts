@@ -16,6 +16,7 @@ export async function insideFolder(folder: string, target: string): Promise<stri
   return full;
 }
 
+/** The content of a folder for the file tree. Refuses paths outside the chat's folder. */
 export async function listFolder(folder: string, target: string): Promise<FileEntry[]> {
   const dir = await insideFolder(folder, target);
   const entries = await readdir(dir, { withFileTypes: true });
@@ -30,6 +31,7 @@ export async function listFolder(folder: string, target: string): Promise<FileEn
   return listed.sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name));
 }
 
+/** The start of a text file. Refuses paths outside the chat's folder. */
 export async function previewFile(folder: string, target: string): Promise<string> {
   const handle = await open(await insideFolder(folder, target));
   try {

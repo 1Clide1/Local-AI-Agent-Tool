@@ -84,9 +84,26 @@ export function holidayOn(date: Date): Holiday | undefined {
 
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
 
+/** Which greeting fits the time. */
 export function dayPart(date: Date): DayPart {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return 'morning';
   if (hour >= 12 && hour < 18) return 'afternoon';
   return hour >= 18 && hour < 22 ? 'evening' : 'night';
+}
+
+/** One or two lines for each part of the day. The date picks one, so that it stays the same all day. */
+const LINES: Record<DayPart, string[]> = {
+  morning: ['A fresh start. What shall we build today?', 'Coffee first, or straight to work?', 'The day is still young. What is first?'],
+  afternoon: ['Half the day is left. What is next?', 'A good time to get something done.', 'How is your day going? Let us move something forward.'],
+  evening: ['Winding down, or one more idea?', 'A quiet evening is good for tinkering.', 'What would you like to finish today?'],
+  night: ['Burning the midnight oil? I am awake too.', 'It is quiet now. A good time to focus.', 'One last thing before bed?'],
+};
+
+/** Such as "It is 8:05 AM on Friday, December 25. Coffee first, or straight to work?" */
+export function timeLine(date: Date, locale?: string): string {
+  const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  const day = date.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
+  const lines = LINES[dayPart(date)];
+  return `It is ${time} on ${day}. ${lines[date.getDate() % lines.length]!}`;
 }

@@ -1,0 +1,79 @@
+import type { ChatSummary, Status } from '../shared/types.js';
+import { ContextMeter } from './ContextMeter.js';
+import { DownloadProgress } from './DownloadProgress.js';
+import { RecycleBinButton } from './RecycleBinButton.js';
+
+export type View = 'chat' | 'library' | 'settings' | 'recycle';
+
+interface Props {
+  status?: Status;
+  chats: ChatSummary[];
+  view: View;
+  /** Id of the chat on screen. */
+  openChat?: string;
+  /** Tokens that the chat on screen takes. */
+  contextUsed: number;
+  onView: (view: View) => void;
+  onNewChat: () => void;
+  onOpenChat: (id: string) => void;
+  onRemoveChat: (id: string) => void;
+  onBinEmptied: () => void;
+  onError: (e: Error) => void;
+}
+
+const inGb = (used: number, total: number) => `${used.toFixed(1)} / ${total.toFixed(0)} GB`;
+
+/** One bar, such as for graphics memory. */
+function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
+  return (
+    <div className="meter">
+      <div>
+        <span>{label}</span>
+        <span>{text}</span>
+      </div>
+      <progress value={value} max={max} aria-label={label} />
+    </div>
+  );
+}
+
+/** Pages, recent chats, downloads, and what the context and the computer are doing. */
+export function Sidebar({ status, chats, view, openChat, contextUsed, onView, onNewChat, onOpenChat, onRemoveChat, onBinEmptied, onError }: Props) {
+  const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
+  return (
+    <nav className="side">
+      <div className="brand">
+        <img src="icon.svg" alt="" width="40" height="40" />
+        Local AI Agent
+      </div>
+      <button onClick={onNewChat}>New chat</button>
+      <button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}>Saved pages</button>
+      <RecycleBinButton isOpen={view === 'recycle'} onOpen={() => onView('recycle')} onEmptied={onBinEmptied} onError={onError} />
+      <button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}>Settings</button>
+      <h2>Recents</h2>
+      <div className="recents">
+        {chats.map((c) => (
+          <div key={c.id} className={view === 'chat' && openChat === c.id ? 'row on' : 'row'}>
+            <button title={c.title} onClick={() => onOpenChat(c.id)}>{c.title}</button>
+            <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}>✕</button>
+          </div>
+        ))}
+      </div>
+      {status?.download && <DownloadProgress download={status.download} onError={onError} />}
+      {status && (
+        <div className="meters">
+          {contextTokens && <ContextMeter used={contextUsed} size={contextTokens} />}
+          {status.gpu && (
+            <Meter
+              label="GPU memory"
+              value={status.gpu.usedMb}
+              max={status.gpu.totalMb}
+              text={inGb(status.gpu.usedMb / 1024, status.gpu.totalMb / 1024)}
+            />
+          )}
+          <Meter label="Processor" value={status.cpu.utilization} max={100} text={`${status.cpu.utilization}%`} />
+          <Meter label="Memory" value={status.ram.usedGb} max={status.ram.totalGb} text={inGb(status.ram.usedGb, status.ram.totalGb)} />
+        </div>
+      )}
+    </nav>
+  );
+}

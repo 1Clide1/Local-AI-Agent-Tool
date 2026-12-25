@@ -8,6 +8,7 @@ interface FolderProps {
   onOpen: (file: FileEntry) => void;
 }
 
+/** One folder of the tree. Its content is only loaded when it is opened. */
 function Folder({ chatId, path, onOpen }: FolderProps) {
   const [entries, setEntries] = useState<FileEntry[]>();
   const [error, setError] = useState('');
@@ -51,6 +52,7 @@ function Folder({ chatId, path, onOpen }: FolderProps) {
   );
 }
 
+/** The files of the chat's folder, with a preview. Reads them again when `version` changes. */
 export function Files({ chatId, version }: { chatId: string; version: number }) {
   const [preview, setPreview] = useState<{ name: string; text: string }>();
   const open = (file: FileEntry) => {

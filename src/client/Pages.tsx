@@ -6,7 +6,9 @@ import { api } from './api.js';
 import { applyTheme } from './theme.js';
 import { ContextField } from './ContextField.js';
 import { DesktopField } from './DesktopField.js';
+import { SetupField } from './Setup.js';
 import { SkillsField } from './SkillsField.js';
+import { useRefreshRate } from './frameRate.js';
 import { InstallField } from './InstallApp.js';
 import { ModelListField } from './ModelListField.js';
 import { ModelsField } from './ModelsField.js';
@@ -19,9 +21,11 @@ const FEATURES: { id: Feature; label: string; detail: string }[] = [
   { id: 'commands', label: 'Run commands', detail: 'Needed to run code, and to move or delete files.' },
 ];
 
+/** All settings. A change is saved at once and undone on the page if saving fails. */
 export function SettingsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
   const model = status.models.find((m) => m.id === ((status.engine === 'chat' && status.model.id) || settings.lastModel)) ?? status.models[0];
+  const monitor = useRefreshRate();
   const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
   const save = (next: Partial<Settings>) => {
     const before = settings;
@@ -51,13 +55,27 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
       <label className="field">
         <span>
           Holiday animations
-          <p className="small muted">On holidays, the welcome screen has its own greeting and moving pictures. They only move, so they need very little power.</p>
+          <p className="small muted">On holidays, the welcome screen has its own greeting and moving pictures. They pause while the window is hidden.</p>
         </span>
         <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
       </label>
+      {settings.holidayAnimations && (
+        <label className="field">
+          <span>
+            Animation speed
+            <p className="small muted">{monitor ? `Your monitor shows ${monitor} pictures per second. ` : ''}Fewer pictures leave more of the graphics card for the model.</p>
+          </span>
+          <select value={settings.animationFps} onChange={(e) => save({ animationFps: Number(e.target.value) })}>
+            <option value={30}>30 fps</option>
+            <option value={60}>60 fps</option>
+            {((monitor ?? 0) > 60 || settings.animationFps === 0) && <option value={0}>Monitor ({monitor} fps)</option>}
+          </select>
+        </label>
+      )}
       <InstallField />
       <DesktopField onError={onError} />
       <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
+      <SetupField status={status} onError={onError} />
       <ModelsField status={status} onError={onError} />
       <ModelListField status={status} onError={onError} />
       <RecentModels status={status} />
@@ -147,6 +165,7 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
   );
 }
 
+/** Searches the saved web pages. */
 export function LibraryPage({ onError }: { onError: (e: Error) => void }) {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<LibraryHit[]>();

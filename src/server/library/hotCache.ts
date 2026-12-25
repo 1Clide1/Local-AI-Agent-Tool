@@ -39,6 +39,7 @@ export class HotCache {
     this.entries.delete(key);
   }
 
+  /** Removes the least used entry, and of several the one that was not used for the longest time. */
   private evict(): void {
     let victim: string | undefined;
     let worst = { uses: Infinity, lastUse: Infinity };

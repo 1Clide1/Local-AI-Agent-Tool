@@ -61,7 +61,7 @@ export function ContextField({ model, saved, onApply }: Props) {
       <p className="small muted">
         A single answer is equally good at every size. Quality only drops when a chat outgrows its memory: at {compactAtPercent(size)}% full,
         older messages are summarised and details can get lost. For long coding sessions, 128K is a good balance.
-        {speed !== undefined && ' Speeds were measured on an RTX 3070 with 8 GB.'}
+        {speed !== undefined && ' Speeds were measured with short chats on an RTX 3070 with 8 GB. Very long chats write about 20% slower.'}
       </p>
       {size !== saved && (
         <div>

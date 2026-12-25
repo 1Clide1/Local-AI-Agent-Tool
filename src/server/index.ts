@@ -47,6 +47,7 @@ server.listen(APP_PORT, '127.0.0.1', () => {
 });
 
 let closing = false;
+/** Stops the model, which first saves the open conversation, and then the app. */
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;

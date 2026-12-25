@@ -8,6 +8,7 @@ export interface Drive {
 
 const MIN_FREE_GB = 0.1;
 
+/** Reads the free space of a drive. Returns nothing if there is no such drive. */
 async function probe(root: string): Promise<Drive | undefined> {
   try {
     const s = await statfs(root);

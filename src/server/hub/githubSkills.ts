@@ -64,6 +64,7 @@ const treeSchema = z.object({
   tree: z.array(z.object({ path: z.string(), type: z.string(), mode: z.string(), size: z.number().optional() })),
 });
 
+/** Loads an answer of GitHub's API and explains its usual errors. */
 async function readJson<T>(url: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
   try {
     return schema.parse(JSON.parse((await download(url, signal)).body));
@@ -120,6 +121,7 @@ export async function previewSkills(link: RepoLink, signal?: AbortSignal): Promi
 /** Includes the owner, because many repositories are simply called "skills". */
 export const pluginName = ({ owner, repo }: RepoLink) => `${owner}-${repo}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
+/** Downloads one file and stops if it is larger than allowed. */
 async function readFile(url: string, signal?: AbortSignal): Promise<Buffer> {
   const { response } = await openPublic(url, TIMEOUT_MS, signal);
   const chunks: Uint8Array[] = [];

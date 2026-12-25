@@ -7,6 +7,7 @@ const MAX_RECORDING_MS = 5 * 60_000;
 
 export type RecorderState = 'idle' | 'recording' | 'transcribing';
 
+/** Converts a recording to 16 kHz mono sound, the only format that Whisper reads. */
 async function toWav(recording: Blob): Promise<ArrayBuffer> {
   // Decoding in a context with this rate also converts the recording to it.
   const context = new OfflineAudioContext(1, 1, SPEECH_RATE);

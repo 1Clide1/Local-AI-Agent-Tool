@@ -154,9 +154,12 @@ test('long text is split into parts', () => {
   assert.match(textPart(text, 2), /^a\n\n\[Part 2 of 2\.\]$/);
 });
 
-test('larger contexts are compressed sooner but still hold more', () => {
-  const sizes = [32768, 65536, 131072, 262144];
-  assert.deepEqual(sizes.map(compactAtPercent), [70, 65, 60, 55]);
+test('larger contexts always hold more before they are compressed', () => {
+  const sizes = [32768, 65536, 131072, 163840, 196608, 262144];
+  assert.deepEqual(sizes.map(compactAtPercent), [70, 70, 75, 69, 63, 55]);
+  for (let size = 32768; size < 262144; size += 16384) {
+    assert.ok(planContext(size).compactAt < planContext(size + 16384).compactAt, String(size));
+  }
 });
 
 test('an answer and a tool result always fit after the compression point', () => {
