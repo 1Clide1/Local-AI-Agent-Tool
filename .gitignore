@@ -1,0 +1,23 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+
+# Model weights: tens of GB, never commit
+models/
+*.gguf
+*.gguf.part
+
+# Local llama.cpp checkout and build
+vendor/
+
+# Harness runtime state (cache, scraped page index, sessions)
+.harness/
+
+# Per-user Claude Code settings
+.claude/settings.local.json
+public/app.js
+public/app.css
