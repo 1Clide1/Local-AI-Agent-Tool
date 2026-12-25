@@ -9,7 +9,10 @@ import type { ChatStore } from '../chats/chatStore.js';
 import { MODELS_DIR } from '../config.js';
 import { checkRepo, listFiles, partsOf, searchRepos, type HubFile } from '../hub/huggingFace.js';
 import { modelDownloads } from '../hub/modelDownloads.js';
-import { PURPOSES, mediaModels, suggestModels, type Speed } from '../hub/suggest.js';
+import { PURPOSES, suggestModels, type Speed } from '../hub/suggest.js';
+import { MEDIA_NAMES, MEDIA_WORDS } from '../../shared/media.js';
+import type { MediaOrder } from '../media/createMedia.js';
+import { isInstalled } from '../media/mediaModels.js';
 import { writableDrives } from '../library/drives.js';
 import { LIBRARY_FOLDER, type Library } from '../library/library.js';
 import { readGpu } from '../llama/hardware.js';
@@ -17,7 +20,8 @@ import type { LlamaServer } from '../llama/llamaServer.js';
 import { deleteModel, installedModels } from '../llama/models.js';
 import { fetchPage } from '../web/fetcher.js';
 import { scrape, type Content } from '../web/scrape.js';
-import { blocksReaders, browserSearchLinks, buildQuery, searchWeb } from '../web/search.js';
+import { usedEngines } from '../../shared/searchEngines.js';
+import { blocksReaders, searchAll } from '../web/search.js';
 import { searchImages } from '../web/images.js';
 import { MEDIA, downloadMedia } from '../web/media.js';
 import { FEATURE_NAMES, type Switches } from './features.js';
@@ -83,6 +87,7 @@ async function askForDrive(run: Run, what: string): Promise<string | undefined> 
 }
 
 interface ToolContext {
+  orderMedia?: (order: MediaOrder) => void;
   llama: Pick<LlamaServer, 'model'>;
   run: Run;
   library: Library;
@@ -92,7 +97,7 @@ interface ToolContext {
   switches: Switches;
 }
 
-export function createTools({ run, library, chats, chatId, switches, llama }: ToolContext) {
+export function createTools({ run, library, chats, chatId, switches, llama, orderMedia }: ToolContext) {
   const { signal } = run.abort;
   return createSdkMcpServer({
     name: 'harness',
@@ -100,15 +105,20 @@ export function createTools({ run, library, chats, chatId, switches, llama }: To
     tools: [
       tool(
         'web_search',
-        'Search the web with DuckDuckGo. Returns titles, addresses and short snippets. Use web_fetch to read a result. ' +
-          'To search one website set site, for example "reddit.com". Google and Yandex do not allow automated searches: ' +
-          'if the user asks for them, search here and also give them the matching link from the end of the results.',
-        { query: z.string().min(1), site: z.string().regex(/^[\w.-]+$/).optional(), limit: z.number().int().min(1).max(10).default(5) },
-        async ({ query, site, limit }) => {
+        'Search the web with DuckDuckGo, Wikipedia and Reddit at the same time and compare what they found. Returns titles, addresses and ' +
+          'short snippets. Say so when the engines disagree. Use web_fetch to read a result. Set engines only if the user wants a certain one. ' +
+          'To search one website set site. Google, Bing and Yandex do not let programs search: the user can open the search there from its details.',
+        {
+          query: z.string().min(1),
+          engines: z.array(z.enum(['duckduckgo', 'wikipedia', 'reddit'])).optional(),
+          site: z.string().regex(/^[\w.-]+$/).optional(),
+          limit: z.number().int().min(1).max(10).default(3).describe('Results per engine'),
+        },
+        async ({ query, engines, site, limit }) => {
           try {
-            const results = await searchWeb(buildQuery(query, site), limit, signal);
-            const found = results.map((r) => `${r.title}\n${r.url}\n${r.snippet}`).join('\n\n') || 'No results.';
-            return ok(`${found}\n\nLinks the user can open themselves:\n${browserSearchLinks(query)}`);
+            const used = usedEngines({ engines, site });
+            // A single engine has to give more on its own.
+            return ok(await searchAll(used, query, site, used.length === 1 ? Math.max(limit, 5) : limit, signal));
           } catch (error) {
             return fail(error);
           }
@@ -208,6 +218,23 @@ export function createTools({ run, library, chats, chatId, switches, llama }: To
         { alwaysLoad: true },
       ),
       tool(
+        'create_media',
+        'Make a new picture or video from a description. Runs on another engine, so the app asks the user to switch first. Describe the scene in one or two detailed English sentences.',
+        { kind: z.enum(['image', 'video']), prompt: z.string().min(1).max(2000) },
+        async ({ kind, prompt }) => {
+          if (!orderMedia || !isInstalled(kind)) return ok(`The engine for this is not installed.`);
+          const answer = await run.ask(
+            `Switch engines to make this ${MEDIA_WORDS[kind]}?`,
+            `${prompt}\n\n${llama.model?.id ?? 'The chat model'} is turned off and the engine for this is loaded, because both do not fit on the graphics card. Your chat model and its settings are remembered, so you can switch back with one click.`,
+            [{ value: 'yes', label: 'Switch and make it' }, { value: 'no', label: 'Stay in chat' }],
+          );
+          if (answer !== 'yes') return ok('The user wants to stay in chat. Nothing was made.');
+          orderMedia({ kind, prompt });
+          return ok('Agreed. The app makes it as soon as your reply ends. Finish with one short sentence saying that it is being made now. Do not say it is done.');
+        },
+        { alwaysLoad: true },
+      ),
+      tool(
         'model_suggest',
         'Suggest AI models to install. Checks this computer (graphics memory, RAM, processor), finds models that can use tools and run here, and lets the user pick one to download. Use this when the user wants a new or different model.',
         { purpose: z.enum(PURPOSES) },
@@ -217,8 +244,7 @@ export function createTools({ run, library, chats, chatId, switches, llama }: To
             const machine = { gpuGb: (gpu?.totalMb ?? 0) / 1024, ramGb: os.totalmem() / 1024 ** 3 };
             const computer = `${gpu?.name ?? 'No NVIDIA graphics card'} (${machine.gpuGb.toFixed(0)} GB), ${machine.ramGb.toFixed(0)} GB RAM, ${os.cpus()[0]?.model.trim()}`;
             if (purpose === 'images' || purpose === 'video') {
-              const names = await mediaModels(purpose, signal);
-              return ok(`This app runs chat models only, so it cannot make ${purpose}. Do not download these for it. They need another program, such as ComfyUI. Popular ones:\n${names.join('\n')}\nThis computer: ${computer}`);
+              return ok(`The app already makes pictures with ${MEDIA_NAMES.image} and videos with FastWan 2.2, or LTX-2.3 when they need sound. These were chosen for this computer: ${computer}. Use create_media to make one. Other models for this cannot be installed yet.`);
             }
             const free = await freeBytes();
             const models = (await suggestModels(purpose, machine, signal)).filter((m) => free - m.bytes > MIN_FREE_BYTES);
@@ -243,7 +269,7 @@ export function createTools({ run, library, chats, chatId, switches, llama }: To
       ),
       tool(
         'model_download',
-        'Download a model file from Hugging Face into the models folder. The app asks the user first. For split models give the first part.',
+        'Download a model file from Hugging Face into the models folder. Prefer the version by unsloth if there is one. The app asks the user first. For split models give the first part.',
         { repo: z.string(), file: z.string() },
         async ({ repo, file }) => {
           try {
@@ -319,8 +345,7 @@ export function createTools({ run, library, chats, chatId, switches, llama }: To
             { value: 'off', label: 'Keep off' },
           ]);
           if (answer !== 'on') return ok(`The user wants to keep it off: ${name}. Continue without it.`);
-          // Saying yes here also answers the question whether the web may be used.
-          switches.change(feature === 'web' ? { web: 'on' } : { [feature]: 'ask' });
+          switches.change({ [feature]: 'ask' });
           return ok(`${name} is on again.`);
         },
         { alwaysLoad: true },

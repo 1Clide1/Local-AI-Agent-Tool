@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -11,6 +12,12 @@ import { planContext } from '../src/server/agent/contextPlan.js';
 import { startArguments } from '../src/server/openWith.js';
 import { userMessages } from '../src/server/agent/recall.js';
 import { textPart } from '../src/server/agent/tools.js';
+import { CREATIONS_DIR, loadSettings } from '../src/server/config.js';
+import { Engines } from '../src/server/engines.js';
+import { addPreview } from '../src/server/media/creations.js';
+import { listAllModels } from '../src/server/modelList.js';
+import { MediaServer } from '../src/server/media/mediaServer.js';
+import { chatFilesBytes, removeChatFiles } from '../src/server/chats/chatFiles.js';
 import { ChatStore } from '../src/server/chats/chatStore.js';
 import { safeName } from '../src/server/chats/uploads.js';
 import { Library } from '../src/server/library/library.js';
@@ -37,6 +44,7 @@ before(async () => {
     chats: new ChatStore(path.join(dir, 'chats')),
     library: new Library(async () => [dir]),
     llama,
+    engines: new Engines(llama, new MediaServer(), async () => [], loadSettings),
     answer: async (chat, prompt, run) => {
       chat.sessionId = 'session-1';
       run.emit({ type: 'text', text: `You said ${prompt}. ` });
@@ -182,6 +190,46 @@ test('the recycle bin reports its size and can be emptied', async () => {
   assert.equal((await fetch(`${base}/api/recycle-bin`, { method: 'DELETE', headers })).status, 204);
   assert.deepEqual(await readBin(), { chats: [], bytes: 0 });
   assert.equal((await readChat(other.id)).id, other.id);
+});
+
+test('saves a picture only when the user agrees, and remembers the answer', async () => {
+  const { id } = await newChat();
+  const store = new ChatStore(path.join(dir, 'chats'));
+  const name = await addPreview(id, 'image', 'a cat', Buffer.from('picture'));
+  const saved = path.join(CREATIONS_DIR, name);
+  try {
+    const chat = (await store.get(id))!;
+    chat.messages.push({ role: 'assistant', parts: [{ type: 'media', kind: 'image', name, prompt: 'a cat' }] });
+    await store.save(chat);
+    const answer = (save: boolean, file = name) => post(`/api/chats/${id}/creations/${file}`, { save });
+    const remembered = async () => (await readChat(id)).messages[0]!.parts[0];
+
+    assert.equal((await answer(false)).status, 204);
+    assert.equal(existsSync(saved), false);
+    assert.deepEqual(await remembered(), { type: 'media', kind: 'image', name, prompt: 'a cat', saved: false });
+
+    assert.equal((await answer(true)).status, 204);
+    assert.equal(await readFile(saved, 'utf8'), 'picture');
+    assert.equal((await answer(true, 'missing.png')).status, 404);
+    assert.equal((await answer(true, encodeURIComponent('../../chats/x.png'))).status, 404);
+
+    assert.equal(await chatFilesBytes(id), 7);
+    await removeChatFiles(id);
+    assert.equal(await chatFilesBytes(id), 0);
+    assert.equal(existsSync(saved), true);
+  } finally {
+    await rm(saved, { force: true });
+    await removeChatFiles(id);
+  }
+});
+
+test('lists models with their size and drive', async () => {
+  const file = path.join(folder, 'model.gguf');
+  await writeFile(file, Buffer.alloc(1024));
+  const { models, drives } = await listAllModels([{ id: 'model', parts: [file] }]);
+  const listed = models.find((m) => m.name === 'model')!;
+  assert.deepEqual(listed, { name: 'model', use: 'Chat', sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root });
+  assert.ok(drives.find((d) => d.root === listed.drive)!.freeGb > 0);
 });
 
 test('stopping frees the model even if the agent is slow to finish', async () => {

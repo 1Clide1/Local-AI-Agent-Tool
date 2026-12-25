@@ -13,9 +13,13 @@ const TITLES: Record<string, string> = {
   Write: 'Create a file?',
   Edit: 'Edit a file?',
   Bash: 'Run a command?',
-  Read: 'Read outside the chosen folder?',
-  Glob: 'Search outside the chosen folder?',
-  Grep: 'Search outside the chosen folder?',
+  Read: 'Read a file?',
+  Glob: 'Look for files?',
+  Grep: 'Search in files?',
+  Skill: 'Use a skill?',
+  mcp__harness__library_search: 'Search your saved pages?',
+  mcp__harness__library_read: 'Read a saved page?',
+  mcp__harness__chat_search: 'Search your other chats?',
 };
 
 const ONCE: PromptOption = { value: 'allow', label: 'Allow once' };
@@ -84,7 +88,7 @@ export function askForPermission({ run, folder, switches, pass }: Asking): CanUs
   let queue: Promise<unknown> = Promise.resolve();
 
   const ask = async (title: string, body: string, isWeb: boolean): Promise<boolean> => {
-    if (pass.isValid() || (isWeb && switches.read().web === 'on')) return true;
+    if (pass.isValid()) return true;
     if (isWeb && (webRefused || switches.read().web === 'off')) return false;
     const minutes = pass.minutes();
     const timed = {
@@ -92,15 +96,11 @@ export function askForPermission({ run, folder, switches, pass }: Asking): CanUs
       label: `Allow everything for ${formatMinutes(minutes)}, then ask again`,
       detail: 'Web, folders, files and commands. Deleting and other risky actions still ask.',
     };
-    const forWeb = [
-      { value: 'always', label: 'Always allow the web' },
-      { value: 'off', label: 'Turn web access off' },
-    ];
+    const forWeb = [{ value: 'off', label: 'Turn web access off' }];
     const answer = await run.ask(title, body, [...(minutes > 0 ? [timed] : []), ONCE, ...(isWeb ? forWeb : []), DENY]);
     if (answer === 'timed') pass.give();
-    if (answer === 'always') switches.change({ web: 'on' });
     if (answer === 'off') switches.change({ web: 'off' });
-    const allowed = answer === 'timed' || answer === 'allow' || answer === 'always';
+    const allowed = answer === 'timed' || answer === 'allow';
     if (isWeb && !allowed) webRefused = true;
     return allowed;
   };
@@ -119,6 +119,15 @@ export function askForPermission({ run, folder, switches, pass }: Asking): CanUs
     return (await allowed) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: DENIED };
   };
 }
+
+/** These show their own question before they do anything. Turning a feature off needs none. */
+export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'create_media', 'change_feature'].map((name) => `mcp__harness__${name}`);
+
+/** Sends every other tool to `askForPermission`. Without this, reading inside the chosen folder would never ask. */
+export const alwaysAsk: HookCallback = async (input) => {
+  if (input.hook_event_name !== 'PreToolUse' || ASKS_ITSELF.includes(input.tool_name)) return {};
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
+};
 
 /** Refuses commands that could ruin the computer, before any permission rule is looked at. */
 export const blockDangerousCommands: HookCallback = async (input) => {

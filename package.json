@@ -14,7 +14,7 @@
     "build": "npm run build:client && npm run build:server",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/app.test.ts tests/args.test.ts tests/certificate.test.ts tests/chats.test.ts tests/dots.test.ts tests/features.test.ts tests/guardrails.test.ts tests/hardware.test.ts tests/hub.test.ts tests/suggest.test.ts tests/library.test.ts tests/models.test.ts tests/publicProxy.test.ts tests/speech.test.ts tests/timedPass.test.ts tests/web.test.ts",
+    "test": "tsx --test tests/app.test.ts tests/args.test.ts tests/certificate.test.ts tests/chats.test.ts tests/dots.test.ts tests/features.test.ts tests/guardrails.test.ts tests/hardware.test.ts tests/hub.test.ts tests/suggest.test.ts tests/library.test.ts tests/media.test.ts tests/models.test.ts tests/publicProxy.test.ts tests/speech.test.ts tests/timedPass.test.ts tests/web.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check": "npm run typecheck && npm run lint && npm test",

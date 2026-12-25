@@ -33,15 +33,29 @@ export interface HubFile {
   sha256: string;
 }
 
+/** Their quantized models keep the most quality for their size, so they come first wherever they exist. */
+export const PREFERRED_PUBLISHER = 'unsloth';
+
+/** Moves the preferred publisher's models to the front and keeps the order otherwise. */
+export function preferredFirst<T extends { id: string }>(repos: T[]): T[] {
+  const isPreferred = (repo: T) => repo.id.startsWith(`${PREFERRED_PUBLISHER}/`);
+  return [...repos.filter(isPreferred), ...repos.filter((r) => !isPreferred(r))];
+}
+
 export function checkRepo(repo: string): string {
   if (!REPO.test(repo) || repo.includes('..')) throw new Error('Give the repository as owner/name');
   return repo;
 }
 
 export async function searchRepos(query: string, limit: number, signal?: AbortSignal): Promise<z.infer<typeof repoSchema>[]> {
-  const parameters = new URLSearchParams({ search: query, filter: 'gguf', sort: 'downloads', limit: String(limit) });
-  const { body } = await download(`${SITE}/api/models?${parameters}`, signal);
-  return z.array(repoSchema).parse(JSON.parse(body)).filter((r) => REPO.test(r.id));
+  const find = async (filters: Record<string, string>) => {
+    const parameters = new URLSearchParams({ search: query, filter: 'gguf', sort: 'downloads', limit: String(limit), ...filters });
+    const { body } = await download(`${SITE}/api/models?${parameters}`, signal);
+    return z.array(repoSchema).parse(JSON.parse(body)).filter((r) => REPO.test(r.id));
+  };
+  // Asked for separately, because a less popular preferred model would miss the general list.
+  const found = (await Promise.all([find({ author: PREFERRED_PUBLISHER }), find({})])).flat();
+  return preferredFirst([...new Map(found.map((r) => [r.id, r])).values()]).slice(0, limit);
 }
 
 /** The most downloaded models that match, with what is needed to judge them. */

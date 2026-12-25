@@ -1,9 +1,16 @@
+import type { EngineId, MediaKind, MediaSettings } from './media.js';
+
 /** Types shared by the server and the browser client. */
 
 /** Parts of the agent the user can turn off. */
 export type Feature = 'web' | 'files' | 'commands';
 
 export interface Settings {
+  theme: 'dark' | 'light';
+  /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
+  browserLinks: 'ask' | 'on' | 'off';
+  /** Shape and length of pictures and videos. */
+  media: MediaSettings;
   /** Context size chosen for each model, in tokens. */
   contexts: Record<string, number>;
   /** Model used last time, offered first at startup. */
@@ -16,8 +23,8 @@ export interface Settings {
   allowMinutes: number;
   /** Voice input. Slows the model's writing while speech is turned into text. */
   voice: boolean;
-  /** Only the web can be allowed for good. Changes to this computer always ask. */
-  features: { web: 'ask' | 'on' | 'off'; files: 'ask' | 'off'; commands: 'ask' | 'off' };
+  /** Nothing can be allowed for good. Only the timed permission skips questions. */
+  features: { web: 'ask' | 'off'; files: 'ask' | 'off'; commands: 'ask' | 'off' };
 }
 
 /** Range of the context slider. Above the maximum, an 8 GB card becomes too slow to use. */
@@ -59,9 +66,26 @@ export interface DownloadStatus {
   error?: string;
 }
 
+/** One model in the list in Settings. */
+export interface ListedModel {
+  name: string;
+  use: string;
+  sizeGb: number;
+  /** Such as "C:\\". */
+  drive: string;
+}
+
+export interface ModelList {
+  models: ListedModel[];
+  drives: { root: string; freeGb: number }[];
+}
+
 export interface Status {
   /** The latest model download, if there was one. */
   download?: DownloadStatus;
+  /** The engine that `model` belongs to. */
+  engine: EngineId;
+  mediaInstalled: Record<MediaKind, boolean>;
   /** `id` is the model that is loaded or loading. */
   model: { state: ModelState; id?: string; contextTokens?: number; detail?: string };
   models: ModelInfo[];
@@ -97,6 +121,8 @@ export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
+  /** `saved` is missing until the user has answered whether to save it. */
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; saved?: boolean }
   | { type: 'notice'; text: string; isError?: boolean };
 
 export interface ChatMessage {
@@ -164,6 +190,9 @@ export type RunEvent =
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
   | { type: 'notice'; text: string }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean }
+  /** What is happening right now. Not kept in the chat. */
+  | { type: 'progress'; text: string; share?: number }
   | { type: 'usage'; contextUsed: number }
   | { type: 'error'; message: string }
   | { type: 'done' };

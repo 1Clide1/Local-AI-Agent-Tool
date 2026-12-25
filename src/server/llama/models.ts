@@ -21,6 +21,8 @@ const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/i;
 /** Left free on the graphics card for the conversation and for Windows. */
 const GPU_RESERVE_GB = 2;
 const MAX_RECENT = 10;
+/** Parts of the picture and video models, which cannot chat. */
+export const MEDIA_FOLDER = 'media';
 
 async function findFiles(dir: string, depth: number): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -41,7 +43,8 @@ function defaultContext(fitsGpu: boolean, maxContext: number): number {
 
 /** Models in the project's folder and in the Hugging Face download cache, fastest first. */
 export async function findModels(gpuGb: number, dirs = [MODELS_DIR, HUGGING_FACE]): Promise<Model[]> {
-  const files = (await Promise.all(dirs.map((d) => findFiles(d, 4)))).flat();
+  const isMediaFile = (file: string) => dirs.some((d) => path.relative(d, file).split(path.sep)[0] === MEDIA_FOLDER);
+  const files = (await Promise.all(dirs.map((d) => findFiles(d, 4)))).flat().filter((f) => !isMediaFile(f));
   const isModel = (file: string) => {
     const shard = SHARD.exec(file)?.[1];
     return !/^(mmproj|mtp|dflash)/i.test(path.basename(file)) && (!shard || shard === '00001');

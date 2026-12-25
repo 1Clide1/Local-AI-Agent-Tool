@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_MEDIA } from '../shared/media.js';
 import type { Settings } from '../shared/types.js';
 
 /** Both `npm run dev` and `npm start` run from the project root. */
@@ -11,12 +12,17 @@ export const WORKSPACE_DIR = path.join(DATA_DIR, 'workspace');
 export const CHATS_DIR = path.join(DATA_DIR, 'chats');
 /** What was heard through the microphone button. */
 export const VOICE_LOG = path.join(DATA_DIR, 'voice-log.json');
+/** Pictures and videos as the engine made them, in one folder per chat. They go when the chat is deleted for good. */
+export const PREVIEWS_DIR = path.join(DATA_DIR, 'previews');
+/** Pictures and videos the user saved. They stay when a chat is deleted. */
+export const CREATIONS_DIR = path.join(ROOT, 'creations');
 export const TLS_DIR = path.join(DATA_DIR, 'tls');
 /** Keeps the agent's sessions apart from the user's own Claude Code setup. */
 export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
 
 export const APP_PORT = Number(process.env.PORT ?? 4317);
 export const LLAMA_PORT = Number(process.env.LLAMA_PORT ?? 4318);
+export const MEDIA_PORT = Number(process.env.MEDIA_PORT ?? 4319);
 export const MODEL_ALIAS = 'local-model';
 
 for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
@@ -24,6 +30,16 @@ for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkd
 export function llamaServerPath(): string {
   if (process.env.LLAMA_SERVER) return process.env.LLAMA_SERVER;
   return path.join(ROOT, 'vendor/llama.cpp/build/bin/Release/llama-server.exe');
+}
+
+/** stable-diffusion.cpp's program for making pictures and videos. */
+export function mediaServerPath(): string {
+  return process.env.SD_SERVER ?? path.join(ROOT, 'vendor/stable-diffusion.cpp/bin/sd-server.exe');
+}
+
+/** The picture and video engine needs this program to put sound in a video. */
+export function ffmpegPath(): string {
+  return process.env.FFMPEG_PATH ?? path.join(ROOT, 'vendor/ffmpeg/bin/ffmpeg.exe');
 }
 
 /** whisper.cpp's program for turning speech into text. */
@@ -35,6 +51,9 @@ export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
+  theme: 'dark',
+  browserLinks: 'ask',
+  media: DEFAULT_MEDIA,
   contexts: {},
   recentModels: [],
   thinking: false,
@@ -46,7 +65,10 @@ const DEFAULTS: Settings = {
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>;
-    return { ...DEFAULTS, ...saved, features: { ...DEFAULTS.features, ...saved.features } };
+    const settings = { ...DEFAULTS, ...saved, features: { ...DEFAULTS.features, ...saved.features } };
+    // Older versions could allow the web for good.
+    if (settings.features.web !== 'off') settings.features.web = 'ask';
+    return settings;
   } catch {
     return { ...DEFAULTS };
   }

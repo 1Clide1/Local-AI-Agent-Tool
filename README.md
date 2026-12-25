@@ -30,11 +30,49 @@ npm run trust
 This makes a certificate and trusts it for your Windows account. The key that signed it is thrown away, so it cannot be used
 to fake other websites. `npm run untrust` goes back to HTTP.
 
-## First-time setup
+## Set up on a new computer
 
-Two large things are not in git.
+Git holds only the code. The engines and models below are too large for it, so download them on each computer.
 
-**Model (32 GB)**: put both files in `models/`. Keep them on an SSD, because part of the model is read from disk as it runs.
+**It was built and tested on** Windows 10 with an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of RAM. You need an NVIDIA card with
+a recent driver. Everything together takes about 80 GB of disk space, and chat alone about 35 GB.
+
+### 1. Programs
+
+| Program | Needed for | Where to get it |
+| --- | --- | --- |
+| Git | getting the code | https://git-scm.com |
+| Node.js 20 or later | the app | https://nodejs.org |
+| CMake | building llama.cpp and Whisper | https://cmake.org/download |
+| Visual Studio Build Tools, with "Desktop development with C++" | building llama.cpp and Whisper | https://visualstudio.microsoft.com/downloads |
+| NVIDIA CUDA Toolkit 13 | building llama.cpp for the graphics card | https://developer.nvidia.com/cuda-downloads |
+
+### 2. Engines
+
+| Engine | Needed for | Goes in | How |
+| --- | --- | --- | --- |
+| llama.cpp | chat | `vendor/llama.cpp` | build it, see below |
+| stable-diffusion.cpp | pictures and video (optional) | `vendor/stable-diffusion.cpp/bin` | download, see below |
+| FFmpeg | video (optional) | `vendor/ffmpeg/bin/ffmpeg.exe` | download, see below |
+| whisper.cpp | voice input (optional) | `vendor/whisper.cpp` | build it, see below |
+
+### 3. Models
+
+| Model | Needed for | Size | Goes in |
+| --- | --- | --- | --- |
+| Qwen4-35B-A3B | chat | 32 GB | `models` |
+| Z-Image Turbo | pictures (optional) | 8 GB | `models/media` |
+| FastWan 2.2 | video without sound (optional) | 11 GB, plus 10 GB while you convert it | `models/media` |
+| LTX-2.3 | video with sound (optional) | 24 GB | `models/media` |
+| Whisper small | voice input (optional) | 0.2 GB | `models/whisper` |
+
+Then run `npm install` and `npm start`. The app hides the features whose engine or model is missing.
+**Settings → Model list** shows what it found.
+
+### Details
+
+**Qwen 4**: put both files from [Unsloth's page](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) in `models/`.
+Keep them on an SSD, because part of the model is read from disk as it runs.
 
 - `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`
 - `Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf`
@@ -42,13 +80,45 @@ Two large things are not in git.
 **Other models (optional)**: any `.gguf` file in `models/` or in the Hugging Face cache shows up in the model list.
 **Settings → Models folder → Open folder** opens it in File Explorer, so you can drop files in.
 You can also ask the model to suggest one for coding or general use. It checks your graphics card, RAM and processor, lists
-models that can use tools with an estimated speed, and downloads the one you pick. Models that make images or video need
-another program, because llama.cpp's server only runs chat models. You can ask for a specific model too.
-Delete models in Settings or by asking. The app always asks first. It gets `.gguf` files from Hugging Face, asks you first with the size,
+models that can use tools with an estimated speed, and downloads the one you pick. You can ask for a specific model too.
+It gets `.gguf` files from Hugging Face, asks you first with the size,
 and checks that the file arrived undamaged.
 Smaller models that fit on the graphics card answer faster but are less capable.
 
-**llama.cpp**: needs a December 2026 or later version. Requires CMake, Visual Studio C++ tools and the CUDA toolkit.
+**Pictures and video (optional)**: from the
+[stable-diffusion.cpp releases](https://github.com/leejet/stable-diffusion.cpp/releases), unpack
+`sd-master-…-bin-win-cuda12-x64.zip` and `cudart-sd-bin-win-cu12-x64.zip` into `vendor/stable-diffusion.cpp/bin`.
+The app was tested with `master-1307-0a45f1e`.
+
+For video, also get `ffmpeg-n8.1-latest-win64-lgpl-8.1.zip` from the
+[FFmpeg builds](https://github.com/BtbN/FFmpeg-Builds/releases) and put its `bin/ffmpeg.exe` in `vendor/ffmpeg/bin`.
+
+Put these files directly in `models/media`, without subfolders:
+
+| For | File | From huggingface.co |
+| --- | --- | --- |
+| Pictures | `z-image-turbo-Q6_K.gguf` | unsloth/Z-Image-Turbo-GGUF |
+| | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | unsloth/Qwen3-4B-Instruct-2507-GGUF |
+| | `ae.safetensors` | Comfy-Org/z_image_turbo, in `split_files/vae` |
+| Video without sound | `fastwan_ti2v_5b_q8_0.gguf` | made with the command below |
+| | `umt5-xxl-encoder-Q5_K_M.gguf` | city96/umt5-xxl-encoder-gguf |
+| | `wan2.2_vae.safetensors` | Comfy-Org/Wan_2.2_ComfyUI_Repackaged, in `split_files/vae` |
+| Video with sound | `ltx-2.3-22b-distilled-1.1-Q4_K_S.gguf` | unsloth/LTX-2.3-GGUF, in `distilled-1.1` |
+| | `ltx-2.3-22b-distilled_embeddings_connectors.safetensors` | the same page, in `text_encoders` |
+| | `ltx-2.3-22b-distilled_video_vae.safetensors` | the same page, in `vae` |
+| | `ltx-2.3-22b-distilled_audio_vae.safetensors` | the same page, in `vae` |
+| | `gemma-3-12b-it-IQ4_XS.gguf` | unsloth/gemma-3-12b-it-GGUF |
+
+FastWan has no ready-made small version. Download `transformer/diffusion_pytorch_model.safetensors` (10 GB) from
+FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers to `models/media`, run this, and delete the download afterwards:
+
+```
+vendor/stable-diffusion.cpp/bin/sd-cli.exe -M convert --diffusion-model models/media/diffusion_pytorch_model.safetensors --type q8_0 -o models/media/fastwan_ti2v_5b_q8_0.gguf
+```
+
+LTX-2.3 is free for people and for companies under $10 million in yearly revenue. See its licence.
+
+**llama.cpp**: needs a December 2026 or later version. The app was tested with commit `237d04487`.
 
 ```
 git clone https://github.com/ggml-org/llama.cpp vendor/llama.cpp
@@ -92,14 +162,18 @@ If `models/` holds several models, give each its own subfolder, because this fil
   those in the recycle bin. Everything stays on this PC.
 - Voice recordings are turned into text on this PC and deleted right after. The text goes in the message box, so you can
   check it before sending. Press Enter while recording to send it right away. The last 200 texts, without sound, are kept in `.harness/voice-log.json`.
-- The model can read inside the chosen folder. It asks you before it writes or edits files, uses the web,
-  or runs a command that could change something. Commands that only read may run without asking.
-- "Allow everything for 10 minutes, then ask again" covers the web, folders, new files, edits and ordinary commands in every
+- Chat, pictures and videos share one chat window. The graphics card fits one engine at a time, so the app asks before it
+  switches, turns the other engine off, and remembers its model and settings. Switch with the buttons at the top.
+  For every video it asks whether you want sound. New pictures and videos show in the chat and the app asks whether to
+  save them. You can also right-click one to save or download it. Saved files go in `creations/` and stay there when you
+  delete the chat. Files you did not save are removed together with their chat.
+- Settings has a dark and a light theme.
+- The app asks before every action: reading, searching, writing, running commands and using the web.
+- "Allow everything for 10 minutes, then ask again" covers reading, the web, new files, edits and ordinary commands in every
   chat. Settings has a slider from 1 minute to 24 hours, or off to be asked for every action. Commands with a warning,
   replacing files, changing files outside the chosen folder, and files whose names suggest passwords or keys still ask.
   These critical actions always ask, and no setting can turn that off. Scripts are checked for code that deletes files
   before they run, but a script can hide what it does, so look at scripts you do not trust.
-- For the web you can also choose "Always allow the web", which is remembered until you change it.
 - Web access, file changes and commands can each be turned off in Settings or by telling the model. If you later ask for
   something that needs them, it asks whether to turn them back on.
 - Deleting, replacing or moving files always asks, and commands known to do this show a warning. There is no "always allow" for these.
@@ -107,8 +181,8 @@ If `models/` holds several models, give each its own subfolder, because this fil
   This works by recognising known commands, so still read a command before you allow it.
 - The server only listens on this PC and rejects requests from websites.
 - Web tools cannot reach your home network. Pages are only scraped if the site's `robots.txt` allows it.
-- Web search uses DuckDuckGo and can be limited to one site, such as Reddit. Google and Yandex do not allow automated
-  searches, so the model gives you a link to open instead.
+- Web search asks DuckDuckGo, Wikipedia and Reddit (through DuckDuckGo) at the same time, and the model compares the results.
+  Google, Bing and Yandex do not allow automated searches. The app asks once whether to show links to them instead.
 - Picture search uses [Openverse](https://openverse.org), which lists openly licensed images.
 
 ## Development
@@ -123,6 +197,7 @@ If `models/` holds several models, give each its own subfolder, because this fil
 src/server/llama     starts and watches llama.cpp
 src/server/agent     agent, tools and permission questions
 src/server/speech    voice input
+src/server/media     pictures and videos
 src/server/hub       model search and downloads
 src/server/web       search, page fetching, crawling and downloads
 src/server/library   saved pages and cache

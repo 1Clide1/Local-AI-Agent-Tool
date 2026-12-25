@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { checkRepo, parseFiles, partsOf, type HubFile } from '../src/server/hub/huggingFace.js';
+import { checkRepo, parseFiles, partsOf, preferredFirst, type HubFile } from '../src/server/hub/huggingFace.js';
 import { ModelDownloads } from '../src/server/hub/modelDownloads.js';
 
 const oid = 'a'.repeat(64);
@@ -17,6 +17,11 @@ test('only lists plain model files that can be verified', () => {
   assert.throws(() => checkRepo('../x'));
   assert.throws(() => checkRepo('owner/..'));
   assert.equal(checkRepo('unsloth/Qwen3-4B-GGUF'), 'unsloth/Qwen3-4B-GGUF');
+});
+
+test('puts models by Unsloth first', () => {
+  const ids = ['a/x', 'unsloth/x', 'unslothfan/x', 'unsloth/y'].map((id) => ({ id }));
+  assert.deepEqual(preferredFirst(ids).map((r) => r.id), ['unsloth/x', 'unsloth/y', 'a/x', 'unslothfan/x']);
 });
 
 test('gets every part of a split model, or none', () => {

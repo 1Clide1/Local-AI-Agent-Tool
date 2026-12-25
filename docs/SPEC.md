@@ -36,7 +36,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 26. The app works in Firefox and Chrome and uses their recent features where they improve it.
 27. The app runs on HTTPS only if browsers show no warning for it. Otherwise it runs on HTTP.
 28. The model can search with DuckDuckGo, including Reddit posts. It gives links for Google and Yandex searches.
-29. If the web would improve an answer, the app asks to use it. After a yes, it does not ask again.
+29. If the web would improve an answer, the app asks to use it. Item 48 replaces the earlier rule that one yes lasted for good.
 30. If the user says they do not want a feature, it is turned off. If a later message calls for it, the app asks whether
     to turn it back on.
 31. A microphone button in the chat turns speech into text with Whisper, running locally.
@@ -57,7 +57,24 @@ What the owner asked for, in the order it was asked. Later items override earlie
 42. Settings shows the models folder and opens it in File Explorer. Models dropped there appear in the list.
 43. The user can ask the model to find and download another model. The app asks before downloading and verifies the file.
 44. The model can suggest models that can use tools and run on this computer (graphics memory, RAM, processor), say how fast
-    they should be, and let the user pick one to download. Image and video models cannot run in this app, and it says so.
+    they should be, and let the user pick one to download. For pictures and videos the app has its own models (item 49).
 45. The sidebar shows processor use next to graphics memory and RAM.
 46. Models can be deleted in Settings or by asking the model. Both always ask first, whatever the timed permission says.
 47. Settings lists the last used models, with "(deleted)" behind those no longer on the computer.
+48. Permission is asked for every action the harness can do, including reading and searching. Only the timed permission
+    (item 35) skips questions for a while, and the user can turn that option off.
+49. The app can switch between engines (chat, images, video). It turns off the engine that is no longer wanted, remembers
+    its model and settings, and restores them when the user switches back.
+50. Pictures and videos are made in the same chat window, with stable-diffusion.cpp. The app says that it has to switch
+    engines, shows a loading animation, and says when the model is ready.
+51. Videos are 3 to 5 seconds long. For every video the app asks whether to add sound. It can also save the same video
+    with and without sound.
+52. Settings has a light theme: off-white with purple accents.
+53. If Unsloth has a quantized version of a model, that version comes first in searches, suggestions and downloads.
+54. A search asks DuckDuckGo, Wikipedia and Reddit (through DuckDuckGo) at the same time, compares the top 3 of each, and
+    shows the pages it found as cards with the engine's logo. Google, Bing and Yandex do not allow
+    programs to search, so the first search asks whether to show links that open it there. Settings can change the answer.
+55. New pictures and videos show in the chat without extra compression. The app asks whether to save each one. A right click
+    on it offers to save or download it, also after answering no.
+56. Settings has a "Model list" with every installed model, its use, its size and the drive it is on.
+57. The README lists every program, engine and model to download on a new computer.

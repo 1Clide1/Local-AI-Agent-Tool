@@ -1,8 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, ChatSummary, RunEvent, Status, UserPrompt } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
 import { DownloadProgress } from './DownloadProgress.js';
+import { EngineSwitch } from './EngineSwitch.js';
+import { MediaOptions } from './MediaOptions.js';
+import { applyTheme } from './theme.js';
+import { ENGINE_LABELS, MEDIA_NAMES, MEDIA_WORDS, type EngineId, type MediaSettings } from '../shared/media.js';
+import { BrowserLinks } from './browserLinks.js';
 import { Files } from './Files.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
 import { MicButton } from './MicButton.js';
@@ -48,6 +53,8 @@ export function App() {
   const [live, setLive] = useState<ChatMessage>();
   /** Several tools can ask at once; they are shown one at a time. */
   const [prompts, setPrompts] = useState<UserPrompt[]>([]);
+  /** What the engine is doing while it makes a picture or video. */
+  const [progress, setProgress] = useState<{ text: string; share?: number }>();
   const [error, setError] = useState('');
   const [showFiles, setShowFiles] = useState(true);
   const [dropping, setDropping] = useState(false);
@@ -79,12 +86,26 @@ export function App() {
     return () => clearInterval(timer);
   }, [refreshChats]);
 
-  useEffect(() => {
-    if (pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [chat, live, prompts]);
+  /** Follows the end of the chat, also when a picture finishes loading and makes the chat longer. */
+  const followEnd = useCallback((content: HTMLDivElement | null) => {
+    if (!content) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight });
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
 
   /** Applies a change only if that chat is still the one on screen. */
   const update = (id: string, change: (c: Chat) => Chat) => setChat((c) => (c?.id === id ? change(c) : c));
+
+  const saveCreation = (id: string, name: string, save: boolean) => {
+    const mark = (p: MessagePart): MessagePart => (p.type === 'media' && p.name === name ? { ...p, saved: save } : p);
+    api.saveCreation(id, name, save).then(
+      () => update(id, (c) => ({ ...c, messages: c.messages.map((m) => ({ ...m, parts: m.parts.map(mark) })) })),
+      report,
+    );
+  };
 
   const open = async (id: string) => {
     try {
@@ -188,6 +209,7 @@ export function App() {
     const onEvent = (event: RunEvent) => {
       if (event.type === 'prompt') return setPrompts((list) => [...list, event.prompt]);
       if (event.type === 'prompt_closed') return setPrompts((list) => list.filter((p) => p.id !== event.id));
+      if (event.type === 'progress') return setProgress({ text: event.text, share: event.share });
       if (event.type === 'usage') return update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
       if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
       applyEvent(reply, event);
@@ -201,6 +223,7 @@ export function App() {
       const saved = await api.chat(id).catch(() => undefined);
       if (saved) update(id, () => saved);
       setPrompts([]);
+      setProgress(undefined);
       setLive(undefined);
       setBusyChat(undefined);
       sending.current = false;
@@ -242,9 +265,32 @@ export function App() {
   const startModel = (id: string) => {
     api.startModel(id).then(() => api.status()).then(setStatus, report);
   };
+  const media = status && status.engine !== 'chat' ? status.engine : undefined;
+  const theme = status?.settings.theme;
+  useEffect(() => {
+    if (theme) applyTheme(theme);
+  }, [theme]);
+  const switchEngine = (id: EngineId) => {
+    setError('');
+    api.switchEngine(id).then(() => api.status()).then(setStatus, report);
+  };
+  const saveMedia = (next: MediaSettings) => {
+    api.saveSettings({ media: next }).then((settings) => setStatus((s) => s && { ...s, settings }), report);
+  };
   const contextPercent = Math.round(((chat?.contextUsed ?? 0) / contextSize) * 100);
 
+  const browserLinks = useMemo(
+    () => ({
+      choice: status?.settings.browserLinks ?? 'off',
+      choose: (choice: 'on' | 'off') => {
+        api.saveSettings({ browserLinks: choice }).then((settings) => setStatus((s) => s && { ...s, settings }), report);
+      },
+    }),
+    [status?.settings.browserLinks, report],
+  );
+
   return (
+    <BrowserLinks value={browserLinks}>
     <div className="shell">
       <nav className="side">
         <div className="brand">
@@ -295,7 +341,9 @@ export function App() {
         <header className="top">
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
-            {status && running ? (
+            {media && running ? (
+              <span>{model?.id ?? MEDIA_NAMES[media]}</span>
+            ) : status && running ? (
               <select
                 aria-label="Model"
                 value={model?.id}
@@ -314,8 +362,9 @@ export function App() {
           {running && (
             <button className="small outline" onClick={() => void api.stopModel().catch(report)}>Stop model</button>
           )}
+          {status && <EngineSwitch status={status} disabled={!!busyChat} onPick={switchEngine} />}
           <span className="grow" />
-          {view === 'chat' && (
+          {view === 'chat' && !media && (
             <button
               className="small outline folder"
               title="Choose the folder the model works in"
@@ -342,15 +391,15 @@ export function App() {
               {status && !running ? (
                 <>
                   <p className="muted">Which model do you want to use?</p>
-                  <ModelPicker status={status} onPick={startModel} />
+                  <ModelPicker status={status} onPick={startModel} onPickEngine={switchEngine} />
                 </>
               ) : model?.state === 'starting' ? (
                 <>
                   <Loader large words={LOADING_WORDS} label={`Loading ${model.id}`} detail={model.id} />
-                  <p className="muted small">Large models take about 40 seconds. You can already type your question.</p>
+                  <p className="muted small">{media ? 'You can already type your description.' : 'Large models take about 40 seconds. You can already type your question.'}</p>
                 </>
               ) : (
-                <p className="muted">Ask a question, attach files, or choose a folder to work in.</p>
+                <p className="muted">{media ? `Describe the ${MEDIA_WORDS[media]} you want.` : 'Ask a question, attach files, or choose a folder to work in.'}</p>
               )}
             </div>
           </div>
@@ -364,25 +413,27 @@ export function App() {
               pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
             }}
           >
-            <div>
+            <div ref={followEnd}>
               {chat.messages.map((m, i) => (
-                <Message key={i} message={m} />
+                <Message key={i} message={m} chatId={chat.id} onSave={(name, save) => saveCreation(chat.id, name, save)} />
               ))}
-              {busyChat === chat.id && live && <Message message={live} />}
-              {busyChat === chat.id && !prompt && <Loader words={WORKING_WORDS} label="Working" />}
+              {busyChat === chat.id && live && <Message message={live} chatId={chat.id} />}
+              {busyChat === chat.id && !prompt && (
+                progress ? <Loader words={[progress.text]} label={progress.text} share={progress.share} /> : <Loader words={WORKING_WORDS} label="Working" />
+              )}
               {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} onError={report} />}
             </div>
           </div>
         )}
 
-        {view === 'chat' && model?.state === 'starting' && !!chat?.messages.length && (
+        {view === 'chat' && model?.state === 'starting' && !busyChat && !!chat?.messages.length && (
           <div className="composer">
             <Loader words={LOADING_WORDS} label={`Loading ${model.id}`} detail={model.id} />
           </div>
         )}
-        {view === 'chat' && status && !running && !!chat?.messages.length && (
+        {view === 'chat' && status && !running && !busyChat && !!chat?.messages.length && (
           <div className="composer">
-            <ModelPicker status={status} onPick={startModel} />
+            <ModelPicker status={status} onPick={startModel} onPickEngine={switchEngine} />
           </div>
         )}
         {(error || model?.state === 'error') && (
@@ -390,6 +441,12 @@ export function App() {
         )}
         {view === 'chat' && (
           <div className="composer">
+            {media && running && !busyChat && (
+              <p className="small muted engine-note">
+                Messages make {MEDIA_WORDS[media]}s now. The chat model is off.
+                <button className="small outline" onClick={() => switchEngine('chat')}>Switch back to {ENGINE_LABELS.chat.toLowerCase()}</button>
+              </p>
+            )}
             <div
               className={dropping ? 'box drop' : 'box'}
               onDragOver={(e) => {
@@ -416,7 +473,7 @@ export function App() {
               )}
               <textarea
                 aria-label="Message"
-                placeholder="Ask anything, or drop files here"
+                placeholder={media ? `Describe the ${MEDIA_WORDS[media]} you want` : 'Ask anything, or drop files here'}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKeyDown}
@@ -433,12 +490,16 @@ export function App() {
                     e.target.value = '';
                   }}
                 />
-                <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
+                {media && status ? (
+                  <MediaOptions kind={media} settings={status.settings.media} onChange={saveMedia} />
+                ) : (
+                  <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
+                )}
                 {status?.speech && status.settings.voice && (
                   <MicButton onText={onSpoken} onError={report} />
                 )}
                 <span className="grow" style={{ flex: 1 }} />
-                <span className="small muted">{contextPercent}% of context used</span>
+                {!media && <span className="small muted">{contextPercent}% of context used</span>}
                 {chat && busyChat === chat.id ? (
                   <button className="outline" onClick={() => void api.stop(chat.id).catch(report)}>Stop</button>
                 ) : (
@@ -447,7 +508,7 @@ export function App() {
                     disabled={!draft.trim() || !!busyChat || model?.state !== 'ready'}
                     onClick={() => void send()}
                   >
-                    Send
+                    {media ? 'Create' : 'Send'}
                   </button>
                 )}
               </div>
@@ -457,5 +518,6 @@ export function App() {
       </main>
       {view === 'chat' && chat && showFiles && <Files key={chat.id + chat.folder} chatId={chat.id} version={filesVersion} />}
     </div>
+    </BrowserLinks>
   );
 }

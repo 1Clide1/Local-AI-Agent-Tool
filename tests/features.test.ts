@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { blockTurnedOff, type Switches } from '../src/server/agent/features.js';
-import { askForPermission } from '../src/server/agent/permissions.js';
+import { alwaysAsk, askForPermission } from '../src/server/agent/permissions.js';
 import { Run } from '../src/server/agent/run.js';
 import { TimedPass } from '../src/server/agent/timedPass.js';
 import type { Settings, UserPrompt } from '../src/shared/types.js';
@@ -33,12 +33,21 @@ function setup(reply: string, start: Partial<Settings['features']> = {}) {
 const SEARCH = 'mcp__harness__web_search';
 const FETCH = 'mcp__harness__web_fetch';
 
-test('saying yes to the web once is remembered in later replies', async () => {
-  const { asked, newReply, switches } = setup('always');
-  assert.equal(await newReply()(SEARCH), 'allow');
-  assert.equal(await newReply()(FETCH), 'allow');
-  assert.equal(asked.length, 1);
-  assert.equal(switches.read().web, 'on');
+test('the web cannot be allowed for good', async () => {
+  const { asked, newReply } = setup('allow');
+  await newReply()(SEARCH);
+  assert.deepEqual(asked[0]!.options.map((o) => o.value), ['allow', 'off', 'deny']);
+});
+
+test('every tool is sent to the permission question, unless it asks by itself', async () => {
+  const decide = async (tool_name: string) => {
+    const result = await alwaysAsk({ hook_event_name: 'PreToolUse', tool_name, tool_input: {} } as HookInput, undefined, { signal: new AbortController().signal });
+    return JSON.stringify(result);
+  };
+  for (const tool of ['Read', 'Glob', 'Grep', 'Write', 'Edit', 'Bash', 'Skill', SEARCH, FETCH, 'mcp__harness__library_search', 'mcp__harness__library_read', 'mcp__harness__chat_search']) {
+    assert.match(await decide(tool), /"permissionDecision":"ask"/, tool);
+  }
+  assert.equal(await decide('mcp__harness__model_delete'), '{}');
 });
 
 test('refusing the web counts for the whole reply, allowing it once does not', async () => {

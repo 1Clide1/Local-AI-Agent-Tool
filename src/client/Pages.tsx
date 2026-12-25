@@ -3,6 +3,8 @@ import { CONTEXT, compactAtPercent, contextFor } from '../shared/types.js';
 import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import type { Feature, LibraryHit, Settings, Status } from '../shared/types.js';
 import { api } from './api.js';
+import { applyTheme } from './theme.js';
+import { ModelListField } from './ModelListField.js';
 import { ModelsField } from './ModelsField.js';
 import { RecentModels } from './RecentModels.js';
 import { MicrophoneField } from './MicrophoneField.js';
@@ -15,7 +17,7 @@ const FEATURES: { id: Feature; label: string; detail: string }[] = [
 
 export function SettingsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
-  const model = status.models.find((m) => m.id === (status.model.id ?? settings.lastModel)) ?? status.models[0];
+  const model = status.models.find((m) => m.id === ((status.engine === 'chat' && status.model.id) || settings.lastModel)) ?? status.models[0];
   const saved = model ? contextFor(model, settings) : CONTEXT.min;
   const [context, setContext] = useState(saved);
   const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
@@ -31,7 +33,22 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
   return (
     <section className="page">
       <h1>Settings</h1>
+      <label className="field">
+        <span>
+          Theme
+          <p className="small muted">Both use purple accents.</p>
+        </span>
+        <select value={settings.theme} onChange={(e) => {
+          const theme = e.target.value as Settings['theme'];
+          applyTheme(theme); // at once, without waiting for the next status
+          save({ theme });
+        }}>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </label>
       <ModelsField status={status} onError={onError} />
+      <ModelListField status={status} onError={onError} />
       <RecentModels status={status} />
       {model && <div className="field stack">
         <label htmlFor="context">
@@ -98,11 +115,25 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
           onChange={(e) => save({ allowMinutes: ALLOW_STEPS[Number(e.target.value)] })}
         />
         <p className="small muted">
-          When the app asks for permission, one yes can cover the web, folders, files and commands for this long, in every chat.
-          Deleting, overwriting and opening files with passwords always ask. Slide to Off to be asked for every action, which
-          also ends a running permission.
+          The app asks before every action. To save you from answering all the time, one yes can cover everything for this long,
+          in every chat. Deleting, overwriting and opening files with passwords always ask. Slide to Off to remove this option
+          and be asked for every action. That also ends a running permission.
         </p>
       </div>
+      <label className="field">
+        <span>
+          Links to Google, Bing and Yandex
+          <p className="small muted">
+            Searches always use DuckDuckGo, Wikipedia and Reddit together. This also shows links to open the same search on engines
+            that do not let programs search.
+          </p>
+        </span>
+        <input
+          type="checkbox"
+          checked={settings.browserLinks === 'on'}
+          onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })}
+        />
+      </label>
       {FEATURES.map(({ id, label, detail }) => (
         <label className="field" key={id}>
           <span>
@@ -114,7 +145,6 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
             onChange={(e) => save({ features: { ...settings.features, [id]: e.target.value } })}
           >
             <option value="ask">Ask first</option>
-            {id === 'web' && <option value="on">Always allow</option>}
             <option value="off">Off</option>
           </select>
         </label>

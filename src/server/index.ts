@@ -3,22 +3,26 @@ import https from 'node:https';
 import { warmUp } from './agent/agent.js';
 import { createApp } from './app.js';
 import { ChatStore } from './chats/chatStore.js';
-import { removeUploads } from './chats/uploads.js';
+import { removeChatFiles } from './chats/chatFiles.js';
 import { isTrusted, readCertificate } from './certificate.js';
 import { APP_PORT, CHATS_DIR, TLS_DIR, loadSettings } from './config.js';
+import { Engines } from './engines.js';
 import { Library } from './library/library.js';
 import { LlamaServer } from './llama/llamaServer.js';
+import { installedModels } from './llama/models.js';
+import { MediaServer } from './media/mediaServer.js';
 import { openBrowser } from './openWith.js';
 
 const llama = new LlamaServer();
 const library = new Library();
 const chats = new ChatStore(CHATS_DIR);
 llama.warmUp = () => warmUp({ llama, library, chats, settings: loadSettings() });
-const app = createApp({ chats, library, llama });
+const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings);
+const app = createApp({ chats, library, llama, engines });
 
-/** Chats that were in the recycle bin for too long, with their uploaded files. */
+/** Chats that were in the recycle bin for too long, with their files. */
 async function emptyRecycleBin(): Promise<void> {
-  await Promise.all((await chats.removeExpired()).map(removeUploads));
+  await Promise.all((await chats.removeExpired()).map(removeChatFiles));
 }
 const reportCleanup = (error: Error) => console.error(`Could not empty the recycle bin: ${error.message}`);
 void emptyRecycleBin().catch(reportCleanup);
@@ -43,7 +47,7 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   server.close();
-  await llama.stop();
+  await engines.stop();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

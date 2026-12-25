@@ -39,3 +39,6 @@ Desktop.ini
 
 # Saved web content, if this folder is ever used as a library
 LocalAIAgentLibrary/
+
+# Pictures and videos made in the app
+creations/

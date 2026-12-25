@@ -1,6 +1,8 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { memo, useMemo } from 'react';
+import { EngineNames, FoundPages, SearchElsewhere } from './SearchedWith.js';
+import { Creation } from './Creation.js';
 import type { ChatMessage, MessagePart, ToolCall } from '../shared/types.js';
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -32,6 +34,7 @@ const TOOL_LABELS: Record<string, string> = {
   mcp__harness__image_save: 'Save image',
   mcp__harness__web_fetch: 'Open web page',
   mcp__harness__web_scrape: 'Scrape website',
+  mcp__harness__create_media: 'Make a picture or video',
   mcp__harness__model_suggest: 'Suggest AI models for this computer',
   mcp__harness__model_delete: 'Delete AI model',
   mcp__harness__model_search: 'Search for AI models',
@@ -44,23 +47,34 @@ const TOOL_LABELS: Record<string, string> = {
 
 function toolTarget(input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
-  return String(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.skill ?? i.id ?? '');
+  return String(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.skill ?? i.prompt ?? i.id ?? '');
 }
 
 function Tool({ call }: { call: ToolCall }) {
+  const search = call.name === 'mcp__harness__web_search' ? (call.input as { query?: string; engines?: unknown; site?: unknown }) : undefined;
   const state = call.result === undefined ? 'running' : call.isError ? 'failed' : 'done';
-  return (
+  const row = (
     <details>
       <summary>
-        <b>{TOOL_LABELS[call.name] ?? call.name}</b> {toolTarget(call.input)} ({state})
+        <b>{TOOL_LABELS[call.name] ?? call.name}</b> {search && <EngineNames search={search} />} {toolTarget(call.input)} ({state})
       </summary>
       <pre>{JSON.stringify(call.input, null, 2)}</pre>
       {call.result !== undefined && <pre className={call.isError ? 'error' : ''}>{call.result}</pre>}
     </details>
   );
+  if (!search || !call.result) return row;
+  return (
+    <>
+      {row}
+      <FoundPages result={call.result} />
+      {search.query && <SearchElsewhere query={search.query} />}
+    </>
+  );
 }
 
-function Part({ part }: { part: MessagePart }) {
+type OnSave = (name: string, save: boolean) => void;
+
+function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onSave?: OnSave }) {
   switch (part.type) {
     case 'text':
       return <Markdown text={part.text} />;
@@ -73,12 +87,14 @@ function Part({ part }: { part: MessagePart }) {
       );
     case 'tool':
       return <Tool call={part.call} />;
+    case 'media':
+      return <Creation part={part} chatId={chatId} onSave={onSave} />;
     case 'notice':
       return <p className={part.isError ? 'notice error' : 'notice'}>{part.text}</p>;
   }
 }
 
-export function Message({ message }: { message: ChatMessage }) {
+export function Message({ message, chatId, onSave }: { message: ChatMessage; chatId: string; onSave?: OnSave }) {
   if (message.role === 'user') {
     return (
       <div className="msg user">
@@ -96,7 +112,7 @@ export function Message({ message }: { message: ChatMessage }) {
   return (
     <div className="msg">
       {message.parts.map((part, i) => (
-        <Part key={i} part={part} />
+        <Part key={i} part={part} chatId={chatId} onSave={onSave} />
       ))}
     </div>
   );

@@ -11,10 +11,10 @@ import { TimedPass } from '../src/server/agent/timedPass.js';
 import { formatMinutes } from '../src/shared/duration.js';
 import type { UserPrompt } from '../src/shared/types.js';
 
-function setup(web: 'ask' | 'on' = 'ask') {
+function setup() {
   const clock = { minutes: 10, now: 1_000_000 };
   const pass = new TimedPass(() => clock.minutes, () => clock.now);
-  const switches: Switches = { read: () => ({ web, files: 'ask', commands: 'ask' }), change: () => undefined };
+  const switches: Switches = { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined };
   const asked: UserPrompt[] = [];
   /** Takes the timed option whenever it is offered, and refuses otherwise. */
   const newReply = () => {
@@ -102,7 +102,7 @@ test('a shorter time in Settings applies at once, and zero turns it off', async 
 });
 
 test('critical actions ask every time, whatever the settings are', async () => {
-  const { clock, asked, newReply } = setup('on');
+  const { clock, asked, newReply } = setup();
   clock.minutes = 24 * 60;
   const use = newReply();
   await use('Bash', LIST);

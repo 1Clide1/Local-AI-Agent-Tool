@@ -1,5 +1,5 @@
 import type { HubFile, HubModel } from './huggingFace.js';
-import { listFiles, partsOf, topModels } from './huggingFace.js';
+import { PREFERRED_PUBLISHER, listFiles, partsOf, preferredFirst, topModels } from './huggingFace.js';
 
 export const PURPOSES = ['coding', 'general', 'images', 'video'] as const;
 export type Purpose = (typeof PURPOSES)[number];
@@ -20,7 +20,7 @@ export interface Suggestion {
 }
 
 /** Publishers who convert other makers' models without changing them. */
-const PUBLISHERS = ['unsloth', 'ggml-org'];
+const PUBLISHERS = [PREFERRED_PUBLISHER, 'ggml-org'];
 const SEARCHES: Record<'coding' | 'general', string[]> = { coding: ['coder', 'devstral'], general: ['instruct', 'it-GGUF', 'qwen'] };
 const MAX_REPOS = 10;
 const MAX_SUGGESTIONS = 5;
@@ -56,16 +56,10 @@ const SPEED_ORDER: Speed[] = ['fast', 'medium', 'slow'];
 export async function suggestModels(purpose: 'coding' | 'general', machine: Machine, signal?: AbortSignal): Promise<Suggestion[]> {
   const searches = PUBLISHERS.flatMap((author) => SEARCHES[purpose].map((search) => topModels({ author, search }, signal)));
   const found = (await Promise.all(searches)).flat().filter((m) => m.usesTools);
-  // Least downloaded first, so that the most downloaded copy of a model is the one that stays.
-  const byName = new Map(found.sort((a, b) => a.downloads - b.downloads).map((m) => [m.id.split('/')[1], m]));
+  // The last copy of a model is the one that stays, so the preferred publisher has to come last.
+  const byName = new Map(preferredFirst(found).reverse().map((m) => [m.id.split('/')[1], m]));
   const unique = [...byName.values()].sort((a, b) => b.downloads - a.downloads).slice(0, MAX_REPOS);
   const versions = await Promise.all(unique.map(async (m) => bestVersion(m, await listFiles(m.id, signal).catch(() => []), machine)));
   const rank = (s: Suggestion) => SPEED_ORDER.indexOf(s.speed);
   return versions.filter((v) => v !== undefined).sort((a, b) => rank(a) - rank(b)).slice(0, MAX_SUGGESTIONS);
-}
-
-/** Picture and video makers. Only for information: the app's engine runs chat models. */
-export async function mediaModels(purpose: 'images' | 'video', signal?: AbortSignal): Promise<string[]> {
-  const kind = purpose === 'images' ? 'text-to-image' : 'text-to-video';
-  return (await topModels({ pipeline_tag: kind }, signal)).slice(0, MAX_SUGGESTIONS).map((m) => m.id);
 }

@@ -20,6 +20,9 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
         }
       }
       break;
+    case 'media':
+      message.parts.push({ ...event });
+      break;
     case 'notice':
       message.parts.push({ type: 'notice', text: event.text });
       break;

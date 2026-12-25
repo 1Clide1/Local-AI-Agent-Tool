@@ -10,7 +10,7 @@ import { MODELS_DIR, whisperPath } from '../config.js';
 const run = promisify(execFile);
 const TIMEOUT_MS = 5 * 60_000;
 
-function findSpeechModel(): string | undefined {
+export function findSpeechModel(): string | undefined {
   const dir = path.join(MODELS_DIR, 'whisper');
   const file = existsSync(dir) ? readdirSync(dir).find((name) => name.endsWith('.bin')) : undefined;
   return file && path.join(dir, file);

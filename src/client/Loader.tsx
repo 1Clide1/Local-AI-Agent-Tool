@@ -13,10 +13,12 @@ interface Props {
   detail?: string;
   /** Shows the animation above the text instead of beside it. */
   large?: boolean;
+  /** Finished part, from 0 to 1. */
+  share?: number;
 }
 
 /** Moving circles, a changing word with light moving across it, and the time spent so far. */
-export function Loader({ words, label, detail, large }: Props) {
+export function Loader({ words, label, detail, large, share }: Props) {
   const [started] = useState(() => Date.now());
   const [first] = useState(() => Math.floor(Math.random() * words.length));
   const [now, setNow] = useState(started);
@@ -34,6 +36,7 @@ export function Loader({ words, label, detail, large }: Props) {
         <span className="shimmer">{word}…</span>
         <span className="muted small"> ({Math.floor(passed / 1000)}s{detail && ` · ${detail}`})</span>
       </span>
+      {share !== undefined && <progress value={share} max={1} aria-label={label} />}
     </div>
   );
 }

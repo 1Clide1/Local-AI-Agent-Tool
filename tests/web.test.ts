@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchPage, robotsAllows } from '../src/server/web/fetcher.js';
-import { blocksReaders, buildQuery, parseResults } from '../src/server/web/search.js';
+import { foundPages, usedEngines } from '../src/shared/searchEngines.js';
+import { blocksReaders, buildQuery, compareResults, parseResults, parseWikipedia } from '../src/server/web/search.js';
 import { assertPublicUrl, isPrivateAddress } from '../src/server/web/guard.js';
 import { htmlToPage } from '../src/server/web/page.js';
 
@@ -60,4 +61,30 @@ test('knows which sites turn programs away', () => {
 test('limits a search to one site', () => {
   assert.equal(buildQuery('best model', 'reddit.com'), 'site:reddit.com best model');
   assert.equal(buildQuery('best model'), 'best model');
+});
+
+test('uses every search engine unless the model limits it', () => {
+  assert.deepEqual(usedEngines({}), ['duckduckgo', 'wikipedia', 'reddit']);
+  assert.deepEqual(usedEngines({ engines: ['reddit'] }), ['reddit']);
+  assert.deepEqual(usedEngines({ engines: ['google'] }), ['duckduckgo', 'wikipedia', 'reddit']);
+  assert.deepEqual(usedEngines({ site: 'reddit.com' }), ['reddit']);
+  assert.deepEqual(usedEngines({ site: 'nodejs.org', engines: ['wikipedia'] }), ['duckduckgo']);
+});
+
+test('compares engines: shared pages come once, and a failing engine is named', () => {
+  const page = (url: string) => ({ title: url, url, snippet: '' });
+  const text = compareResults([
+    { engine: 'duckduckgo', results: [page('https://www.a.org/x/'), page('https://b.org')] },
+    { engine: 'wikipedia', results: [page('http://a.org/x#top')] },
+    { engine: 'reddit', results: [], error: 'Failed: busy' },
+  ]);
+  assert.match(text, /a\.org\/x\/ \(also found by Wikipedia\)/);
+  assert.match(text, /## Wikipedia\nNothing new/);
+  assert.match(text, /## Reddit\nFailed: busy/);
+  assert.deepEqual(foundPages(text).map((p) => [p.engine, p.url]), [['duckduckgo', 'https://www.a.org/x/'], ['duckduckgo', 'https://b.org']]);
+});
+
+test('reads Wikipedia results', () => {
+  const json = { query: { search: [{ title: 'Node.js', snippet: 'A <span class="searchmatch">runtime</span> &amp; more' }] } };
+  assert.deepEqual(parseWikipedia(json), [{ title: 'Node.js', url: 'https://en.wikipedia.org/wiki/Node.js', snippet: 'A runtime & more' }]);
 });

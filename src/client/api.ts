@@ -1,4 +1,5 @@
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
+import type { EngineId } from '../shared/media.js';
+import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
 
 async function request(method: string, url: string, body?: unknown): Promise<Response> {
   const response = await fetch(url, {
@@ -21,6 +22,11 @@ const json = async <T>(method: string, url: string, body?: unknown): Promise<T> 
 export const api = {
   status: () => json<Status>('GET', '/api/status'),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
+  switchEngine: (id: EngineId) => request('POST', '/api/engine', { id }),
+  openCreationsFolder: () => request('POST', '/api/creations/open-folder'),
+  saveCreation: (chatId: string, name: string, save: boolean) =>
+    request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}`, { save }),
+  allModels: () => json<ModelList>('GET', '/api/models'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),
   deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
   cancelDownload: () => request('POST', '/api/models/cancel-download'),

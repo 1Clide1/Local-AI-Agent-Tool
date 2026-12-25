@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Attachment } from '../../shared/types.js';
 import { UPLOADS_DIR } from '../config.js';
@@ -23,17 +23,6 @@ async function extractText(name: string, data: Buffer): Promise<string | undefin
     return (await mammoth.extractRawText({ buffer: data })).value;
   }
   return undefined;
-}
-
-export async function removeUploads(chatId: string): Promise<void> {
-  await rm(path.join(UPLOADS_DIR, chatId), { recursive: true, force: true });
-}
-
-export async function uploadedBytes(chatId: string): Promise<number> {
-  const dir = path.join(UPLOADS_DIR, chatId);
-  const names = await readdir(dir).catch(() => []);
-  const sizes = await Promise.all(names.map((n) => stat(path.join(dir, n)).then((s) => s.size, () => 0)));
-  return sizes.reduce((a, b) => a + b, 0);
 }
 
 export async function saveUpload(chatId: string, originalName: string, data: Buffer, canSeeImages: boolean): Promise<Attachment> {

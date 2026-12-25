@@ -1,8 +1,10 @@
+import { MEDIA_NAMES, MEDIA_WORDS, type MediaKind } from '../shared/media.js';
 import type { ModelInfo, Status } from '../shared/types.js';
 
 interface Props {
   status: Status;
   onPick: (id: string) => void;
+  onPickEngine: (id: MediaKind) => void;
 }
 
 function describe(model: ModelInfo): string {
@@ -11,7 +13,7 @@ function describe(model: ModelInfo): string {
 }
 
 /** Shown at startup until a model is running. */
-export function ModelPicker({ status, onPick }: Props) {
+export function ModelPicker({ status, onPick, onPickEngine }: Props) {
   if (status.models.length === 0) return <p className="error">No models found. Open the models folder in Settings and put a .gguf file in it.</p>;
   return (
     <div className="models" role="group" aria-label="Choose a model">
@@ -22,6 +24,12 @@ export function ModelPicker({ status, onPick }: Props) {
             {describe(m)}
             {m.id === status.settings.lastModel && ' Used last time.'}
           </span>
+        </button>
+      ))}
+      {(Object.keys(MEDIA_NAMES) as MediaKind[]).filter((kind) => status.mediaInstalled[kind]).map((kind) => (
+        <button key={kind} className="outline" onClick={() => onPickEngine(kind)}>
+          <b>{MEDIA_NAMES[kind]}</b>
+          <span className="small muted">Makes {MEDIA_WORDS[kind]}s from a description.</span>
         </button>
       ))}
     </div>

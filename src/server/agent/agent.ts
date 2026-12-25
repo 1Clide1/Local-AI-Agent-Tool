@@ -6,9 +6,10 @@ import { AGENT_CONFIG_DIR, MODEL_ALIAS, UPLOADS_DIR, WORKSPACE_DIR, loadSettings
 import type { ChatStore } from '../chats/chatStore.js';
 import type { Library } from '../library/library.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
+import type { MediaOrder } from '../media/createMedia.js';
 import { planContext } from './contextPlan.js';
 import { blockTurnedOff, type Switches } from './features.js';
-import { askForPermission, blockDangerousCommands } from './permissions.js';
+import { ASKS_ITSELF, alwaysAsk, askForPermission, blockDangerousCommands } from './permissions.js';
 import { userMessages } from './recall.js';
 import { Run } from './run.js';
 import { projectPlugins } from './skills.js';
@@ -36,7 +37,7 @@ export const timedPass = new TimedPass(() => loadSettings().allowMinutes);
 const SYSTEM_PROMPT = `You are a helpful assistant running locally on the user's Windows PC.
 Before you use a tool, say in one short sentence what you are about to do and why, for example "I'll search the web for the latest version."
 Read files before editing them. Use Glob and Grep to find files rather than guessing names.
-When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. To save web pages use web_scrape. For pictures use image_search, then image_save.
+When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
 Only delete, move or overwrite files when the user asked for exactly that. If they deny an action, stop and ask. Check library_search before fetching a page again.
 If the user refers to an earlier chat, or you lack something they may have told you before, use chat_search.
 If the user says they do not want web access, file changes or commands, call change_feature to turn that feature off. If a later message needs a feature that is off, such as asking for a web search, call change_feature with on true right away. The app then asks the user, so do not ask in text.
@@ -93,6 +94,8 @@ interface Dependencies {
   library: Library;
   chats: ChatStore;
   settings: Settings;
+  /** Makes a picture or video once this answer is finished. */
+  orderMedia?: (order: MediaOrder) => void;
 }
 
 function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages' | 'visibleFrom'>, run: Run, deps: Dependencies): Options {
@@ -106,16 +109,15 @@ function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages
     model: MODEL_ALIAS,
     systemPrompt: SYSTEM_PROMPT,
     tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill'],
-    // These ask the user themselves (scrape, save, download, delete, turning a feature on) or only read what the user saved.
-    allowedTools: ['mcp__harness__web_scrape', 'mcp__harness__image_save', 'mcp__harness__library_search', 'mcp__harness__library_read', 'mcp__harness__change_feature', 'mcp__harness__chat_search', 'mcp__harness__model_download', 'mcp__harness__model_delete'],
-    mcpServers: { harness: createTools({ run, library: deps.library, chats: deps.chats, chatId: chat.id, switches: savedSwitches, llama: deps.llama }) },
+    allowedTools: ASKS_ITSELF,
+    mcpServers: { harness: createTools({ run, library: deps.library, chats: deps.chats, chatId: chat.id, switches: savedSwitches, llama: deps.llama, orderMedia: deps.orderMedia }) },
     strictMcpConfig: true,
     plugins: projectPlugins(),
     // The chosen folder may contain untrusted hooks or permission rules.
     settingSources: [],
     canUseTool: askForPermission({ run, folder: chat.folder, switches: savedSwitches, pass: timedPass }),
     hooks: {
-      PreToolUse: [{ hooks: [blockTurnedOff(savedSwitches)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
+      PreToolUse: [{ hooks: [alwaysAsk] }, { hooks: [blockTurnedOff(savedSwitches)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
       SessionStart: [
         {
           matcher: 'compact',
