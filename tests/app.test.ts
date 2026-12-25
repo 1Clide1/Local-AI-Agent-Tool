@@ -29,6 +29,7 @@ let dir: string;
 let folder: string;
 let server: Server;
 let base: string;
+let shutDowns = 0;
 const headers = { 'x-harness': '1', 'content-type': 'application/json' };
 
 before(async () => {
@@ -45,6 +46,7 @@ before(async () => {
     library: new Library(async () => [dir]),
     llama,
     engines: new Engines(llama, new MediaServer(), async () => [], loadSettings),
+    shutDown: () => void shutDowns++,
     answer: async (chat, prompt, run) => {
       chat.sessionId = 'session-1';
       run.emit({ type: 'text', text: `You said ${prompt}. ` });
@@ -250,4 +252,22 @@ test('the agent never inherits a real Anthropic key', () => {
   delete process.env.ANTHROPIC_API_KEY;
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1');
+});
+
+test('turns off only for the app itself', async () => {
+  assert.equal((await fetch(`${base}/api/shut-down`, { method: 'POST' })).status, 403);
+  assert.equal(shutDowns, 0);
+  assert.equal((await post('/api/shut-down', {})).status, 202);
+  assert.equal(shutDowns, 1);
+});
+
+test('refuses skills from anywhere but GitHub, and unknown ones', async () => {
+  for (const url of ['/api/skills', '/api/skills/find']) {
+    const response = await post(url, { link: 'https://example.com/a/b' });
+    assert.equal(response.status, 400);
+    assert.match(((await response.json()) as { error: string }).error, /GitHub/);
+  }
+  const removed = await fetch(`${base}/api/skills/${encodeURIComponent('../chats')}`, { method: 'DELETE', headers });
+  assert.ok(removed.status >= 400);
+  assert.ok(existsSync(path.join(dir, 'chats')));
 });

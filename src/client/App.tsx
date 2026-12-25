@@ -10,12 +10,15 @@ import { ENGINE_LABELS, MEDIA_NAMES, MEDIA_WORDS, type EngineId, type MediaSetti
 import { BrowserLinks } from './browserLinks.js';
 import { Files } from './Files.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
+import { Greeting } from './Greeting.js';
+import { InstallOffer } from './InstallApp.js';
 import { MicButton } from './MicButton.js';
 import { Message } from './Message.js';
 import { Prompt } from './Prompt.js';
 import { ModelPicker } from './ModelPicker.js';
 import { RecycleBinButton } from './RecycleBinButton.js';
 import { withTransition } from './transition.js';
+import { Splash } from './Splash.js';
 import { useAttention } from './useAttention.js';
 
 const LibraryPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.LibraryPage })));
@@ -24,6 +27,9 @@ const SettingsPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.S
 const RecycleBinPage = lazy(() => import('./RecycleBinPage.js').then((m) => ({ default: m.RecycleBinPage })));
 
 type View = 'chat' | 'library' | 'recycle' | 'settings';
+
+/** Failed status checks in a row before the app counts as turned off. */
+const OFF_AFTER = 2;
 
 const STATE_LABEL = { ready: 'Ready', starting: 'Loading', stopped: '', error: '' };
 
@@ -63,6 +69,7 @@ export function App() {
   const [filesVersion, setFilesVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
   /** The chat being created, so that quick repeated actions share one. */
   const creating = useRef<Promise<Chat>>(undefined);
@@ -77,9 +84,20 @@ export function App() {
 
   useEffect(() => {
     void refreshChats();
+    let failures = 0;
     const poll = () => {
       if (document.hidden) return;
-      api.status().then(setStatus, () => setStatus(undefined));
+      api.status().then(
+        (next) => {
+          failures = 0;
+          setStatus(next);
+        },
+        () => {
+          setStatus(undefined);
+          // The app was turned off. Loading the page again shows the start page, which the service worker keeps.
+          if (++failures >= OFF_AFTER && navigator.serviceWorker?.controller) location.reload();
+        },
+      );
     };
     poll();
     const timer = setInterval(poll, 2000);
@@ -291,6 +309,7 @@ export function App() {
 
   return (
     <BrowserLinks value={browserLinks}>
+    <Splash />
     <div className="shell">
       <nav className="side">
         <div className="brand">
@@ -387,7 +406,8 @@ export function App() {
         {view === 'chat' && !chat?.messages.length && (
           <div className="log">
             <div className="welcome">
-              <h1>Welcome</h1>
+              <InstallOffer />
+              <Greeting holidays={status?.settings.holidayAnimations ?? false} />
               {status && !running ? (
                 <>
                   <p className="muted">Which model do you want to use?</p>
@@ -410,7 +430,11 @@ export function App() {
             ref={log}
             onScroll={(e) => {
               const el = e.currentTarget;
-              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+              const isAtEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+              // Growing content also leaves the end behind. Only moving up means that the user wants to read.
+              if (isAtEnd) pinned.current = true;
+              else if (el.scrollTop < lastTop.current) pinned.current = false;
+              lastTop.current = el.scrollTop;
             }}
           >
             <div ref={followEnd}>

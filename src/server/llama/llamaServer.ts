@@ -15,6 +15,8 @@ const START_TIMEOUT_MS = 5 * 60_000;
  */
 const MEMORY_MODES: MemoryMode[] = ['fast', 'fast', 'light'];
 const RETRY_DELAY_MS = 3000;
+const STATE_FILE = 'last-conversation';
+const STATE_TIMEOUT_MS = 20_000;
 
 /** One llama-server process and how it ended, if it has. */
 interface Launch {
@@ -67,6 +69,8 @@ export class LlamaServer {
 
   async stop(): Promise<void> {
     const launch = this.current;
+    // Reading a long conversation again takes up to a minute, and restoring it about a second.
+    if (launch && this.state === 'ready') await this.conversation('save');
     this.current = undefined;
     this.state = 'stopped';
     this.detail = undefined;
@@ -80,9 +84,11 @@ export class LlamaServer {
 
     // Processed prompts only fit the model that made them.
     const promptCache = path.join(DATA_DIR, 'prompt-cache', model.id);
-    mkdirSync(promptCache, { recursive: true });
+    const savedState = path.join(DATA_DIR, 'saved-state', model.id);
+    for (const dir of [promptCache, savedState]) mkdirSync(dir, { recursive: true });
     const args = launchArgs({
       promptCache,
+      savedState,
       model: model.path,
       vision: model.vision,
       memory: MEMORY_MODES[attempt]!,
@@ -130,8 +136,11 @@ export class LlamaServer {
     // A stop or a crash replaces `current`, which ends the wait.
     while (this.current === launch) {
       if (await this.healthy()) {
+        const wasRestored = await this.conversation('restore');
         // This only makes the first answer faster, so a failure is not a reason to stop.
         await this.warmUp?.().catch(() => undefined);
+        // From now on, the instructions are not lost if the app is closed the hard way.
+        if (!wasRestored && this.current === launch) await this.conversation('save');
         if (this.current === launch && !launch.failure) this.state = 'ready';
         return;
       }
@@ -141,6 +150,24 @@ export class LlamaServer {
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  /**
+   * Saves the conversation in the model's memory to disk, or puts it back. Returns false if that did not work,
+   * for example because nothing was saved yet. The model then reads everything again, which is only slower.
+   */
+  private async conversation(action: 'save' | 'restore'): Promise<boolean> {
+    try {
+      const response = await fetch(`${this.url}/slots/0?action=${action}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({ filename: STATE_FILE }),
+        signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
+      });
+      return response.ok;
+    } catch {
+      return false;
     }
   }
 

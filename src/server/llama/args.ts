@@ -14,6 +14,8 @@ export interface LaunchOptions {
   contextTokens: number;
   /** Folder for processed prompts that no longer fit in RAM. */
   promptCache: string;
+  /** Folder where the app saves the open conversation before the model stops. */
+  savedState: string;
 }
 
 /**
@@ -21,7 +23,7 @@ export interface LaunchOptions {
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alias, port, contextTokens, promptCache }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alias, port, contextTokens, promptCache, savedState }: LaunchOptions): string[] {
   return [
     '--model', model,
     '--alias', alias,
@@ -34,7 +36,8 @@ export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alia
     // One conversation at a time: a second slot would only split the memory.
     '--parallel', '1',
     '--fit', 'on',
-    '--fit-target', '768',
+    // Graphics memory left free, for Windows and the browser. Models in RAM gain speed from every bit of it.
+    '--fit-target', fitsGpu ? '768' : '512',
     // Writing is limited by memory speed, so extra threads slow it down.
     '--threads', '6',
     ...(fitsGpu
@@ -43,7 +46,8 @@ export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alia
         // set there. It picks batch sizes itself, and only locks the model in RAM if at least 4 GB stays free.
         // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
         // needs 18 GB less of the memory that Windows can promise to programs.
-        ['--moe-cache-fit', ...(memory === 'light' ? ['--load-mode', 'auto', '--moe-cache-cpu-share', '0.5'] : [])]),
+        // The processor computes part of what is missing on the card, which is faster than waiting for all of it to arrive.
+        ['--moe-cache-fit', '--moe-cache-cpu-share', '0.6', ...(memory === 'light' ? ['--load-mode', 'auto'] : [])]),
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
@@ -51,6 +55,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alia
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
     '--cache-disk-max-size', '2048',
+    '--slot-save-path', savedState,
     // Closer reuse points let new chats share the instructions that every chat starts with.
     '--checkpoint-min-step', '1024',
     '--jinja',

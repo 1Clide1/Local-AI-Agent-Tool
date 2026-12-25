@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local AI Agent</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="offline.js" defer></script>
+  </head>
+  <body class="offline">
+    <main>
+      <img src="icon.svg" alt="" width="96" height="96" />
+      <h1>Local AI Agent is off</h1>
+      <p class="muted" id="text">Start it to chat with your models. Your chats are safe on this computer.</p>
+      <a class="start" id="start" href="local-ai-agent:start">Start the harness</a>
+      <p class="small muted" id="help" hidden>
+        Nothing happened? Open a terminal in the project folder and run <code>npm start</code>. Then choose Settings → Save to desktop
+        once, so that this button works next time.
+      </p>
+    </main>
+  </body>
+</html>

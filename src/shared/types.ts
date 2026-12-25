@@ -7,6 +7,8 @@ export type Feature = 'web' | 'files' | 'commands';
 
 export interface Settings {
   theme: 'dark' | 'light';
+  /** Greeting and moving pictures on the welcome screen on holidays. */
+  holidayAnimations: boolean;
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Shape and length of pictures and videos. */
@@ -23,6 +25,8 @@ export interface Settings {
   allowMinutes: number;
   /** Voice input. Slows the model's writing while speech is turned into text. */
   voice: boolean;
+  /** `off` lists the skills the user turned off. New ones start turned on. */
+  skills: { isOn: boolean; off: string[] };
   /** Nothing can be allowed for good. Only the timed permission skips questions. */
   features: { web: 'ask' | 'off'; files: 'ask' | 'off'; commands: 'ask' | 'off' };
 }
@@ -64,6 +68,22 @@ export interface DownloadStatus {
   receivedBytes: number;
   totalBytes: number;
   error?: string;
+}
+
+export interface Skill {
+  /** Name of the source and the skill, such as "my-skills:review". */
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** Skills that came together, for example from one GitHub repository. */
+export interface SkillSource {
+  id: string;
+  name: string;
+  /** Missing for the project's own plugin, which cannot be removed here. */
+  url?: string;
+  skills: Skill[];
 }
 
 /** One model in the list in Settings. */

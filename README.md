@@ -1,11 +1,125 @@
 # Local AI Agent
 
-A chat app that runs Qwen 4 on your own PC. The model can browse a folder you choose, read and write files,
-read files you attach, search and open web pages, and save pages, pictures and videos to a drive you pick.
+Chat, write code, search the web, and make pictures and videos with AI models that run on your own PC.
+No account, no subscription, and nothing you type leaves your computer unless you allow a web search.
 
-- **Model:** [Unsloth Qwen4-35B-A3B, UD-IQ4_XS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), run by llama.cpp
-- **Agent:** Claude Agent SDK, pointed at the local model. No Anthropic account or key is used.
-- **App:** Node.js, TypeScript, Express and React
+![The app starts, greets you and answers with a web search](docs/media/chat.gif)
+
+- [What it can do](#what-it-can-do) · [What it cannot do](#what-it-cannot-do) · [Models](#models) · [How the features work](#how-the-features-work)
+- [Speed and disk space](#speed-and-disk-space) · [Run it](#run-it) · [Set up on a new computer](#set-up-on-a-new-computer) · [Safety](#safety)
+
+## What it can do
+
+| | |
+| --- | --- |
+| **Write code** | Reads, searches, creates and edits files in a folder you choose, and runs commands to test its work |
+| **Search the web** | Asks DuckDuckGo, Wikipedia and Reddit at once, compares the results and names its sources |
+| **Save websites** | Keeps pages, pictures and videos on a drive you pick, and can search them later |
+| **Make pictures** | 1024 × 1024, wide or tall, in about 15 seconds |
+| **Make videos** | 3 to 5 seconds, with or without sound, in about 2 to 3 minutes |
+| **Read your files** | Text, code, PDF and Word |
+| **Listen** | Turns your voice into text on the PC. Press Enter while speaking to send it |
+| **Remember** | Searches earlier chats, and summarises long ones so that they never hit a wall |
+| **Learn skills** | Paste a GitHub link to add skills, and turn each one on or off |
+| **Manage models** | Suggests models that fit your PC, downloads, switches and deletes them |
+
+## What it cannot do
+
+- **Everything at once.** An 8 GB graphics card holds one engine, so chat is off while it makes a picture or video. One click switches back.
+- **Beat the big cloud models.** Qwen 4 is good at everyday coding, but it makes more mistakes on hard problems. Check important work.
+- **Make long videos or music.** Videos end after 5 seconds, and there is no music model yet.
+- **Search Google, Bing or Yandex.** They block programs. The app can show links that open the search in your browser.
+- **Look at pictures you attach**, unless you add the vision file (see [setup](#set-up-on-a-new-computer)).
+- **Open pages that need a login**, or sites whose `robots.txt` forbids it.
+- **Run on every PC.** It is made for Windows with an NVIDIA card. Others are not tested.
+
+## Models
+
+| Model | Job | Runs on | Size | License |
+| --- | --- | --- | --- | --- |
+| [Qwen4-35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) by Unsloth, UD-IQ4_XS | Chat, code, tools | llama.cpp | 32 GB | see its page |
+| [Z-Image Turbo](https://huggingface.co/unsloth/Z-Image-Turbo-GGUF) by Unsloth, Q6_K | Pictures | stable-diffusion.cpp | 8 GB | see its page |
+| [FastWan 2.2](https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers), Q8 | Video without sound | stable-diffusion.cpp | 11 GB | see its page |
+| [LTX-2.3](https://huggingface.co/unsloth/LTX-2.3-GGUF) by Unsloth, Q4_K_S | Video with sound | stable-diffusion.cpp | 24 GB | free below $10 million yearly revenue |
+| [Whisper small](https://huggingface.co/ggerganov/whisper.cpp) | Voice to text | whisper.cpp, on the processor | 0.2 GB | see its page |
+
+You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
+The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.
+
+## How the features work
+
+### It asks before it acts
+
+![The app asks before it searches the web](docs/media/permission.webp)
+
+Reading, writing, commands and the web all ask first. One yes can cover the next 10 minutes, and Settings changes that from
+"every time" to 24 hours. Deleting, overwriting and other risky actions always ask, and no setting turns that off.
+
+### Search
+
+![Search results from three search engines as cards](docs/media/search.webp)
+
+Three search engines are asked at the same time, which takes about a second. Pages that several of them found are marked, the model
+compares the results, and the pages show as cards in the chat.
+
+### Pictures and video
+
+![A picture is made in the chat](docs/media/picture.gif)
+
+Ask for a picture or video in the chat, or use the buttons at the top. The app turns the chat model off, loads the right engine and
+tells you when it is ready. For each video it asks whether you want sound. Everything shows in the chat first, and you decide
+whether to save it. A right click offers Save and Download.
+
+### Skills
+
+![Skills in Settings](docs/media/skills.webp)
+
+A skill is a written guide for one kind of work, such as finding bugs. In **Settings → Skills**, paste a GitHub link, look at what is
+in it and add it. Only the skill folders are copied, never a repository's hooks or servers. The model sees the names of the skills
+that are on, and asks you before it uses one.
+
+### Context size
+
+![The context slider explains speed and memory](docs/media/context.webp)
+
+This is how much of a chat the model remembers word for word. A bigger size is slower, and the slider shows by how much. The default,
+128K, is meant for long coding sessions. When a chat gets fuller than its limit, older messages are summarised. Your own latest
+messages stay as you wrote them.
+
+### An app of its own
+
+![The start page while the app is off](docs/media/start.webp)
+
+- **Install:** the first time you open it in Chrome or Edge, it offers to install itself. Browsers require that one click. It then has
+  its own window and Start menu entry.
+- **Save to desktop:** in Settings. The shortcut starts everything without a terminal and loads your last model.
+- **Start the harness:** this button shows only while the app is off. It needs "Save to desktop" once.
+- **Turn off:** in Settings. It frees the memory that the model uses.
+- The welcome screen follows the time of day and holidays. Settings turns the holiday animations off.
+
+## Speed and disk space
+
+Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 2667 MHz:
+
+@@SPEED@@
+
+**What makes it fast**
+
+- The most used parts of the model stay on the graphics card, the rest is in RAM, and the processor computes part of what is missing.
+- A small helper inside Qwen 4 guesses the next 3 tokens and the model checks them together. The text is the same.
+- The conversation is saved when the model stops and restored when it starts, so it does not have to read everything again.
+- Every chat starts with the same short instructions, which are processed once and reused.
+
+**What saves space and memory**
+
+- **Models are compressed (quantized).** Qwen 4 takes 32 GB instead of about 70 GB, with little loss in quality.
+- **The model's memory of a chat is stored at half size** (8 instead of 16 bits).
+- **Long chats are summarised**, between 55% and 70% full depending on the context size. Long files and pages are read in parts.
+- **An 11.5 GB table of Qwen 4 stays on the SSD** and is read only where needed.
+- **Limits:** saved prompts use up to 2 GB per model. Deleted chats go for good after 48 hours, with their unsaved pictures and videos.
+- **This repository is small.** Models, engines, chats and creations are in `.gitignore`, and its pictures are compressed.
+
+If your RAM is rated faster than it runs, turn on XMP or DOCP in the BIOS. Qwen 4 gets faster with it.
 
 ## Run it
 
@@ -14,21 +128,9 @@ npm install
 npm start
 ```
 
-`npm start` builds the app and opens http://localhost:4317 in your default browser. Pick a model there to load it.
-Press Ctrl+C to stop everything. To use another browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge`.
-Close memory-heavy apps such as Chrome first: the model needs about 20.5 GB across GPU memory and RAM.
-
-## HTTPS (optional)
-
-The app only listens on this PC, so it runs on plain HTTP, which browsers accept without a warning. To use HTTPS, run this
-once, answer Yes to the Windows question, then restart the app and the browser:
-
-```
-npm run trust
-```
-
-This makes a certificate and trusts it for your Windows account. The key that signed it is thrown away, so it cannot be used
-to fake other websites. `npm run untrust` goes back to HTTP.
+This builds the app and opens http://localhost:4317. Pick a model to load it. Press Ctrl+C to stop everything.
+To use another browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge`.
+Close memory-heavy programs first: Qwen 4 needs about 20.5 GB across graphics memory and RAM.
 
 ## Set up on a new computer
 
@@ -141,19 +243,17 @@ cmake --build vendor/whisper.cpp/build --config Release --target whisper-cli
 **Images (optional)**: download `mmproj-F16.gguf` (0.9 GB) from the same Unsloth page next to the model.
 If `models/` holds several models, give each its own subfolder, because this file only fits one model. Without it, the app accepts text, code, PDF and Word files only.
 
-## How it saves context and memory
+### HTTPS (optional)
 
-- The context size slider in Settings goes from 32K to 256K, or as far as the model allows.
-- Conversations are summarised automatically: at 70% full for 32K, down to 55% full for 256K.
-  After a summary, the model gets your own messages back, newest first, as many as fit. Very long ones are shortened.
-- Long files and pages are read in parts, and searches return snippets instead of whole pages.
-- llama.cpp reuses the already processed start of a conversation, so follow-up messages start faster.
-  Processed prompts that no longer fit in RAM go to disk (up to 2 GB per model).
-- For models with a built-in prediction module, such as Qwen 4, llama.cpp guesses a few tokens ahead and checks them.
-- The saved pages you use most stay in memory. Less used ones are read from disk.
-- Models too big for the graphics card keep their most used parts there and the rest in RAM. For Qwen 4, an 11.5 GB lookup
-  table stays on the SSD.
-- RAM speed matters for Qwen 4. Turn on XMP or DOCP in the BIOS if your memory is rated faster than it runs.
+The app only listens on this PC, so it runs on plain HTTP, which browsers accept without a warning. To use HTTPS, run this
+once, answer Yes to the Windows question, then restart the app and the browser:
+
+```
+npm run trust
+```
+
+This makes a certificate and trusts it for your Windows account. The key that signed it is thrown away, so it cannot be used
+to fake other websites. `npm run untrust` goes back to HTTP.
 
 ## Safety
 
@@ -162,12 +262,6 @@ If `models/` holds several models, give each its own subfolder, because this fil
   those in the recycle bin. Everything stays on this PC.
 - Voice recordings are turned into text on this PC and deleted right after. The text goes in the message box, so you can
   check it before sending. Press Enter while recording to send it right away. The last 200 texts, without sound, are kept in `.harness/voice-log.json`.
-- Chat, pictures and videos share one chat window. The graphics card fits one engine at a time, so the app asks before it
-  switches, turns the other engine off, and remembers its model and settings. Switch with the buttons at the top.
-  For every video it asks whether you want sound. New pictures and videos show in the chat and the app asks whether to
-  save them. You can also right-click one to save or download it. Saved files go in `creations/` and stay there when you
-  delete the chat. Files you did not save are removed together with their chat.
-- Settings has a dark and a light theme.
 - The app asks before every action: reading, searching, writing, running commands and using the web.
 - "Allow everything for 10 minutes, then ask again" covers reading, the web, new files, edits and ordinary commands in every
   chat. Settings has a slider from 1 minute to 24 hours, or off to be asked for every action. Commands with a warning,

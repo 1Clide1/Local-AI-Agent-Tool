@@ -16,6 +16,10 @@ export const VOICE_LOG = path.join(DATA_DIR, 'voice-log.json');
 export const PREVIEWS_DIR = path.join(DATA_DIR, 'previews');
 /** Pictures and videos the user saved. They stay when a chat is deleted. */
 export const CREATIONS_DIR = path.join(ROOT, 'creations');
+/** Skills the user added from GitHub, one folder per repository. */
+export const SKILLS_DIR = path.join(DATA_DIR, 'skills');
+/** Holds the app's web address while it runs, for the desktop shortcut. */
+export const ADDRESS_FILE = path.join(DATA_DIR, 'address');
 export const TLS_DIR = path.join(DATA_DIR, 'tls');
 /** Keeps the agent's sessions apart from the user's own Claude Code setup. */
 export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
@@ -52,6 +56,7 @@ export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
+  holidayAnimations: true,
   browserLinks: 'ask',
   media: DEFAULT_MEDIA,
   contexts: {},
@@ -59,6 +64,7 @@ const DEFAULTS: Settings = {
   thinking: false,
   voice: true,
   allowMinutes: 10,
+  skills: { isOn: true, off: [] },
   features: { web: 'ask', files: 'ask', commands: 'ask' },
 };
 

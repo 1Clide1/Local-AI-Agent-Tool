@@ -6,13 +6,25 @@ coverage/
 .env.*
 !.env.example
 
-# Model weights: tens of GB, never commit
+# Models: tens of GB. GitHub refuses files over 100 MB.
 models/
 *.gguf
-*.gguf.part
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.bin
 
-# Local llama.cpp checkout and build
+# Engines (llama.cpp, stable-diffusion.cpp, FFmpeg, whisper.cpp) with their downloads and builds
 vendor/
+*.exe
+*.dll
+*.lib
+*.pdb
+*.zip
+*.7z
+*.tar.gz
 
 # App runtime state (cache, scraped page index, sessions)
 .harness/

@@ -12,7 +12,7 @@ import { blockTurnedOff, type Switches } from './features.js';
 import { ASKS_ITSELF, alwaysAsk, askForPermission, blockDangerousCommands } from './permissions.js';
 import { userMessages } from './recall.js';
 import { Run } from './run.js';
-import { projectPlugins } from './skills.js';
+import { activeSkills } from './skills.js';
 import { TimedPass } from './timedPass.js';
 import { createTools } from './tools.js';
 
@@ -102,19 +102,28 @@ function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages
   const contextTokens = deps.llama.contextTokens ?? CONTEXT.min;
   // About a tenth of the working space, at roughly 3 characters per token.
   const recallChars = Math.floor((planContext(contextTokens).compactAt / 10) * 3);
+  const skills = activeSkills(deps.settings.skills);
   return {
     cwd: chat.folder,
     additionalDirectories: [path.join(UPLOADS_DIR, chat.id)],
     env: agentEnv(deps.llama, contextTokens, deps.settings),
     model: MODEL_ALIAS,
     systemPrompt: SYSTEM_PROMPT,
-    tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill'],
+    tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', ...(skills.ids.length ? ['Skill'] : [])],
     allowedTools: ASKS_ITSELF,
     mcpServers: { harness: createTools({ run, library: deps.library, chats: deps.chats, chatId: chat.id, switches: savedSwitches, llama: deps.llama, orderMedia: deps.orderMedia }) },
     strictMcpConfig: true,
-    plugins: projectPlugins(),
+    skills: skills.ids,
+    plugins: skills.folders.map((folder) => ({ type: 'local', path: folder })),
     // The chosen folder may contain untrusted hooks or permission rules.
     settingSources: [],
+    settings: {
+      // Both would add about 2,000 tokens to every chat.
+      disableBundledSkills: true,
+      attribution: false,
+      // Commands written inside a skill's text would run without asking.
+      disableSkillShellExecution: true,
+    },
     canUseTool: askForPermission({ run, folder: chat.folder, switches: savedSwitches, pass: timedPass }),
     hooks: {
       PreToolUse: [{ hooks: [alwaysAsk] }, { hooks: [blockTurnedOff(savedSwitches)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],

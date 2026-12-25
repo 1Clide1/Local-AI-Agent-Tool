@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { CONTEXT, compactAtPercent, contextFor } from '../shared/types.js';
+import { contextFor } from '../shared/types.js';
 import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import type { Feature, LibraryHit, Settings, Status } from '../shared/types.js';
 import { api } from './api.js';
 import { applyTheme } from './theme.js';
+import { ContextField } from './ContextField.js';
+import { DesktopField } from './DesktopField.js';
+import { SkillsField } from './SkillsField.js';
+import { InstallField } from './InstallApp.js';
 import { ModelListField } from './ModelListField.js';
 import { ModelsField } from './ModelsField.js';
 import { RecentModels } from './RecentModels.js';
@@ -18,10 +22,7 @@ const FEATURES: { id: Feature; label: string; detail: string }[] = [
 export function SettingsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
   const model = status.models.find((m) => m.id === ((status.engine === 'chat' && status.model.id) || settings.lastModel)) ?? status.models[0];
-  const saved = model ? contextFor(model, settings) : CONTEXT.min;
-  const [context, setContext] = useState(saved);
   const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
-  const compactAt = compactAtPercent(context);
   const save = (next: Partial<Settings>) => {
     const before = settings;
     setSettings({ ...before, ...next }); // shown at once, undone if saving fails
@@ -47,34 +48,27 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
           <option value="light">Light</option>
         </select>
       </label>
+      <label className="field">
+        <span>
+          Holiday animations
+          <p className="small muted">On holidays, the welcome screen has its own greeting and moving pictures. They use almost no power.</p>
+        </span>
+        <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
+      </label>
+      <InstallField />
+      <DesktopField onError={onError} />
+      <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
       <ModelsField status={status} onError={onError} />
       <ModelListField status={status} onError={onError} />
       <RecentModels status={status} />
-      {model && <div className="field stack">
-        <label htmlFor="context">
-          Context size for {model.id}: <b>{context / 1024}K tokens</b>
-        </label>
-        <input
-          id="context"
-          type="range"
-          min={CONTEXT.min}
-          max={model.maxContext}
-          step={CONTEXT.step}
-          value={context}
-          aria-valuetext={`${context / 1024}K tokens`}
-          onChange={(e) => setContext(Number(e.target.value))}
+      {model && (
+        <ContextField
+          key={model.id}
+          model={model}
+          saved={contextFor(model, settings)}
+          onApply={(tokens) => save({ contexts: { ...settings.contexts, [model.id]: tokens } })}
         />
-        <p className="small muted">
-          How much the model can keep in mind at once. Larger sizes leave less GPU memory for the model, so it writes more slowly.
-          Applying a new size reloads the model.
-          Older messages are summarised when the context is {compactAt}% full.
-        </p>
-        {context !== saved && (
-          <div>
-            <button className="primary" onClick={() => save({ contexts: { ...settings.contexts, [model.id]: context } })}>Apply</button>
-          </div>
-        )}
-      </div>}
+      )}
       <label className="field">
         <span>
           Reason before answering

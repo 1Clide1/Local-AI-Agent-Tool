@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { warmUp } from './agent/agent.js';
@@ -5,7 +6,7 @@ import { createApp } from './app.js';
 import { ChatStore } from './chats/chatStore.js';
 import { removeChatFiles } from './chats/chatFiles.js';
 import { isTrusted, readCertificate } from './certificate.js';
-import { APP_PORT, CHATS_DIR, TLS_DIR, loadSettings } from './config.js';
+import { ADDRESS_FILE, APP_PORT, CHATS_DIR, TLS_DIR, loadSettings } from './config.js';
 import { Engines } from './engines.js';
 import { Library } from './library/library.js';
 import { LlamaServer } from './llama/llamaServer.js';
@@ -18,7 +19,7 @@ const library = new Library();
 const chats = new ChatStore(CHATS_DIR);
 llama.warmUp = () => warmUp({ llama, library, chats, settings: loadSettings() });
 const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings);
-const app = createApp({ chats, library, llama, engines });
+const app = createApp({ chats, library, llama, engines, shutDown: () => void shutdown() });
 
 /** Chats that were in the recycle bin for too long, with their files. */
 async function emptyRecycleBin(): Promise<void> {
@@ -39,7 +40,10 @@ server.on('error', (error) => {
 });
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
+  writeFileSync(ADDRESS_FILE, url);
   if (!process.env.NO_OPEN) openBrowser(url);
+  // Set by the start button and the desktop shortcut, so that one click makes everything ready.
+  if (process.env.LOAD_MODEL) engines.switchTo('chat').catch((error: Error) => console.error(`Could not load the last model: ${error.message}`));
 });
 
 let closing = false;
@@ -47,9 +51,12 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   server.close();
+  rmSync(ADDRESS_FILE, { force: true });
   await engines.stop();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('SIGBREAK', shutdown);
+// The terminal window was closed.
+process.on('SIGHUP', shutdown);

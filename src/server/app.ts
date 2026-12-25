@@ -7,14 +7,16 @@ import { VIDEO_SECONDS } from '../shared/media.js';
 import { wavSeconds } from '../shared/wav.js';
 import { CONTEXT, contextFor } from '../shared/types.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, RecycleBin, RunEvent, Settings, SkillSource, Status } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
+import { skillSources } from './agent/skills.js';
 import type { ChatStore } from './chats/chatStore.js';
 import { chatFilesBytes, removeChatFiles } from './chats/chatFiles.js';
 import { saveUpload } from './chats/uploads.js';
 import { CREATIONS_DIR, MODELS_DIR, PREVIEWS_DIR, ROOT, VOICE_LOG, WORKSPACE_DIR, loadSettings, saveSettings } from './config.js';
 import { listFolder, pickFolder, previewFile } from './files.js';
+import { addSkills, parseRepoLink, previewSkills, removeSkills } from './hub/githubSkills.js';
 import { modelDownloads } from './hub/modelDownloads.js';
 import type { Library } from './library/library.js';
 import { readCpu, readGpu, readRam } from './llama/hardware.js';
@@ -25,6 +27,7 @@ import type { LlamaServer } from './llama/llamaServer.js';
 import { saveCreation } from './media/creations.js';
 import { listAllModels } from './modelList.js';
 import { isInstalled } from './media/mediaModels.js';
+import { addToDesktop, isOnDesktop, removeFromDesktop } from './desktop.js';
 import { openFolder } from './openWith.js';
 import { speechAvailable, transcribe } from './speech/whisper.js';
 import { logVoice } from './speech/voiceLog.js';
@@ -34,6 +37,8 @@ export interface Services {
   library: Library;
   engines: Engines;
   llama: LlamaServer;
+  /** Stops the whole app. */
+  shutDown?: () => void;
   /** Replaced in tests. */
   answer?: typeof answer;
 }
@@ -68,6 +73,7 @@ const settingsSchema = z.object({
   contexts: z.record(z.string(), z.number().min(CONTEXT.min).max(CONTEXT.max).multipleOf(CONTEXT.step)),
   lastModel: z.string().optional(),
   theme: z.enum(['dark', 'light']),
+  holidayAnimations: z.boolean(),
   browserLinks: z.enum(['ask', 'on', 'off']),
   media: z.object({
     image: z.object({ shape: z.enum(['square', 'wide', 'tall']) }),
@@ -75,6 +81,7 @@ const settingsSchema = z.object({
   }),
   thinking: z.boolean(),
   voice: z.boolean(),
+  skills: z.object({ isOn: z.boolean(), off: z.array(z.string()) }),
   allowMinutes: z.number().int().min(0).max(24 * 60),
   features: z.object({
     web: z.enum(['ask', 'off']),
@@ -83,7 +90,7 @@ const settingsSchema = z.object({
   }),
 });
 
-export function createApp({ chats, library, llama, engines, answer: respond = answer }: Services) {
+export function createApp({ chats, library, llama, engines, shutDown, answer: respond = answer }: Services) {
   const app = express();
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
@@ -194,6 +201,39 @@ export function createApp({ chats, library, llama, engines, answer: respond = an
     await deleteModel(model);
     modelScan = undefined;
     res.status(204).end();
+  });
+
+  app.get('/api/skills', (_req, res) => void res.json(skillSources().map(({ id, name, url, skills }): SkillSource => ({ id, name, url, skills }))));
+  const readLink = (body: unknown) => {
+    try {
+      return parseRepoLink(z.object({ link: z.string() }).parse(body).link);
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+  };
+  app.post('/api/skills/find', async (req, res) => void res.json(await previewSkills(readLink(req.body))));
+  /** The window shows what is in the repository and asks before it calls this. */
+  app.post('/api/skills', async (req, res) => void res.status(201).json({ id: await addSkills(readLink(req.body)) }));
+  app.delete('/api/skills/:id', async (req, res) => {
+    await removeSkills(req.params.id);
+    res.status(204).end();
+  });
+
+  app.get('/api/desktop', async (_req, res) => void res.json({ isSaved: await isOnDesktop() }));
+  app.post('/api/desktop', async (_req, res) => {
+    await addToDesktop();
+    res.status(204).end();
+  });
+  app.delete('/api/desktop', async (_req, res) => {
+    await removeFromDesktop();
+    res.status(204).end();
+  });
+
+  app.post('/api/shut-down', (_req, res) => {
+    if (!shutDown) throw new HttpError(501, 'This is not available here');
+    active?.run.abort.abort();
+    res.status(202).end();
+    shutDown();
   });
 
   /** Loads a model, replacing the current one. The outcome is reported through /api/status. */

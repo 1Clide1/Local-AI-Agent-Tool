@@ -1,5 +1,5 @@
 import type { EngineId } from '../shared/media.js';
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, RecycleBin, RunEvent, Settings, Skill, SkillSource, Status } from '../shared/types.js';
 
 async function request(method: string, url: string, body?: unknown): Promise<Response> {
   const response = await fetch(url, {
@@ -27,6 +27,14 @@ export const api = {
   saveCreation: (chatId: string, name: string, save: boolean) =>
     request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}`, { save }),
   allModels: () => json<ModelList>('GET', '/api/models'),
+  skills: () => json<SkillSource[]>('GET', '/api/skills'),
+  findSkills: (link: string) => json<Skill[]>('POST', '/api/skills/find', { link }),
+  addSkills: (link: string) => request('POST', '/api/skills', { link }),
+  removeSkills: (id: string) => request('DELETE', `/api/skills/${encodeURIComponent(id)}`),
+  desktop: () => json<{ isSaved: boolean }>('GET', '/api/desktop'),
+  saveToDesktop: () => request('POST', '/api/desktop'),
+  removeFromDesktop: () => request('DELETE', '/api/desktop'),
+  shutDown: () => request('POST', '/api/shut-down'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),
   deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
   cancelDownload: () => request('POST', '/api/models/cancel-download'),
