@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { deviceName } from './device.js';
 import { MOTIONS, motionAfter } from './calmMotions.js';
 import { TERMINAL_MOTIONS } from './terminalMotions.js';
 import { minutesUsed } from './usageTime.js';
@@ -35,6 +36,7 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
   const holiday = isAnimated ? holidayOn(now) : undefined;
   const motion = motionAfter(minutesUsed(), (isTerminal ? TERMINAL_MOTIONS : MOTIONS).length);
   const part = dayPart(now);
+  const device = deviceName();
   return (
     <>
       <div className={`sky ${part}`} aria-hidden="true" />
@@ -59,7 +61,7 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
       )}
       <p className="muted hello">{holiday ? TEXT[part] : 'Welcome'}</p>
       <h1>{holiday?.greeting ?? TEXT[part]}</h1>
-      <p className="time-line">{timeLine(now)}</p>
+      <p className="time-line">{device && `Hello from your ${device}! `}{timeLine(now)}</p>
     </>
   );
 }

@@ -65,7 +65,7 @@ test('risky actions, secrets and files elsewhere still ask', async () => {
   await newReply()('Bash', LIST);
   const risky: [string, Record<string, unknown>][] = [
     ['Bash', { command: 'rm notes.txt' }],
-    ['Bash', { command: 'echo x > a.txt' }],
+    ['Bash', { command: 'echo x > ../../a.txt' }],
     ['Bash', { command: 'cat ~/.ssh/id_ed25519' }],
     ['Read', { file_path: 'D:/project/.env' }],
     ['Write', { file_path: path.join(os.homedir(), '.bashrc-test') }],

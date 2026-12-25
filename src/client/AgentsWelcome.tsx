@@ -1,0 +1,171 @@
+import { useEffect, useState, type SyntheticEvent } from 'react';
+import { DEFAULT_AGENTS, LOW_SPEC_REASONS, NO_BROWSER, helperLimit, type AgentSettings } from '../shared/agents.js';
+import { isLowSpec } from '../shared/lowSpec.js';
+import type { Status } from '../shared/types.js';
+import { FINANCE_RISK } from '../shared/finance.js';
+import { ALWAYS_ASKS } from './AgentPermissions.js';
+import { Greeting } from './Greeting.js';
+import { MicButton } from './MicButton.js';
+import { markSpoken } from './MissionView.js';
+import { Unavailable } from './Unavailable.js';
+import { api } from './api.js';
+
+const WORKS_ALONE: AgentSettings['permissions'] = { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'allow', media: 'allow' };
+
+/** What agents mode can do on this computer, and what not. */
+function Abilities({ status }: { status: Status }) {
+  const isLight = isLowSpec(status.settings);
+  const helpers = helperLimit(status.settings);
+  const hasMedia = status.mediaInstalled.image || status.mediaInstalled.video;
+  return (
+    <ul className="abilities">
+      {isLight
+        ? <><li><b>1 main agent.</b> It works alone, one step after another.</li><li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li></>
+        : <li><b>1 main agent with up to {helpers} sub-agents at a time.</b> All use the same model, so the sub-agents are just as good. They take turns writing.</li>}
+      <li><b>Files, commands and web research</b>{isLight ? ' for short goals in small folders.' : ', also for hours.'}</li>
+      <li>{isLight || !status.hasBrowser ? <Unavailable reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a browser window that you can watch.</>}</li>
+      <li>
+        {isLight
+          ? <Unavailable reason={LOW_SPEC_REASONS.media}><b>Making pictures and videos</b></Unavailable>
+          : hasMedia ? <><b>Pictures and videos,</b> one at a time. The agents pause for one to two minutes meanwhile.</> : <span className="muted"><b>Pictures and videos:</b> download their models in Settings first.</span>}
+      </li>
+    </ul>
+  );
+}
+
+interface SetupProps {
+  status: Status;
+  onSave: (agents: AgentSettings) => void;
+  onOpenSettings: () => void;
+}
+
+/** The first visit: one question about permissions, and what to expect on this computer. */
+export function AgentsSetup({ status, onSave, onOpenSettings }: SetupProps) {
+  const choose = (permissions: AgentSettings['permissions']) => onSave({ ...status.settings.agents, permissions, isSetUp: true });
+  return (
+    <section className="agents-start">
+      <h1>Agents work on a goal for you</h1>
+      <p className="muted">You describe a result. A main agent plans it{isLowSpec(status.settings) ? '' : ', shares the work with sub-agents,'} and keeps going until it is done and checked.</p>
+      <h2>What your computer can do here</h2>
+      <Abilities status={status} />
+      <h2>May they do everyday things without asking?</h2>
+      <p className="muted">That is reading, creating and editing files in the folder you choose, running and testing code, and using the web.</p>
+      <p className="small muted">{ALWAYS_ASKS}</p>
+      <p className="small muted"><b>Trading and money.</b> {FINANCE_RISK}</p>
+      <div className="choices">
+        <button className="primary" onClick={() => choose(WORKS_ALONE)}>Yes, work on your own</button>
+        <button className="outline" onClick={() => choose(DEFAULT_AGENTS.permissions)}>No, ask me first</button>
+      </div>
+      <p className="small muted">
+        With &quot;No&quot;, one answer can cover a whole kind of action until the work ends. You can change every permission by itself in{' '}
+        <button className="link" onClick={onOpenSettings}>Settings</button>.
+      </p>
+    </section>
+  );
+}
+
+const IDEAS: { title: string; detail: string; goal: string; needsBrowser?: true }[] = [
+  { title: 'Build something', detail: 'An app or a website, with tests', goal: 'Build a small web app that ' },
+  { title: 'Fix a project', detail: 'Find the problem and repair it', goal: 'Find out why the tests in this folder fail, and fix the code until they pass.' },
+  { title: 'Research a topic', detail: 'Compare sources, get a report', goal: 'Research the following and write a report with sources to report.md: ' },
+  { title: 'Use a website', detail: 'Click and type in a browser window', goal: 'Open this website in the browser and ', needsBrowser: true },
+  { title: 'Crypto terminal', detail: 'A program with live prices', goal: 'Build a terminal program in this folder that shows live crypto prices for BTC, ETH and SOL and refreshes every 10 seconds.' },
+];
+
+/** Says in a few words what the agents may do without asking. */
+function permissionLine({ permissions }: AgentSettings): string {
+  const values = Object.values(permissions);
+  if (values.every((v) => v === 'allow')) return 'Everyday actions run without asking.';
+  if (values.every((v) => v === 'ask')) return 'Every kind of action asks you first.';
+  const count = (value: string) => values.filter((v) => v === value).length;
+  return `Of ${values.length} kinds of actions, ${count('allow')} run without asking, ${count('ask')} ask and ${count('off')} are off.`;
+}
+
+const VISITS = 'agents-visits';
+
+interface Props {
+  status: Status;
+  onStarted: (id: string) => void;
+  onSpoken: () => void;
+  onOpenSettings: () => void;
+  onSetFps: (fps: number) => void;
+  onError: (e: Error) => void;
+}
+
+/** Takes a new goal. The first time with an explanation, and later with the usual greeting. */
+export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSetFps, onError }: Props) {
+  const [goal, setGoal] = useState('');
+  const [folder, setFolder] = useState(status.defaultFolder);
+  const [check, setCheck] = useState('');
+  const [isBusy, setBusy] = useState(false);
+  const [isFirst] = useState(() => localStorage.getItem(VISITS) === null);
+  useEffect(() => localStorage.setItem(VISITS, 'yes'), []);
+  const { settings } = status;
+  const isLight = isLowSpec(settings);
+  const helpers = helperLimit(settings);
+  const isReady = status.model.state === 'ready' && status.engine === 'chat';
+  const start = (text: string) => {
+    setBusy(true);
+    api.startAgents({ goal: text, folder, check }).then((chat) => onStarted(chat.id), onError).finally(() => setBusy(false));
+  };
+  const submit = (e: SyntheticEvent) => {
+    e.preventDefault();
+    start(goal);
+  };
+  const onSaid = (said: string) => {
+    const text = goal.trim() ? `${goal.trimEnd()} ${said}` : said;
+    setGoal(text);
+    onSpoken();
+    markSpoken();
+    if (isReady && !isBusy) start(text);
+  };
+  return (
+    <section className="agents-start">
+      {isFirst ? <h1>What should your agents work on?</h1> : (
+        <div className="agents-hello">
+          <Greeting isAnimated={settings.holidayAnimations} isTerminal={false} fps={settings.animationFps} onSetFps={onSetFps} />
+        </div>
+      )}
+      <p className="muted">
+        Describe a goal, and the main agent works on it{helpers > 0 && ` with up to ${helpers} sub-agents`} until it is reached.{isLight && ' Small goals work best on this computer.'}
+        {isFirst && ' You can close this page meanwhile. The app calls you when it needs you.'}
+      </p>
+      <div className="ideas">
+        {IDEAS.map(({ title, detail, goal: text, needsBrowser }) => {
+          const card = (
+            <button type="button" className="outline" onClick={() => setGoal(text)}>
+              <b>{title}</b>
+              <span className="small muted">{detail}</span>
+            </button>
+          );
+          return (isLight || !status.hasBrowser) && needsBrowser ? <Unavailable key={title} reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}>{card}</Unavailable> : <span key={title}>{card}</span>;
+        })}
+      </div>
+      <form className="goal" onSubmit={submit}>
+        <label>
+          Goal
+          <textarea rows={4} required maxLength={20_000} value={goal} placeholder="Describe the result you want. The clearer, the better." onChange={(e) => setGoal(e.target.value)} />
+        </label>
+        <div className="pair">
+          <label>Folder<input type="text" required value={folder} onChange={(e) => setFolder(e.target.value)} /></label>
+          <button type="button" className="outline" onClick={() => api.pickFolder().then((picked) => { if (picked.folder) setFolder(picked.folder); }, onError)}>Choose</button>
+        </div>
+        <label>
+          <span>Check command <span className="muted">(optional)</span></span>
+          <input type="text" value={check} maxLength={500} placeholder="For example: npm test" onChange={(e) => setCheck(e.target.value)} />
+          <span className="small muted">The goal only counts as reached when this succeeds.</span>
+        </label>
+        <div className="start-row">
+          <button className="primary" disabled={isBusy || !isReady || !goal.trim()}>{isBusy ? 'Starting…' : 'Start the agents'}</button>
+          {status.speech && settings.voice && <MicButton onText={onSaid} onError={onError} />}
+        </div>
+        {!isReady && <p className="small muted">{status.model.state === 'starting' ? 'The model is still loading.' : 'Start a chat model first, at the top.'}</p>}
+      </form>
+      <p className="small muted">{permissionLine(settings.agents)} Critical actions always ask. <button className="link" onClick={onOpenSettings}>Change in Settings</button></p>
+      <details>
+        <summary><b>What your computer can do here</b></summary>
+        <Abilities status={status} />
+      </details>
+    </section>
+  );
+}

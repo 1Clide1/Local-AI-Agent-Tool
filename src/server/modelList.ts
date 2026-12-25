@@ -13,6 +13,7 @@ const GB = 1024 ** 3;
 const RESERVE_GB = 1;
 const MEDIA: Record<MediaModel, { use: string; kind: ModelKind }> = {
   image: { use: 'Pictures', kind: 'image' },
+  reference: { use: 'Pictures from reference pictures', kind: 'image' },
   silentVideo: { use: 'Video without sound', kind: 'video' },
   soundVideo: { use: 'Video with sound', kind: 'video' },
 };

@@ -23,13 +23,13 @@ test('a deleted chat can be restored for 48 hours, then it is gone', async (t) =
   assert.equal((await store.all()).length, 2);
 
   now += 47 * HOUR;
-  assert.deepEqual(await store.removeExpired(), []);
+  assert.deepEqual((await store.removeExpired()).map((c) => c.id), []);
   assert.equal(await store.restore(kept.id), true);
   assert.deepEqual(await store.get(kept.id), kept);
 
   now += 2 * HOUR;
   assert.equal(await store.restore(lost.id), false);
-  assert.deepEqual(await store.removeExpired(), [lost.id]);
+  assert.deepEqual((await store.removeExpired()).map((c) => c.id), [lost.id]);
   assert.deepEqual((await store.all()).map((c) => c.id), [kept.id]);
   assert.equal(await store.restore('../../settings'), false);
 });
@@ -46,4 +46,13 @@ test('finds what was said in other chats, best match first', () => {
   const working = [{ ...chat('now', ''), messages: [{ role: 'assistant' as const, parts: [call('Bash', 'Error: port 5000 is busy'), call('mcp__harness__chat_search', 'busy port')] }] }];
   assert.deepEqual(searchChats(working, 'busy port', 5), []);
   assert.match(searchChats(working, 'busy port', 5, true).map((p) => p.text).join('|'), /^Bash \{\}\nError: port 5000 is busy$/);
+});
+
+test('many saves of one chat at the same moment do not get in each other\'s way', async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'saves-'));
+  const store = new ChatStore(folder);
+  const chat = await store.create(folder);
+  await Promise.all(Array.from({ length: 30 }, (_, i) => store.save({ ...chat, title: String(i) })));
+  assert.equal((await store.get(chat.id))?.title, '29');
+  await rm(folder, { recursive: true, force: true });
 });

@@ -112,9 +112,17 @@ test('names the right tool for clear requests, and stays quiet otherwise', () =>
   assert.equal(named('Find a free picture of a lighthouse on the web.'), 'image_search');
   assert.equal(named('Read https://example.com and tell me what it is for.'), 'web_fetch');
   assert.equal(named('Save https://example.com to my library'), 'web_scrape');
+  assert.equal(named('Can I have a different voice?'), 'change_voice');
   assert.equal(named('Search the web: which planet has the most moons?'), 'web_search');
   for (const text of ['Fix the user model in models.py', 'What is 2 + 2?', 'Create a file named hello.txt', 'Read numbers.txt']) assert.equal(toolHint(text, direct), '', text);
   assert.match(toolHint('look in my old chats', [...direct, 'chat_search']), /tool mcp__harness__chat_search to/);
+});
+
+test('points small models to the chosen folder', async () => {
+  const guard = noRepeats(dir);
+  const call = async (file: string) => JSON.stringify(await guard({ session_id: 's', transcript_path: '', cwd: dir, hook_event_name: 'PreToolUse', tool_use_id: 't', tool_name: 'Write', tool_input: { file_path: file, content: file } }, 't', { signal: new AbortController().signal }));
+  assert.equal(await call(path.join(dir, 'a.txt')), '{}');
+  assert.match(await call(path.join(dir, '..', 'year.txt')), new RegExp(`Use this path: .*${path.basename(dir)}.{1,2}year.txt`));
 });
 
 test('refuses the same call twice, unless something was changed in between', async () => {
@@ -129,6 +137,22 @@ test('refuses the same call twice, unless something was changed in between', asy
   assert.equal(await isRefused('Read', read), true);
   assert.equal(await isRefused('Edit', read), false);
   assert.equal(await isRefused('Read', read), false);
+  assert.equal(await isRefused('Edit', read), true);
+  assert.equal(await isRefused('Write', { file_path: 'a', content: 'x' }), false);
+  assert.equal(await isRefused('Write', { file_path: 'a', content: 'x' }), true);
+  assert.equal(await isRefused('Bash', { command: 'node a.js', description: 'one' }), false);
+  assert.equal(await isRefused('Bash', { command: 'node a.js', description: 'two' }), true);
+  assert.equal(await isRefused('Write', { file_path: 'a', content: 'x' }), false);
+  // Going in circles between commands does not help either.
+  for (const refused of [false, false, true]) {
+    assert.equal(await isRefused('Bash', { command: 'pwd' }), refused);
+    assert.equal(await isRefused('Bash', { command: 'ls' }), refused);
+  }
+  assert.equal(await isRefused('Write', { file_path: 'b', content: 'y' }), false);
+  assert.equal(await isRefused('Bash', { command: 'pwd' }), false);
+  // Websites are for the web tools, but programs on this computer may be tried out.
+  assert.equal(await isRefused('Bash', { command: 'curl -s https://example.com | grep x' }), true);
+  assert.equal(await isRefused('Bash', { command: 'curl http://localhost:3000' }), false);
   assert.equal(await isRefused(MORE, { name: 'chat_search', input: { query: 'x' } }), false);
   assert.equal(await isRefused(`${PREFIX}chat_search`, { query: 'x' }), true);
 });

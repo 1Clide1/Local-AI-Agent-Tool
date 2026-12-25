@@ -36,7 +36,10 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
     const build = async () => {
       const pixels = await readPixels();
       if (isGone) return;
-      const stage = createStage(screen, 34, false);
+      // Far enough away that the whole logo fits, also on a narrow phone.
+      const width = SIZE * 1.12;
+      const distance = Math.max(34, (width * screen.clientHeight) / (2 * Math.tan(Math.PI * (25 / 180)) * Math.max(1, screen.clientWidth)));
+      const stage = createStage(screen, distance, false);
       const cubes = new InstancedMesh(new BoxGeometry(0.94, 0.94, 0.94), new MeshLambertMaterial(), pixels.length);
       const light = new DirectionalLight('#ffffff', 2.4);
       light.position.set(-6, 10, 14);

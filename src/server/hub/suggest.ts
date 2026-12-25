@@ -1,83 +1,57 @@
 import { z } from 'zod';
-import type { FoundModel, Speed } from '../../shared/types.js';
+import type { FoundModel } from '../../shared/types.js';
 import { HttpStatusError } from '../web/fetcher.js';
 import { PREFERRED_PUBLISHER, checkRepo, listFiles, pageOf, partsOf, preferredFirst, searchModels, type HubFile, type HubModel } from './huggingFace.js';
 import { modelLinks } from './modelLinks.js';
+import { GPU_RESERVE_GB, bySpeed, estimateTokens, speedFor, type Machine } from './speed.js';
 
 export type ChatPurpose = 'coding' | 'finance';
-
-export interface Machine {
-  gpuGb: number;
-  ramGb: number;
-  /** The graphics chip uses the RAM, so the two do not add up. */
-  isShared?: boolean;
-  /** Only small, quick models. */
-  isLowSpec?: boolean;
-}
 
 const GIB = 1024 ** 3;
 const BILLION = 1e9;
 const MAX_SUGGESTIONS = 5;
 const MAX_FOUND = 8;
-/** Kept free on the graphics card for the conversation. */
-const GPU_RESERVE_GB = 2;
 /** Kept free in RAM for the system, the browser and the conversation. Small computers can only spare a part. */
 const ramReserveGb = (ramGb: number) => Math.min(10, ramGb * 0.6);
 /** For weak computers: larger models answer too slowly there, and smaller ones cannot use tools reliably. */
 export const SMALL = { min: 1.5 * BILLION, max: 2.5 * BILLION, count: 3 };
-/** Words per second on a laptop's processor, measured with 4 cores and DDR4: about 25 tokens for each GB that is read per token. */
-const TOKENS_PER_GB = 25;
-/** Below these many tokens per second, reading along gets tedious. */
-const FAST_TOKENS = 14;
-const MEDIUM_TOKENS = 6;
-
 /** Quantized versions that keep nearly all of the quality. Smaller ones make more mistakes, larger ones are only slower. */
 const GOOD_VERSION = /[-_.](?:UD-)?(?:I?Q4_K_[MSX]L?|IQ4_\w+|Q5_K_[MS]|Q6_K)(?:-00001-of-\d{5})?\.gguf$/i;
 /** Trained for a small format, so it loses little. Of the packings for models with three values, the engine only runs Q2_0. */
 const TRAINED_SMALL = /(?:QAD|QAT)-Q4_0\.gguf$|ternary.*-Q2_0\.gguf$/i;
 const NOT_A_CHAT_MODEL = /(?:^|\/)(?:mmproj|mtp|dflash|dspark|imatrix)|mmproj|dflash/i;
 /** Changed to ignore their safety training, made for role play, or only for reading scans. They are never suggested. */
-const UNWANTED = /un[cs]en[cs]ored|heretic|abliterat|obliterat|nsfw|role-?play|\brp\b|ocr/i;
+const UNWANTED = /un[cs]en[cs]u?o?red|heretic|heresy|unbound|unslop|derestrict|unrestrict|jailbr|jinx|abliterat|obliterat|nsfw|role-?play|\brp\b|ocr/i;
 const isTernary = (name: string) => /ternary/i.test(name);
 
-/** The share of a model that works on each word. Models with "experts" use only a part, so they stay quick in RAM. */
-function activeShare({ id, architecture = '', parameters }: HubModel): number {
-  const active = /-A(\d+(?:\.\d+)?)B\b/i.exec(id)?.[1];
-  const total = /-(\d+(?:\.\d+)?)B-A\d/i.exec(id)?.[1];
-  if (active) return Number(active) / (Number(total) || parameters / BILLION || Number(active));
-  return /moe|flint|inkling|gpt-oss/i.test(`${architecture} ${id}`) ? 0.15 : 1;
-}
-
-function speedOf(model: HubModel, bytes: number, machine: Machine): Speed {
-  const gb = bytes / GIB;
-  if (gb <= machine.gpuGb - GPU_RESERVE_GB) return 'fast';
-  const share = activeShare(model);
-  if (!machine.isLowSpec && machine.gpuGb > 0) return share < 1 ? 'medium' : 'slow';
-  const tokens = TOKENS_PER_GB / (gb * share);
-  return tokens >= FAST_TOKENS ? 'fast' : tokens >= MEDIUM_TOKENS ? 'medium' : 'slow';
-}
+/** Memory for a model and nothing else, in GB. */
+const memoryFor = ({ gpuGb, ramGb, isShared }: Machine) => (isShared ? 0 : gpuGb) + ramGb - ramReserveGb(ramGb);
 
 /** The best quantized version of a model for this computer, or nothing if no good version fits. */
 export function bestVersion(model: HubModel, files: HubFile[], machine: Machine): FoundModel | undefined {
-  const { gpuGb, ramGb, isShared } = machine;
+  const { gpuGb } = machine;
   const versions = files
     .filter((f) => (GOOD_VERSION.test(f.path) || TRAINED_SMALL.test(f.path)) && !NOT_A_CHAT_MODEL.test(f.path))
     .map((f) => ({ file: f.path, bytes: partsOf(files, f.path).reduce((sum, p) => sum + p.bytes, 0) }))
     .filter((v) => v.bytes > 0)
     .sort((a, b) => a.bytes - b.bytes);
-  const memory = (isShared ? 0 : gpuGb) + ramGb - ramReserveGb(ramGb);
+  const memory = memoryFor(machine);
   // The largest that fits on the graphics card. Elsewhere the size decides the speed, and Q4_K_M reads quickest among the small ones.
   const chosen = machine.isLowSpec || gpuGb === 0
     ? versions.find((v) => TRAINED_SMALL.test(v.file)) ?? versions.find((v) => /[-_.]Q4_K_M\.gguf$/i.test(v.file)) ?? versions[0]
     : versions.findLast((v) => v.bytes / GIB <= gpuGb - GPU_RESERVE_GB) ?? versions[0];
   if (!chosen || chosen.bytes / GIB > Math.max(memory, gpuGb - GPU_RESERVE_GB)) return undefined;
-  const { id, original, license, parameters, downloads, createdAt } = model;
+  const { id, original, license, parameters, downloads, createdAt, context, isUntested } = model;
+  const tokensPerSecond = estimateTokens(model, chosen.bytes, machine);
   return {
     repo: id,
     ...chosen,
     quantizedBy: id.split('/')[0] ?? id,
     page: pageOf(id),
-    speed: speedOf(model, chosen.bytes, machine),
+    tokensPerSecond,
+    speed: speedFor(tokensPerSecond),
+    ...(context ? { context } : {}),
+    ...(isUntested ? { isUntested } : {}),
     parameters,
     downloads,
     uploaded: createdAt.slice(0, 7),
@@ -88,12 +62,13 @@ export function bestVersion(model: HubModel, files: HubFile[], machine: Machine)
 
 const hubModelSchema: z.ZodType<HubModel[]> = z.array(z.object({
   id: z.string(), revision: z.string(), downloads: z.number(), createdAt: z.string(), architecture: z.string().optional(),
-  parameters: z.number(), topics: z.array(z.string()), original: z.string().optional(), license: z.string().optional(), isUsable: z.boolean(),
+  parameters: z.number(), topics: z.array(z.string()), original: z.string().optional(), license: z.string().optional(), isUsable: z.boolean(), isUntested: z.boolean().optional(), context: z.number().optional(),
 }));
 
-/** Searches Hugging Face, or takes the result of the last day. */
-const search = (filters: Record<string, string>, signal?: AbortSignal) =>
-  modelLinks.search(new URLSearchParams(filters).toString(), hubModelSchema, async () => (await searchModels(filters, signal)).filter((m) => m.isUsable));
+/** Searches Hugging Face, or takes the result of the last day. Also returns models that cannot run here. */
+const searchAll = (filters: Record<string, string>, signal?: AbortSignal) =>
+  modelLinks.search(new URLSearchParams({ ...filters, v: '2' }).toString(), hubModelSchema, () => searchModels(filters, signal));
+const search = async (filters: Record<string, string>, signal?: AbortSignal) => (await searchAll(filters, signal)).filter((m) => m.isUsable);
 
 /** Several people quantize the same model. This keeps one of each: the preferred publisher's, or else the most downloaded. */
 export function onePerOriginal(models: HubModel[]): HubModel[] {
@@ -126,11 +101,9 @@ async function withLinks(models: HubModel[], machine: Machine, count: number, si
   return usable.slice(0, count);
 }
 
-const SPEED_ORDER: Speed[] = ['fast', 'medium', 'slow'];
-const bySpeed = (a: FoundModel, b: FoundModel) => SPEED_ORDER.indexOf(a.speed) - SPEED_ORDER.indexOf(b.speed);
 /** Uploads that hardly anybody uses are often broken or not what their name says. */
 const MIN_DOWNLOADS = 200;
-const isSuggestible = (model: HubModel) => model.isUsable && model.parameters >= SMALL.min && model.downloads >= MIN_DOWNLOADS && !UNWANTED.test(model.id);
+const isSuggestible = (model: HubModel) => model.isUsable && !model.isUntested && model.parameters >= SMALL.min && model.downloads >= MIN_DOWNLOADS && !UNWANTED.test(model.id) && !/cyber|hack/i.test(model.id);
 const isSmall = ({ parameters }: HubModel) => parameters >= SMALL.min && parameters <= SMALL.max;
 const SMALL_SEARCH = { num_parameters: 'min:1B,max:3B' };
 
@@ -186,28 +159,64 @@ export function searchWords(description: string): string[] {
 
 const matchesOf = ({ id, topics }: HubModel, words: string[]) => words.filter((w) => id.toLowerCase().includes(w) || topics.includes(w));
 
+/** The full name of a repository, if someone typed it or pasted its address. */
+export function repoIn(description: string): string | undefined {
+  return /(?:^\s*|huggingface\.co\/)([\w-][\w.-]*\/[\w-][\w.-]*)(?=\s*$|[/?#])|huggingface\.co\/([\w-][\w.-]*\/[\w-][\w.-]*)/.exec(description)?.slice(1).find(Boolean);
+}
+
+const MAX_VERSIONS = 3;
+
+/** The repository itself if it is quantized, or else the quantized versions that others made of it, whether they run here or not. */
+async function versionsOf(repo: string, signal?: AbortSignal): Promise<HubModel[]> {
+  const [author = '', name = ''] = checkRepo(repo).split('/');
+  const itself = (await searchAll({ author, search: name }, signal)).filter((m) => m.id.toLowerCase() === repo.toLowerCase());
+  if (itself.length > 0) return itself;
+  const made = await searchAll({ topic: `base_model:quantized:${repo}` }, signal);
+  return preferredFirst(made.filter((m) => !UNWANTED.test(m.id)).sort((a, b) => b.downloads - a.downloads));
+}
+
+/** Says why a search found nothing to download, so that nobody has to guess. */
+export async function whyNothing(description: string, machine: Machine, signal?: AbortSignal): Promise<string> {
+  const other = 'Try other words, or the name of another model.';
+  const repo = repoIn(description);
+  const words = searchWords(description);
+  const known = repo ? await versionsOf(repo, signal) : (await searchAll({ search: words.join(' ') }, signal)).filter((m) => !UNWANTED.test(m.id));
+  const [first] = preferredFirst(known);
+  if (!first) return repo ? `${repo} has no quantized version on Hugging Face, or the name is wrong.` : `Hugging Face has no quantized model with that name. ${other}`;
+  const usable = known.filter((m) => m.isUsable);
+  if (usable.length === 0) return `${first.id} exists, but it cannot run here: it needs a sign-in, cannot use tools, or the engine of this app does not know its type. ${other}`;
+  const best = preferredFirst(usable)[0] ?? first;
+  const files = await listFiles(best.id, signal, best.revision);
+  const sizes = files.filter((f) => GOOD_VERSION.test(f.path) && !NOT_A_CHAT_MODEL.test(f.path)).map((f) => f.path);
+  const smallest = Math.min(...sizes.map((name) => partsOf(files, name).reduce((sum, p) => sum + p.bytes, 0)).filter((bytes) => bytes > 0));
+  if (!Number.isFinite(smallest)) return `${best.id} exists, but without a version that keeps enough quality. ${other}`;
+  return `${best.id} exists, but its smallest good version has ${(smallest / GIB).toFixed(0)} GB. ${machine.isLowSpec ? 'This computer is only quick enough for small models.' : `This computer has room for about ${Math.floor(memoryFor(machine))} GB.`} ${other}`;
+}
+
 /**
  * Quantized models by anyone for a description such as "small model that is good at math", a name, or a link.
  * The best matches come first, and among equals the preferred publisher's. If nothing matches, general models for this computer are returned.
  */
 export async function findModels(description: string, machine: Machine, signal?: AbortSignal): Promise<FoundModel[]> {
-  // Someone may paste the address or the full name of a repository.
-  const repo = /(?:^\s*|huggingface\.co\/)([\w-][\w.-]*\/[\w-][\w.-]*)(?=\s*$|[/?#])|huggingface\.co\/([\w-][\w.-]*\/[\w-][\w.-]*)/.exec(description)?.slice(1).find(Boolean);
+  const repo = repoIn(description);
   const fits = (model: HubModel) => model.isUsable && (!machine.isLowSpec || isSmall(model));
   if (repo) {
-    const [author = '', name = ''] = checkRepo(repo).split('/');
-    return withLinks((await search({ author, search: name }, signal)).filter((m) => m.id.toLowerCase() === repo.toLowerCase() && fits(m)), machine, 1, signal);
+    const versions = (await versionsOf(repo, signal)).filter(fits);
+    return withLinks(versions.slice(0, 2 * MAX_VERSIONS), machine, MAX_VERSIONS, signal);
   }
   const words = searchWords(description);
-  const size: Record<string, string> = machine.isLowSpec ? SMALL_SEARCH : {};
+  const limits: Record<string, string> = machine.isLowSpec ? SMALL_SEARCH : {};
   // The site finds names that contain all words, so every word is also looked for alone: in names and in topics.
   const filters = [
     ...(words.length > 1 ? [{ search: words.join(' ') }] : []),
     ...words.flatMap((word): Record<string, string>[] => [{ search: word }, { topic: word }]),
   ];
-  const searches = filters.map((filter) => search({ ...size, ...filter }, signal));
+  const searches = filters.map((filter) => search({ ...limits, ...filter }, signal));
   const found = [...new Map((await Promise.all(searches)).flat().filter((m) => fits(m) && isSuggestible(m)).map((m) => [m.id, m])).values()];
-  const matching = onePerOriginal(found).map((model) => ({ model, matches: matchesOf(model, words) })).filter((m) => m.matches.length > 0);
+  // Someone who asks for a size, such as 70b, does not want another one.
+  const size = words.find((word) => /^\d+(\.\d+)?b$/.test(word));
+  const matching = onePerOriginal(found).map((model) => ({ model, matches: matchesOf(model, words) })).filter((m) => m.matches.length > 0 && (!size || m.matches.includes(size)));
+  if (matching.length === 0 && size) return [];
   if (matching.length === 0) return machine.isLowSpec ? smallModels(machine, signal) : suggestModels('coding', machine, signal);
   const best = matching.sort((a, b) => b.matches.length - a.matches.length).slice(0, 2 * MAX_FOUND);
   const matchesFor = new Map(best.map(({ model, matches }) => [model.id, matches]));

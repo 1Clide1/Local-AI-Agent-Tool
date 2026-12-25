@@ -7,8 +7,8 @@ import { MODELS_DIR, loadSettings, saveSettings } from '../config.js';
 import type { Engines } from '../engines.js';
 import { HttpError } from '../httpError.js';
 import { downloadModel } from '../hub/downloadModel.js';
-import { modelDownloads } from '../hub/modelDownloads.js';
-import { findModels } from '../hub/suggest.js';
+import { modelDownloads, modelIdOf } from '../hub/modelDownloads.js';
+import { findModels, whyNothing } from '../hub/suggest.js';
 import type { Model } from '../llama/models.js';
 import { MOVED_FOLDER } from '../modelFolders.js';
 import { deleteFiles, listAllModels, planMove, storedModels, type StoredModel } from '../modelList.js';
@@ -50,7 +50,8 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   app.get('/api/models/search', async (req, res) => {
     const { q } = z.object({ q: z.string().max(200).default('') }).parse(req.query);
     const machine = await readMachine();
-    res.json(q.trim() ? await findModels(q, machine) : await recommendModels(machine));
+    const models = q.trim() ? await findModels(q, machine) : await recommendModels(machine);
+    res.json({ models, ...(models.length === 0 ? { reason: await whyNothing(q, machine) } : {}) });
   });
   app.post('/api/models/download', async (req, res) => {
     const { repo, file } = modelChoiceSchema.parse(req.body);
@@ -102,7 +103,7 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
     void installPacks(packs, model).then(async () => {
       forgetModels();
       if (!model || modelDownloads.status?.state !== 'done') return;
-      const id = path.posix.basename(model.file).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, '');
+      const id = modelIdOf(model.file);
       await startModel(id).catch((error: unknown) => console.error(`Could not start ${id}: ${errorText(error)}`));
     });
     res.status(202).end();

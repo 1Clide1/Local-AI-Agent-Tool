@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 /** A drive, the folder with all users, or one user's whole folder, in the spellings of every shell. */
@@ -81,6 +83,29 @@ async function follow(folder: string, target: string): Promise<string | undefine
 export async function isReallyInside(folder: string, target: string): Promise<boolean> {
   const real = await follow(folder, target);
   return real !== undefined && isInside(await realpath(folder), real);
+}
+
+const REDIRECT = /(^|[\s;&|(])\d?>\s*("[^"$`]+"|'[^']+'|[^\s;&|<>"'$`()*?]+)(?=\s|$|[;&|)])/g;
+
+/**
+ * Removes the parts of a command that only write a file that does not exist yet, inside the folder or the folder for temporary
+ * files. Creating a file replaces nothing, so it needs no warning.
+ */
+export function withoutNewFiles(command: string, folder: string): string {
+  const changesPlace = /\b(cd|pushd|chdir|set-location)\b/i.test(command);
+  const seen = new Set<string>();
+  return command.replace(REDIRECT, (whole, before: string, target: string) => {
+    const name = target.replace(/^["']|["']$/g, '');
+    // Git Bash has its own names for these places.
+    const real = name.replace(/^\/tmp(?=\/)/, () => os.tmpdir()).replace(/^\/([a-z])\//i, '$1:/');
+    if (name.startsWith('~') || (changesPlace && !path.isAbsolute(real))) return whole;
+    const file = path.resolve(folder, real);
+    const isOrdinary = (isInside(folder, file) || isInside(os.tmpdir(), file)) && !SECRET_FILE.test(file);
+    // The second time, the first one has made it.
+    if (!isOrdinary || existsSync(file) || seen.has(file)) return whole;
+    seen.add(file);
+    return before;
+  });
 }
 
 /** Folders of the system and of programs. Hidden files, such as .bashrc, and short names, such as PROGRA~1, count too. */

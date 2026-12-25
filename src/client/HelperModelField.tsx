@@ -1,0 +1,33 @@
+import { helperLimit, helperModels, type AgentSettings } from '../shared/agents.js';
+import type { Status } from '../shared/types.js';
+
+interface Props {
+  agents: AgentSettings;
+  status: Status;
+  onChange: (agents: AgentSettings) => void;
+}
+
+/** Which model the sub-agents use. A small second one is quicker, and makes more mistakes. */
+export function HelperModelField({ agents, status, onChange }: Props) {
+  const { settings, models } = status;
+  if (helperLimit(settings) === 0) return null;
+  const main = status.engine === 'chat' ? status.model.id ?? settings.lastModel : settings.lastModel;
+  const choices = helperModels(models, settings, main);
+  const chosen = choices.some((m) => m.id === agents.helperModel) ? agents.helperModel : '';
+  return (
+    <label className="field">
+      <span>
+        Model of the sub-agents
+        <p className="small muted">
+          {choices.length > 0
+            ? 'The same model gives the best results. A small one of its own answers faster and leaves less room for the main model, which gets slower. Changing this loads the model again.'
+            : 'They use the model of the main agent. For another one, download a chat model of up to 3.5 GB. It has to fit on the graphics card next to the main model.'}
+        </p>
+      </span>
+      <select value={chosen} disabled={choices.length === 0 || !!status.mission} onChange={(e) => onChange({ ...agents, helperModel: e.target.value || undefined })}>
+        <option value="">Same as the main agent (recommended)</option>
+        {choices.map((m) => <option key={m.id} value={m.id}>{m.id}{m.tokensPerSecond ? `, ${m.tokensPerSecond} tokens per second` : ''}</option>)}
+      </select>
+    </label>
+  );
+}

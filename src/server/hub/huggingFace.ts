@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CONTEXT } from '../../shared/types.js';
 import { downloadReliably } from '../web/fetcher.js';
-import { SUPPORTED_ARCHITECTURES } from './architectures.js';
+import { SUPPORTED_ARCHITECTURES, UNTESTED_ARCHITECTURES } from './architectures.js';
 
 const SITE = 'https://huggingface.co';
 const CHECK_TIMEOUT_MS = 15_000;
@@ -42,6 +42,10 @@ export interface HubModel {
   license?: string;
   /** It can chat, has a place for tools in its format, runs in this app's engine, and needs no sign-in. */
   isUsable: boolean;
+  /** Nobody tried this type of model in the app. */
+  isUntested?: boolean;
+  /** Tokens that it was made to keep in mind, or 0 if unknown. */
+  context?: number;
 }
 
 export interface HubFile {
@@ -84,10 +88,12 @@ export function parseModels(answer: unknown): HubModel[] {
     topics: tags.filter((t) => /^[\p{L}\d][\p{L}\d -]*$/u.test(t)).map((t) => t.toLowerCase()).slice(0, 30),
     original: tagValue(tags, 'base_model:quantized:'),
     license: tagValue(tags, 'license:'),
+    context: gguf?.context_length ?? 0,
+    ...(UNTESTED_ARCHITECTURES.has(gguf?.architecture ?? '') ? { isUntested: true } : {}),
     isUsable:
       gated === false &&
       (!task || CHAT_TASKS.includes(task)) &&
-      SUPPORTED_ARCHITECTURES.has(gguf?.architecture ?? '') &&
+      (SUPPORTED_ARCHITECTURES.has(gguf?.architecture ?? '') || UNTESTED_ARCHITECTURES.has(gguf?.architecture ?? '')) &&
       // The app gives every model at least this much. Models that were trained for less lose track.
       (gguf?.context_length ?? 0) >= CONTEXT.min &&
       /\btools\b/.test(gguf?.chat_template ?? ''),
@@ -109,7 +115,7 @@ export async function latestRevision(repo: string, signal?: AbortSignal): Promis
   return revisionSchema.parse(JSON.parse(body)).sha;
 }
 
-const fileUrl = (repo: string, revision: string, file: string) => `${SITE}/${repo}/resolve/${revision}/${file}`;
+export const fileUrl = (repo: string, revision: string, file: string) => `${SITE}/${repo}/resolve/${revision}/${file}`;
 
 /** Model files of a repository. Files without a checksum are left out, because they could not be verified. */
 export async function listFiles(repo: string, signal?: AbortSignal, revision?: string): Promise<HubFile[]> {

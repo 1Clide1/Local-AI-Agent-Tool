@@ -5,6 +5,7 @@ import { SYSTEM, programName, type System } from '../platform.js';
 import { MODELS_DIR, ROOT, ffmpegPath, llamaServerPath, mediaServerPath, whisperPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { isModelInstalled } from '../media/mediaModels.js';
+import { SPEAKER_FOLDER, findSpeaker } from '../speech/speaker.js';
 import { SPEECH_FOLDER, speechAvailable } from '../speech/whisper.js';
 
 export interface Archive {
@@ -106,8 +107,8 @@ export interface ModelFile {
   /** Path in the repository. */
   path: string;
   to: string;
-  /** Shrinks the download to this file with stable-diffusion.cpp and then deletes the download. */
-  convertTo?: string;
+  /** For small files, whose fingerprints Hugging Face does not list. */
+  known?: { revision: string; bytes: number; sha256: string };
 }
 
 export interface Pack extends Omit<SetupPack, 'isInstalled' | 'blocked'> {
@@ -118,9 +119,26 @@ export interface Pack extends Omit<SetupPack, 'isInstalled' | 'blocked'> {
   isInstalled: () => boolean;
 }
 
+/** The files of the voice model, with the fingerprints of the version that was tested. */
+const KITTEN: [name: string, bytes: number, sha256: string][] = [
+  ['model.int8.onnx', 24_370_878, '0ba1e21eda9c8bcc4a70ada7e0d27fefc9ba775aaa037547248ec71f9a3d9b7d'],
+  ['tokens.txt', 1_064, '934a4188addc7665dd3410256bb622169242357fbb99d840d9351209b486dabb'],
+  ['voices.bin', 3_276_800, 'd520519c4a3519d44fcfcd943ed0b1e3c5da5cee0eea501d922fac1a93cd24dc'],
+  ['espeak-ng-data/phondata', 550_424, '4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3'],
+  ['espeak-ng-data/phonindex', 39_074, '3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4'],
+  ['espeak-ng-data/phontab', 55_796, '886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6'],
+  ['espeak-ng-data/intonations', 2_040, '3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc'],
+  ['espeak-ng-data/en_dict', 166_944, '71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35'],
+  ['espeak-ng-data/lang/gmw/en', 140, '4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83'],
+  ['espeak-ng-data/lang/gmw/en-US', 257, '41534c2a22df5dd4f1052ff9e1a33a3ea7bff5a26b5c02bdad5ba8ddb7524704'],
+  ['espeak-ng-data/lang/gmw/en-GB-x-rp', 249, 'd0625af7f58561b1b8cf96fd7f93eee6553bcb3eadb9020ae0757bf96e5115e5'],
+];
+
 const file = (folder: string, repo: string, filePath: string): ModelFile => ({ repo, path: filePath, to: path.join(MODELS_DIR, folder, path.posix.basename(filePath)) });
 const media = (repo: string, filePath: string) => file(MEDIA_FOLDER, repo, filePath);
 const WAN = 'FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers';
+/** The same model in the format of the engine, made by a maintainer of it. */
+const WAN_GGUF = 'Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF';
 const LTX = 'unsloth/LTX-2.3-GGUF';
 
 export const PACKS: Record<PackId, Pack> = {
@@ -132,6 +150,11 @@ export const PACKS: Record<PackId, Pack> = {
     id: 'voice', name: 'Voice input', detail: 'Turns English speech into text with Whisper', sizeGb: 0.2, licenses: [],
     engines: ['whisper'], files: [file(SPEECH_FOLDER, 'ggerganov/whisper.cpp', 'ggml-small.en-q5_1.bin')], isInstalled: speechAvailable,
   },
+  speaker: {
+    id: 'speaker', name: 'Spoken answers', detail: 'Kitten TTS reads answers aloud, with a female or a male voice', sizeGb: 0.03, licenses: [{ name: 'Kitten TTS (Apache 2.0)', url: 'https://github.com/KittenML/KittenTTS' }, { name: 'eSpeak NG (GPL 3.0)', url: 'https://github.com/espeak-ng/espeak-ng' }],
+    engines: [], isInstalled: () => findSpeaker() !== undefined,
+    files: KITTEN.map(([name, bytes, sha256]) => ({ repo: 'csukuangfj2/kitten-nano-en-v0_8-int8', path: name, to: path.join(MODELS_DIR, SPEAKER_FOLDER, name), known: { revision: '90dfe12687f7822a90e5afc5931b536ba6caf22a', bytes, sha256 } })),
+  },
   image: {
     id: 'image', gpuGb: 8, systems: ['windows'], name: 'Pictures', detail: 'Z-Image Turbo, about 15 seconds for a picture', sizeGb: 9, licenses: [{ name: 'Z-Image Turbo', url: 'https://huggingface.co/unsloth/Z-Image-Turbo-GGUF' }],
     engines: ['media'], isInstalled: () => isModelInstalled('image'),
@@ -141,11 +164,20 @@ export const PACKS: Record<PackId, Pack> = {
       media('Comfy-Org/z_image_turbo', 'split_files/vae/ae.safetensors'),
     ],
   },
+  reference: {
+    id: 'reference', gpuGb: 8, systems: ['windows'], name: 'Reference pictures', detail: 'FLUX.2 klein changes your pictures, or keeps a person, thing or style from them', sizeGb: 8, licenses: [{ name: 'FLUX.2 klein 4B (Apache 2.0)', url: 'https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF' }],
+    engines: ['media'], isInstalled: () => isModelInstalled('reference'),
+    files: [
+      media('unsloth/FLUX.2-klein-4B-GGUF', 'flux-2-klein-4b-Q8_0.gguf'),
+      media('unsloth/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf'),
+      media('Comfy-Org/flux2-klein-4B', 'split_files/vae/flux2-vae.safetensors'),
+    ],
+  },
   silentVideo: {
-    id: 'silentVideo', gpuGb: 8, systems: ['windows'], name: 'Video without sound', detail: 'FastWan 2.2, about 2 minutes for a video', sizeGb: 16, licenses: [{ name: 'FastWan 2.2', url: `https://huggingface.co/${WAN}` }],
+    id: 'silentVideo', gpuGb: 8, systems: ['windows'], name: 'Video without sound', detail: 'FastWan 2.2, about 2 minutes for a video', sizeGb: 12, licenses: [{ name: 'FastWan 2.2', url: `https://huggingface.co/${WAN}` }],
     engines: ['media', 'ffmpeg'], isInstalled: () => isModelInstalled('silentVideo'),
     files: [
-      { ...media(WAN, 'transformer/diffusion_pytorch_model.safetensors'), convertTo: path.join(MODELS_DIR, MEDIA_FOLDER, 'fastwan_ti2v_5b_q8_0.gguf') },
+      { ...media(WAN_GGUF, 'FastWan2.2-TI2V-5B-q8_0.gguf'), to: path.join(MODELS_DIR, MEDIA_FOLDER, 'fastwan_ti2v_5b_q8_0.gguf') },
       media('city96/umt5-xxl-encoder-gguf', 'umt5-xxl-encoder-Q5_K_M.gguf'),
       media('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors'),
     ],

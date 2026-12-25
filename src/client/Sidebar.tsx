@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import type { ChatSummary, Status } from '../shared/types.js';
 import { ContextMeter } from './ContextMeter.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { RecycleBinButton } from './RecycleBinButton.js';
 
-export type View = 'chat' | 'library' | 'settings' | 'recycle';
+export type View = 'chat' | 'agents' | 'library' | 'settings' | 'recycle';
 
 interface Props {
   status?: Status;
@@ -19,6 +20,7 @@ interface Props {
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
   onRemoveChat: (id: string) => void;
+  onRenameChat: (id: string, title: string) => void;
   onBinEmptied: () => void;
   onError: (e: Error) => void;
 }
@@ -39,7 +41,9 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
 }
 
 /** Pages, recent chats, downloads, and what the context and the computer are doing. */
-export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onBinEmptied, onError }: Props) {
+export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onBinEmptied, onError }: Props) {
+  const isAgents = view === 'agents';
+  const [renaming, setRenaming] = useState<string>();
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
   return (
     <nav className="side">
@@ -47,18 +51,38 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
         <img src="icon.svg" alt="" width="40" height="40" />
         Local AI Agent
       </div>
-      <button onClick={onNewChat}>New chat</button>
+      <button onClick={onNewChat}>{isAgents ? 'New goal' : 'New chat'}</button>
       <button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}>Saved pages</button>
       <RecycleBinButton isOpen={view === 'recycle'} onOpen={() => onView('recycle')} onEmptied={onBinEmptied} onError={onError} />
       <button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}>Settings</button>
-      <h2>Recents</h2>
+      <h2>{isAgents ? 'Agent history' : 'Recents'}</h2>
       <div className="recents">
         {chats.map((c) => (
-          <div key={c.id} className={view === 'chat' && openChat === c.id ? 'row on' : 'row'}>
-            <button title={c.title} onClick={() => onOpenChat(c.id)}>
-              {notes[c.id] && <span className="small note">{notes[c.id]} </span>}
-              {c.title}
-            </button>
+          <div key={c.id} className={(view === 'chat' || isAgents) && openChat === c.id ? 'row on' : 'row'}>
+            {renaming === c.id ? (
+              <input
+                autoFocus
+                aria-label="New name"
+                defaultValue={c.title}
+                maxLength={80}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') e.currentTarget.value = c.title;
+                  if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const title = e.currentTarget.value.trim();
+                  setRenaming(undefined);
+                  if (title && title !== c.title) onRenameChat(c.id, title);
+                }}
+              />
+            ) : (
+              <button title={c.title} onClick={() => onOpenChat(c.id)} onDoubleClick={() => setRenaming(c.id)}>
+                {notes[c.id] && <span className="small note">{notes[c.id]} </span>}
+                {c.title}
+              </button>
+            )}
+            <button className="remove" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}>✎</button>
             <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}>✕</button>
           </div>
         ))}

@@ -17,7 +17,7 @@ interface Props {
   onDraft: (text: string) => void;
   onAttachments: (attachments: Attachment[]) => void;
   onUpload: (files: File[]) => void;
-  onSend: (text?: string) => void;
+  onSend: (text?: string, isSpoken?: boolean) => void;
   onStop: () => void;
   onMediaSettings: (settings: MediaSettings) => void;
   onBackToChat: () => void;
@@ -33,10 +33,10 @@ export function Composer(props: Props) {
   /** The message has to wait for the current answer or for the model to load. */
   const mustWait = isBusy || status?.model.state === 'starting';
 
-  const onSpoken = (said: string, sendNow: boolean) => {
+  const onSpoken = (said: string) => {
     const text = draft.trim() ? `${draft.trimEnd()} ${said}` : said;
-    onDraft(text); // stays in the box if it cannot be sent yet
-    if (sendNow) onSend(text);
+    onDraft(text); // stays in the box if it cannot be sent
+    onSend(text, true);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

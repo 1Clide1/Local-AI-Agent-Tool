@@ -7,7 +7,7 @@ import { modelDirs } from '../modelFolders.js';
 import { must } from '../../shared/must.js';
 
 /** Video has two models: a quick one, and one that makes the sound together with the picture. */
-export type MediaModel = 'image' | 'silentVideo' | 'soundVideo';
+export type MediaModel = 'image' | 'reference' | 'silentVideo' | 'soundVideo';
 
 /** A file can be on any drive that the user moved models to. */
 function locate(file: string): string {
@@ -21,6 +21,12 @@ const FILES: Record<MediaModel, Record<string, string>> = {
     '--diffusion-model': 'z-image-turbo-Q6_K.gguf',
     '--llm': 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
     '--vae': 'ae.safetensors',
+  },
+  // Made for changing pictures and for keeping what is on them.
+  reference: {
+    '--diffusion-model': 'flux-2-klein-4b-Q8_0.gguf',
+    '--llm': 'Qwen3-4B-Q4_K_M.gguf',
+    '--vae': 'flux2-vae.safetensors',
   },
   silentVideo: {
     '--diffusion-model': 'fastwan_ti2v_5b_q8_0.gguf',
@@ -36,7 +42,7 @@ const FILES: Record<MediaModel, Record<string, string>> = {
   },
 };
 
-export const MODEL_NAMES: Record<MediaModel, string> = { image: 'Z-Image Turbo', silentVideo: 'FastWan 2.2', soundVideo: 'LTX-2.3' };
+export const MODEL_NAMES: Record<MediaModel, string> = { image: 'Z-Image Turbo', reference: 'FLUX.2 klein', silentVideo: 'FastWan 2.2', soundVideo: 'LTX-2.3' };
 
 /** The files of a model that are on this computer. */
 export function modelFiles(model: MediaModel): string[] {
@@ -56,7 +62,7 @@ export function modelArgs(model: MediaModel): string[] {
 /** Whether the engine and every file of a model are on this computer. */
 export function isModelInstalled(model: MediaModel): boolean {
   // FFmpeg turns the engine's videos into files that browsers can play.
-  if (model !== 'image' && !existsSync(ffmpegPath())) return false;
+  if (model !== 'image' && model !== 'reference' && !existsSync(ffmpegPath())) return false;
   return existsSync(mediaServerPath()) && Object.values(FILES[model]).every((file) => existsSync(locate(file)));
 }
 
@@ -68,11 +74,15 @@ const IMAGE_SIZES: Record<Shape, [number, number]> = { square: [1024, 1024], wid
 const VIDEO_SIZES: Record<'silentVideo' | 'soundVideo', [number, number]> = { silentVideo: [832, 480], soundVideo: [768, 512] };
 
 /** The request for one picture or video. All models are distilled, so their steps and guidance are fixed. */
-export function mediaRequest(model: MediaModel, prompt: string, settings: MediaSettings): Record<string, unknown> {
+export function mediaRequest(model: MediaModel, prompt: string, settings: MediaSettings, references: Buffer[] = []): Record<string, unknown> {
   const guidance = { txt_cfg: 1 };
   if (model === 'image') {
     const [width, height] = IMAGE_SIZES[settings.image.shape];
     return { prompt, width, height, seed: -1, sample_params: { sample_steps: 8, guidance }, output_format: 'png' };
+  }
+  if (model === 'reference') {
+    const [width, height] = IMAGE_SIZES[settings.image.shape];
+    return { prompt, width, height, seed: -1, ref_images: references.map((image) => image.toString('base64')), sample_params: { sample_method: 'euler', sample_steps: 4, guidance }, output_format: 'png' };
   }
   const { shape, seconds } = settings.video;
   const [long, short] = VIDEO_SIZES[model];
@@ -96,4 +106,10 @@ export function mediaRequest(model: MediaModel, prompt: string, settings: MediaS
     output_format: 'avi',
     output_compression: 100, // the best quality
   };
+}
+
+/** The small language model that belongs to the picture model. It can also chat, so it reads descriptions too. */
+export function readerFile(): string | undefined {
+  const file = locate(must(FILES.image['--llm'], 'text model'));
+  return existsSync(file) ? file : undefined;
 }

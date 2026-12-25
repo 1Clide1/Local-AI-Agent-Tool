@@ -30,5 +30,5 @@ export async function downloadModel(repo: string, file: string, signal?: AbortSi
   const free = await freeBytes();
   if (!hasRoom(bytes, free)) throw new Error(`${roomNeeded(bytes)}, and ${(free / GB).toFixed(1)} GB is free.`);
   if (modelDownloads.isBusy) throw new Error('Another model is still being downloaded.');
-  void modelDownloads.start(path.posix.basename(file), parts, path.join(MODELS_DIR, path.posix.basename(repo)));
+  void modelDownloads.start(path.posix.basename(file), parts, path.join(MODELS_DIR, path.posix.basename(repo)), repo);
 }

@@ -32,3 +32,10 @@ jobs:
           name: demo-${{ matrix.os }}
           path: demo
           if-no-files-found: ignore
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and check its limits
+        run: sh scripts/try-docker.sh

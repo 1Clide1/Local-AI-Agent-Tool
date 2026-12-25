@@ -1,0 +1,51 @@
+# Local AI Agent on a server, reachable only from your own devices through Tailscale. Steps: docs/SERVER.md
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: ai-agent
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ai-agent
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: 'true'
+      TS_SERVE_CONFIG: /config/serve.json
+      # The network of Tailscale stays inside this container, so agents cannot reach your other devices.
+      TS_USERSPACE: 'true'
+      # Optional. Without a key, `docker compose logs tailscale` shows a link to sign in.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./docker/tailscale:/config:ro
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  app:
+    build: .
+    image: local-ai-agent
+    init: true
+    restart: unless-stopped
+    depends_on: [tailscale]
+    # Shares the address of Tailscale, which passes requests on. No port of the server is opened.
+    network_mode: service:tailscale
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 512
+    tmpfs:
+      - /tmp:mode=1777
+      - /home/node:uid=1000,gid=1000,mode=0700
+    volumes:
+      - data:/app/.harness
+      - models:/app/models
+      - engines:/app/vendor
+      - creations:/app/creations
+      # The only folder of the agents. Never add your home folder or /var/run/docker.sock here.
+      - projects:/projects
+
+volumes:
+  tailscale:
+  data:
+  models:
+  engines:
+  creations:
+  projects:

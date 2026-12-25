@@ -1,5 +1,19 @@
 # Local AI Agent
 
+## New in version 1.2.0
+
+- **Agents:** a main agent with up to three sub-agents works on a goal until it is reached and checked.
+- **Voice:** speak in every message box, and let answers be read aloud.
+- **Memory:** chats and agents remember what matters about you, on your computer only.
+- **Phones:** use the app on your computer from an iPhone or Android phone, with a password and a private connection.
+- **Servers:** run it on a home server, a rented server or in Docker. See [Run it on a server](#run-it-on-a-server).
+- **App window:** the app opens in its own window, keeps its files and starts faster.
+- **Safer web:** pages open in a locked-in browser, and more private addresses are blocked.
+
+[Everything that changed](CHANGELOG.md)
+
+## What it is
+
 Chat, write code, search the web, and make pictures and videos with AI models that run on your own PC.
 No account, no subscription, and nothing you type leaves your computer unless you allow a web search.
 
@@ -7,7 +21,7 @@ No account, no subscription, and nothing you type leaves your computer unless yo
 
 *Waiting time is cut in this recording.*
 
-[How it works](#how-it-works) · [Start in 4 steps](#start-in-4-steps) · [Use the features](#use-the-features) · [What it can do](#what-it-can-do) ·
+[How it works](#how-it-works) · [Start in 4 steps](#start-in-4-steps) · [Use the features](#use-the-features) · [Run it on a server](#run-it-on-a-server) · [What it can do](#what-it-can-do) ·
 [What it cannot do](#what-it-cannot-do) · [Models](#models) · [Safety](#safety) · [Problems](#problems) · [Technical details](docs/DETAILS.md)
 
 ## How it works
@@ -60,7 +74,7 @@ Run `sh start.sh` in the folder. Chat, code and web are made for it. There was n
 
 #### On every system
 
-This installs what the app needs and opens it in your browser at http://localhost:4317. If Node.js is missing, it helps you get it.
+This installs what the app needs and opens it in its own window. It needs Chrome or Edge for that. The address is http://localhost:4317. If Node.js is missing, it helps you get it.
 Where a feature has no ready-made download for your system, the setup links to the official instructions. Keep the terminal open for now.
 
 ### 2. Pick a model and click Download
@@ -87,7 +101,7 @@ Wait until the dot at the top is green. Large models take about 40 seconds. Then
 ![The question after the first answer](docs/media/offer.webp)
 
 After the first answer, the app asks this once. If you choose **Save to desktop**, a double-click on the shortcut starts everything
-from then on, in its own window and without a terminal. If the app already runs, the shortcut just opens it.
+from then on, without a terminal. If the app already runs, the shortcut just opens it. In a browser tab, **Open the app window** at the top leads there.
 
 **To stop,** close the app's window with X. That also stops the model and frees the memory. If you use a browser tab instead, click
 **Settings → Turn off**, or press Ctrl+C in the terminal.
@@ -100,6 +114,53 @@ from then on, in its own window and without a terminal. If the app already runs,
 
 Reading, writing, commands and the web all ask first. "Ask again in 10 minutes" lets it work until then, and Settings
 changes that time from "every time" to 24 hours. Deleting, overwriting and other risky actions always ask, and no setting turns that off.
+
+### Agents
+
+The **Agents** tab works on a goal by itself, for as long as it takes. A main agent makes a plan, hands parts to sub-agents, checks the results and goes on.
+
+1. Open **Agents** at the top, next to Chat. The first time, answer one question: may they do everyday things without asking? With "No", one answer covers a
+   whole kind of action until the work ends. Settings has a switch for every kind.
+2. Describe the goal and choose a folder. You can add a command that must succeed, such as `npm test`.
+3. Do something else. They go on when you close the page, and call you when they need you or are done.
+
+- **Critical actions always ask,** whatever you chose: deleting, replacing, installing, publishing, and buttons on websites that send or buy something.
+- **How many sub-agents** work at once depends on your computer: up to 3 with an 8 GB graphics card, 2 without one, and none on weak laptops, where the main agent works alone.
+- **The browser** is a window of its own that you can watch. If a website needs a login, the agents ask and you sign in yourself. They never see your password.
+- **A goal only counts as reached** after a second look found proof.
+- **Pictures and videos:** the main agent can make them for a goal. Everything else pauses for one to two minutes, because the models do not fit on the graphics card together.
+- **Undo changes** brings the folder back to before any round.
+- **Practice trading:** the main agent can buy and sell crypto with pretend money at live Kraken prices, inside limits that you set. Real orders are not possible.
+
+Everything the agents did is in **Settings > Agents > What the agents did**.
+
+### Voice
+
+Press the microphone in any message box, in Chat or Agents, on the computer or the phone, and speak. The recording ends when you press the button again, press
+Enter, or are quiet for five seconds. It is then sent by itself, or waits in the queue while the model works.
+
+The app can also **answer aloud**. It offers this after your first spoken message. You can choose a female voice, a male voice, or SAM, the robot voice from 1982, in
+**Settings > Voice** or by asking for another voice in the chat. This runs on the processor, also on weak computers. Voice input understands English.
+
+### Memory
+
+Chats and agents share short notes about you and your projects, such as "prefers short answers". Tell the model to remember something, or it does so by itself and
+says so. When you empty the recycle bin, your own words from those chats are kept in short form. All of it stays on your computer, takes at most 5 MB, and never holds
+passwords. **Settings > General > Memory** shows every note, removes them, and turns the memory off.
+
+### Notifications
+
+**Settings > Notifications** tells you when an action needs your approval or the work is done, with a soft sound, also when the app is in the background.
+
+### On your phone
+
+The phone shows the app that runs on your computer, so **the computer has to be on with the app started**. The phone cannot start or stop it. If the
+computer is off, the phone says so and opens the app by itself once it is back.
+
+1. Install [Tailscale](https://tailscale.com/download) on the computer and the phone, with the same account.
+2. In the app on the computer, open **Settings > Phone and remote** and set a password.
+3. On the computer, run `tailscale serve --bg 4317`. Add the address it shows in the same section, without `https://`.
+4. Open the address on the phone, and put it on the home screen: **Share > Add to Home Screen** on an iPhone, or **Install app** in the menu of Chrome.
 
 ### Links
 
@@ -169,6 +230,34 @@ The `>_` button above the chat shows it like a classic terminal, with animations
   animations take turns, and a new one comes after ten minutes of use. Animations run at 60 pictures
   per second at most, and the app offers 30 if they are slow. Settings turns them off.
 
+## Run it on a server
+
+| Where | Works | Good to know |
+| --- | --- | --- |
+| **Your own PC** (localhost) | Yes, best | Every feature. Your phone can use it too |
+| **Home server** with Ubuntu, Debian or Windows Server | Yes | A graphics card makes it quick. Without one, use small models |
+| **Docker**, on any Linux server | Yes, new | One command. Agents are locked into a container. No browser window, pictures or videos |
+| **Hostinger VPS** and other rented servers | Yes, slowly | No graphics card, and limits on the processor. See below |
+| Heroku, Vercel, Netlify, normal web hosting | No | They stop long-running programs or cannot store large models |
+
+**Docker and Tailscale,** the shortest way:
+
+```bash
+git clone https://github.com/1Clide1/qwen-harness.git && cd qwen-harness
+docker compose up -d --build
+docker compose logs tailscale                                       # open the link to sign in
+docker compose exec app node dist/server/access/setPassword.js      # password and address
+docker compose restart app
+```
+
+No port of the server is opened. Only devices in your own Tailscale account reach the app, and they still need the password.
+
+**Hostinger, before you pay for it:** VPS plans have no graphics card, so only models with about 2 billion parameters are usable. Hostinger also
+[slows a VPS down](https://www.hostinger.com/support/6899741-what-is-the-cpu-use-limit-for-vps) when the processor is busy for more than 180
+minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web hosting plans do not work at all.
+
+**[All steps for servers, and what protects them](docs/SERVER.md)**
+
 ## What it can do
 
 | | |
@@ -237,6 +326,7 @@ Turns itself on for computers with less than 12 GB of RAM and no graphics card o
 - **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
 - **Lighter animations** that pause while the model works.
 - Pictures and videos are off, because they need an NVIDIA card.
+- **Agents:** the main agent works alone, without sub-agents, browser and trading. Short goals in small folders work best. What a computer cannot do is grey, and says why.
 
 Small models answer simple questions and do short file tasks, but they make more mistakes and get lost in large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
 The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.
@@ -246,6 +336,8 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
 - **Everything asks first,** and deleting, replacing or moving files always asks, whatever the settings say.
 - **Commands that could ruin the computer are refused,** such as formatting a drive. This works by recognising known commands, so
   still read a command before you allow it.
+- **Websites are kept at a distance.** Pages open in a browser with its security sandbox on, without your cookies, downloads, or access to your home network
+  and this app. Text from websites is treated as information, never as orders.
 - **Your data stays here.** The app only listens on this computer, and recordings are deleted once they are text.
 - **Deleted chats** stay in the recycle bin for 48 hours.
 
@@ -263,7 +355,7 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
 | No pictures or video buttons | Download them in **Settings → Features on this computer**. They need an NVIDIA card with 8 GB |
 | The page says the app is off | Click **Start the harness**, use the desktop shortcut, or run `npm start` |
 
-To use another browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge` before `npm start`.
+To open the app in a tab of a certain browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge` before `npm start`.
 
 ## Technical details
 

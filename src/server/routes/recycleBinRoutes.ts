@@ -1,12 +1,14 @@
 import type { Express } from 'express';
-import type { RecycleBin } from '../../shared/types.js';
+import type { Chat, RecycleBin } from '../../shared/types.js';
 import { chatFilesBytes, removeChatFiles } from '../chats/chatFiles.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import { HttpError } from '../httpError.js';
 
 /** Deleted chats: list, restore, and delete for good together with their files. */
-export function addRecycleBinRoutes(app: Express, chats: ChatStore): void {
+export function addRecycleBinRoutes(app: Express, chats: ChatStore, onRemove: (chat: Chat) => void): void {
   const removeForGood = async (id: string) => {
+    const chat = await chats.recycledChat(id);
+    if (chat) onRemove(chat);
     await chats.removeRecycled(id);
     await removeChatFiles(id);
   };

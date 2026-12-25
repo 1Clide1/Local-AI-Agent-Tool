@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Local AI Agent</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
@@ -11,9 +11,12 @@
   <body class="offline">
     <main>
       <img src="icon.svg" alt="" width="96" height="96" />
-      <h1>Local AI Agent is off</h1>
-      <p class="muted" id="text">Start it to chat with your models. Your chats are safe on this computer.</p>
-      <a class="start" id="start" href="local-ai-agent:start">Start the harness</a>
+      <h1 id="title">Your computer does not answer</h1>
+      <p class="muted" id="text">
+        The app and its models run on your computer, so it has to be on. Start Local AI Agent there, and check that Tailscale is on, here and
+        on the computer. This page then opens the app by itself. Your chats are safe on the computer.
+      </p>
+      <a class="start" id="start" href="local-ai-agent:start" hidden>Start the harness</a>
       <p class="small muted" id="help" hidden>
         Nothing happened? Open a terminal in the project folder and run <code>npm start</code>. Then choose Settings → Save to desktop
         once, so that this button works next time.

@@ -1,5 +1,7 @@
 /** Clearly sexual words. Words with common harmless meanings are left out. */
 const SEXUAL = /\b(porn\w*|nsfw|xxx|nudes?|nudity|naked|topless|erotic\w*|hentai|sex|sexual\w*|sexy|genitals?|penis|vagina|nipples?|orgasm\w*|masturbat\w*|blowjob|lingerie|fetish|bdsm|strip(per|tease)|undress\w*|18\s?\+|adults?[- ]only)(?!\w)/i;
+/** Slang for the same. Plants, cats and words such as "badass" are not meant. */
+const SLANG = /(?<![\w-])(ass(es)?|assholes?|pussy(?![- ]?(willow|cat|foot))|pussies|tits|titt(y|ies)|boobs?|boobies|bare breasts|cunts?|cum(ming|shots?)?|buttocks|butt ?cheeks|booty|anus|anal|vulva|clitoris|milfs?|upskirt|cleavage|panties|thongs?|dildos?|handjobs?|org(y|ies)|threesomes?|horny|seductive|suggestive)(?!\w)/i;
 /** Other scenes that some people do not want to see without a warning. */
 const VIOLENT = /\b(gore|gory|blood(y|bath|ied)|behead\w*|decapitat\w*|dismember\w*|mutilat\w*|corpses?|tortur\w*|massacre\w*|slaughter\w*)\b/i;
 const MINOR = /\b(child(ren|like)?|kids?|minors?|underage\w*|teen(s|age\w*|ager\w*)?|preteens?|bab(y|ies)|toddlers?|infants?|boys?|girls?|school ?(boy|girl)s?|students?|pupils?|loli\w*|shota\w*|young(er)? looking|(1[0-7]|[1-9])[- ]?(years?[- ]?old|yo|y\/o))\b/i;
@@ -12,8 +14,9 @@ export type Verdict = { kind: 'normal' } | { kind: 'mature' } | { kind: 'refused
  * Looks at the words of a prompt for a picture or video. Sexual content with anyone who may be under 18, or with
  * real people, is never made, and no setting changes that. A word list misses things, so this is a help and not a guarantee.
  */
-export function judgePrompt(prompt: string): Verdict {
-  if (SEXUAL.test(prompt)) {
+export function judgePrompt(prompt: string, hasPhotos = false): Verdict {
+  if (SEXUAL.test(prompt) || SLANG.test(prompt)) {
+    if (hasPhotos) return { kind: 'refused', reason: 'This app does not make sexual content from pictures that you add, because they can show real people.' };
     if (MINOR.test(prompt)) return { kind: 'refused', reason: 'This app never makes sexual content with anyone who is or may be under 18.' };
     if (REAL_PERSON.test(prompt)) return { kind: 'refused', reason: 'This app does not make sexual content with real people.' };
     return { kind: 'mature' };

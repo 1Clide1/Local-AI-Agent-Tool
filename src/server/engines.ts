@@ -1,4 +1,5 @@
 import type { EngineId, MediaKind, MediaSettings } from '../shared/media.js';
+import { HELPER_CONTEXT, helperModels } from '../shared/agents.js';
 import type { Settings, Status } from '../shared/types.js';
 import { contextFor } from '../shared/types.js';
 import type { LlamaServer } from './llama/llamaServer.js';
@@ -26,6 +27,8 @@ export class Engines {
     private readonly media: Media,
     private readonly installed: () => Promise<Model[]>,
     private readonly settings: () => Settings,
+    /** Runs a small model for the sub-agents, if the user chose one. */
+    readonly helper?: Chat,
   ) {}
 
   /** The active engine and the model it runs. */
@@ -40,7 +43,19 @@ export class Engines {
     await this.stop();
     if (signal?.aborted) return;
     this.active = 'chat';
+    // The small one goes first, because the engine then fits the large one into what is left.
+    await this.startHelper(model, signal);
+    if (signal?.aborted) return;
     this.chat.start(model, contextFor(model, this.settings()));
+  }
+
+  private async startHelper(main: Model, signal?: AbortSignal): Promise<void> {
+    const { helper } = this;
+    const settings = this.settings();
+    const model = helperModels(await this.installed(), settings, main.id).find((m) => m.id === settings.agents.helperModel);
+    if (!helper || !model) return;
+    helper.start(model, HELPER_CONTEXT);
+    while (helper.state === 'starting' && !signal?.aborted) await new Promise((resolve) => setTimeout(resolve, 200));
   }
 
   isLoaded(model: MediaModel): boolean {
@@ -67,12 +82,13 @@ export class Engines {
     // The user may have stopped everything meanwhile.
     if (signal?.aborted) return;
     this.active = kind;
-    this.lastMedia[kind] = model;
+    // The model for references is only a guest. Pictures without them go on with the usual one.
+    if (model !== 'reference') this.lastMedia[kind] = model;
     this.media.start(model);
   }
 
   async stop(): Promise<void> {
-    await Promise.all([this.chat.stop(), this.media.stop()]);
+    await Promise.all([this.chat.stop(), this.media.stop(), this.helper?.stop()]);
   }
 
   /** Makes a picture or video, loading the model for it first if needed. */
@@ -83,6 +99,7 @@ export class Engines {
     onProgress: (p: Progress) => void,
     onReady: () => void,
     signal: AbortSignal,
+    references: Buffer[] = [],
   ): Promise<Buffer> {
     if (!this.isLoaded(model)) {
       onProgress({ text: `Turning off ${this.status().id ?? 'the current model'} and loading ${MODEL_NAMES[model]}` });
@@ -95,7 +112,7 @@ export class Engines {
       if (!this.isLoaded(model)) throw new Error(`${MODEL_NAMES[model]} could not start: ${this.media.detail ?? 'it was stopped'}`);
     }
     onReady();
-    return this.media.create(prompt, this.mediaSettings, onProgress, signal);
+    return this.media.create(prompt, this.mediaSettings, onProgress, signal, references);
   }
 
   private get mediaSettings(): MediaSettings {

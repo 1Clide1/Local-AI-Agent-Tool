@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { Login } from '../src/server/access/login.js';
 import { createApp } from '../src/server/app.js';
 import { agentEnv } from '../src/server/agent/agent.js';
 import { planContext } from '../src/server/agent/contextPlan.js';
@@ -20,6 +21,7 @@ import { MediaServer } from '../src/server/media/mediaServer.js';
 import { chatFilesBytes, removeChatFiles } from '../src/server/chats/chatFiles.js';
 import { ChatStore } from '../src/server/chats/chatStore.js';
 import { safeName } from '../src/server/chats/uploads.js';
+import { Memory } from '../src/server/memory/memory.js';
 import { Library } from '../src/server/library/library.js';
 import { LlamaServer } from '../src/server/llama/llamaServer.js';
 import { compactAtPercent } from '../src/shared/types.js';
@@ -46,6 +48,8 @@ before(async () => {
     chats: new ChatStore(path.join(dir, 'chats')),
     library: new Library(async () => [dir]),
     llama,
+    login: new Login(path.join(dir, 'login.json')),
+    memory: new Memory(path.join(dir, 'memory.json')),
     engines: new Engines(llama, new MediaServer(), async () => [], loadSettings),
     shutDown: () => { shutDowns++; },
     answer: async (chat, prompt, run) => {

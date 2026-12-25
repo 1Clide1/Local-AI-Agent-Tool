@@ -32,6 +32,12 @@ export function useRefreshRate(): number | undefined {
   return rate;
 }
 
+/**
+ * The rate closest to `fps` at which every picture stays for the same number of refreshes. Uneven steps look like stutter: 60 on a
+ * screen with 144 Hz would alternate between 2 and 3 refreshes, and 72 does not.
+ */
+export const evenRate = (fps: number, monitor: number): number => monitor / Math.max(1, Math.round(monitor / fps));
+
 /** Decides for each screen refresh whether it is time for the next picture. */
 export function limiter(fps: number): (now: number) => boolean {
   const gap = 1000 / fps;

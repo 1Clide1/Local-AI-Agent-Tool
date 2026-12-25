@@ -1,0 +1,11 @@
+# Only the source goes into the image. Models, chats, passwords and keys never do.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!CHANGELOG.md
+!src
+!scripts
+!public
+public/build

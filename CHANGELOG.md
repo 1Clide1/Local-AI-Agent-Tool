@@ -6,6 +6,24 @@ need action from you the first one.
 ## 1.2.0 - 2026-12-25
 
 ### New
+- Agents tab: a main agent with up to three sub-agents works on a goal until it is reached and checked, also while the page is closed. With its own
+  history that can be renamed, permissions, undo points, a browser window for clicking and typing, and a log of every action.
+  The main agent can also make pictures and videos. The tab says what the computer can do, and one question sets the permissions.
+- Talk with the model: the microphone works in every message box, on phones too, and ends by itself after a pause. Answers can be read aloud by a female or a
+  male voice, or by SAM, the robot voice from 1982.
+- Chats and agents share a memory about you, which stays when chats are deleted. Settings shows and removes every note.
+- Phones and other windows open what the computer is working on, and see answers grow.
+- iPhones and iPads get a look of glass, an app icon and start screens in Apple's format, and the logo of the intro reacts to a finger.
+- After an update, the app shows once what is new.
+- Every section greets with one sentence about its use and examples to start with.
+- Practice trading with pretend money at live Kraken prices, inside limits that only the user can change.
+- Remote access: a password, an optional code from an authenticator app, and named addresses for a private tunnel. Without a password, the app only
+  answers on its own computer. `npm run password` and `npm run service` set up servers, and docs/SERVER.md has the steps.
+- Docker: `docker compose up` runs the app on a server, reachable only through Tailscale, without an open port and without extra rights.
+- The app opens in its own window, and a browser tab offers one click to get there. Its files are kept on the device and arrive packed, so it starts faster.
+- Notifications with a soft sound when an action needs approval or the agents are done, also with the app closed.
+- The app fits phones and can go on the home screen of iPhones and Android phones.
+- Things that a computer cannot do are grey, with a red line and the reason.
 - Download a model: Settings and the chat find quantized models on Hugging Face by a description, a name or a link, and say who
   quantized each one. Links lead to exact versions, are checked before use, and are remembered.
 - Low-spec mode for weak laptops turns itself on. It offers three quick models with about 2 billion parameters, and draws lighter
@@ -14,11 +32,22 @@ need action from you the first one.
 - Small models get help with tools: a hint about the right one, shorter results, and no repeated calls.
 
 ### Changed
+- The app has two sections, Chat and Agents. Pictures and videos are part of Chat. Settings are sorted into sections.
+- What the model does is shown as a small tree, with sub-agents as branches. New text fades in, and changing between Chat and Agents has a soft movement.
+- The page draws long answers with far less work, and animations keep an even pace on every screen.
+- A spoken message is sent as soon as the recording ends.
+- Only the computer that runs the app can start it, turn it off or change its desktop. Phones say when the computer is off, and open the app once it is back.
+- No agent can read the app's own passwords and keys, and commands no longer see keys from the environment.
+- Creating a new file with a command no longer asks like replacing one.
 - The setup searches for models instead of using a fixed list. Qwen 4 and Inkling 2 Mini stay the first choices where they fit.
 - Downloads check the free space first, also from Settings.
 - The code follows the strictest ESLint rules for TypeScript, without the type `any`.
 
 ### Fixed
+- Web pages open with the browser's own security sandbox, which was off before.
+- The agents read the new page after a click, and no longer the one before, when the computer is busy.
+- More private addresses are refused, such as the ones where rented servers keep their secrets.
+- On Ubuntu 24.04, the app notices that commands cannot be closed off, and says so.
 - A model that never finishes its preparation no longer keeps the app waiting for good.
 
 ## 1.1.0 - 2026-12-25

@@ -1,6 +1,8 @@
+import { flushSync } from 'react-dom';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MissionState } from '../shared/agents.js';
 import { MEDIA_NAMES, type EngineId } from '../shared/media.js';
-import { applyEvent } from '../shared/transcript.js';
+import { applyEvent, snapshot } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
 import { setEffects } from './effects.js';
@@ -8,15 +10,24 @@ import { isLowSpec } from '../shared/lowSpec.js';
 import { BrowserLinks } from './browserLinks.js';
 import { Composer } from './Composer.js';
 import { DesktopOffer } from './DesktopOffer.js';
-import { EngineSwitch } from './EngineSwitch.js';
+import { AppWindowHint } from './AppWindowHint.js';
+import { PhoneOffer } from './PhoneOffer.js';
+import { WhatsNew } from './WhatsNew.js';
+import { deviceName, isOnThisComputer } from './device.js';
+import { EngineSwitch, SectionSwitch, type Section } from './EngineSwitch.js';
+import type { SettingsSection } from './SettingsPage.js';
+import { VoiceOffer } from './VoiceOffer.js';
+import { chooseVoice, speakAnswer, stopSpeaking } from './voicePlayer.js';
 import { Files } from './Files.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
 import { Message } from './Message.js';
 import { ModelPicker } from './ModelPicker.js';
+import { savePlace, takePlace, type Place } from './place.js';
 import { Prompt } from './Prompt.js';
 import { Sidebar, type View } from './Sidebar.js';
 import { Splash } from './Splash.js';
 import { applyTheme } from './theme.js';
+import { glideIn } from './sectionMotion.js';
 import { withTransition } from './transition.js';
 import { endedEarly, type Waiting } from './queue.js';
 import { useAttention } from './useAttention.js';
@@ -25,16 +36,20 @@ import { WaitingList } from './WaitingList.js';
 import { Welcome } from './Welcome.js';
 
 const LibraryPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.LibraryPage })));
-const SettingsPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.SettingsPage })));
+const AgentsPage = lazy(() => import('./AgentsPage.js').then((m) => ({ default: m.AgentsPage })));
+const SettingsPage = lazy(() => import('./SettingsPage.js').then((m) => ({ default: m.SettingsPage })));
 
 const RecycleBinPage = lazy(() => import('./RecycleBinPage.js').then((m) => ({ default: m.RecycleBinPage })));
 
 const POLL_MS = 2_000;
 const HIDDEN_POLL_MS = 50_000;
 const CHARS_PER_TOKEN = 4;
+const DRAW_MS = 1000 / 30;
+const WATCH_MS = 1_500;
 /** Failed status checks in a row before the app counts as turned off. */
 const OFF_AFTER = 2;
 
+const MISSION_NOTES: Record<MissionState, string> = { working: 'Paused', paused: 'Paused', 'needs-you': 'Needs you', done: 'Done' };
 const STATE_LABEL = { ready: 'Ready', starting: 'Loading', stopped: '', error: '' };
 
 /** Time to read the first answer before the question about the desktop covers it. */
@@ -45,7 +60,16 @@ export function App() {
   const [status, setStatus] = useState<Status>();
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [chat, setChat] = useState<Chat>();
-  const [view, setView] = useState<View>('chat');
+  const [before] = useState(takePlace);
+  const [view, setView] = useState<View>(before?.view ?? 'chat');
+  /** On phones, the sidebar slides in over the page. */
+  const [isMenuOpen, setMenuOpen] = useState(false);
+  /** The mission on the Agents page. */
+  const [missionId, setMissionId] = useState(before?.missionId);
+  const [missionUsage, setMissionUsage] = useState(0);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  /** The user spoke for the first time, so the app offers spoken answers. */
+  const [hasSpoken, setSpoken] = useState(false);
   /** Folder picked before the first message of a new chat. */
   const [nextFolder, setNextFolder] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -67,18 +91,27 @@ export function App() {
   const [binVersion, setBinVersion] = useState(0);
   const [filesVersion, setFilesVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
+  /** Everything below the top bar, which moves when the section changes. */
+  const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
   /** The chat being created, so that quick repeated actions share one. */
   const creating = useRef<Promise<Chat>>(undefined);
   const openChat = useRef<string>(undefined);
+  const place = useRef<Place>({ view: 'chat' });
   useEffect(() => {
     openChat.current = chat?.id;
-  }, [chat]);
+    place.current = { view, missionId, chatId: chat?.id };
+  }, [chat, view, missionId]);
 
   const report = useCallback((e: Error) => setError(e.message), []);
   const refreshChats = useCallback(() => api.chats().then(setChats, report), [report]);
+  useEffect(() => {
+    if (before?.chatId) api.chat(before.chatId).then(setChat, () => undefined);
+  }, [before]);
 
+  /** The first look on a phone, or in a second window, goes to what is happening right now. */
+  const isFirstLook = useRef(before === undefined);
   useEffect(() => {
     void refreshChats();
     let failures = 0;
@@ -91,11 +124,19 @@ export function App() {
         (next) => {
           failures = 0;
           setStatus(next);
+          if (!isFirstLook.current) return;
+          isFirstLook.current = false;
+          if (next.mission) {
+            setMissionId(next.mission);
+            setView('agents');
+          } else if (next.answering) api.chat(next.answering).then(setChat, () => undefined);
         },
         () => {
           setStatus(undefined);
           // The app was turned off. Loading the page again shows the start page, which the service worker keeps.
-          if (++failures >= OFF_AFTER && 'serviceWorker' in navigator && navigator.serviceWorker.controller) location.reload();
+          if (++failures < OFF_AFTER || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+          savePlace(place.current);
+          location.reload();
         },
       );
     };
@@ -123,18 +164,24 @@ export function App() {
   }, []);
 
   /** Applies a change only if that chat is still the one on screen. */
-  const update = (id: string, change: (c: Chat) => Chat) => setChat((c) => (c?.id === id ? change(c) : c));
+  const update = useCallback((id: string, change: (c: Chat) => Chat) => setChat((c) => (c?.id === id ? change(c) : c)), []);
 
-  const saveCreation = (id: string, name: string, save: boolean) => {
+  // These two stay the same between renders. Otherwise every message of the chat would be drawn again for every new word.
+  const openId = chat?.id;
+  const saveCreation = useCallback((name: string, save: boolean) => {
+    if (!openId) return;
+    const id = openId;
     const mark = (p: MessagePart): MessagePart => (p.type === 'media' && p.name === name ? { ...p, saved: save } : p);
     api.saveCreation(id, name, save).then(
       () => update(id, (c) => ({ ...c, messages: c.messages.map((m) => ({ ...m, parts: m.parts.map(mark) })) })),
       report,
     );
-  };
+  }, [openId, update, report]);
 
   /** Shows a copy of the video without sound below it. */
-  const copyWithoutSound = async (id: string, name: string) => {
+  const copyWithoutSound = useCallback(async (name: string) => {
+    if (!openId) return;
+    const id = openId;
     try {
       const copy = await api.copyWithoutSound(id, name);
       const add = (p: MessagePart) => (p.type === 'media' && p.name === name ? [p, copy] : [p]);
@@ -142,7 +189,7 @@ export function App() {
     } catch (e) {
       report(e as Error);
     }
-  };
+  }, [openId, update, report]);
 
   const open = async (id: string) => {
     try {
@@ -201,6 +248,7 @@ export function App() {
     try {
       await api.removeChat(id);
       queue.removeChat(id);
+      if (missionId === id) setMissionId(undefined);
       if (chat?.id === id) newChat();
       await refreshChats();
     } catch (e) {
@@ -222,7 +270,7 @@ export function App() {
     }
   };
 
-  const send = async (message = draft) => {
+  const send = async (message = draft, isSpoken = false) => {
     const text = message.trim();
     if (!text || !status || !(busyChat || status.model.state === 'ready' || status.model.state === 'starting')) return;
     const files = attachments;
@@ -235,13 +283,20 @@ export function App() {
       setDraft(text);
       return;
     }
-    queue.add({ chatId: target.id, text, files, engine: status.engine });
+    if (isSpoken) setSpoken(true);
+    queue.add({ chatId: target.id, text, files, engine: status.engine, isSpoken });
     if (!chat) void refreshChats();
   };
 
   /** Sends a message whose turn has come, and shows the answer while it is written. */
   const answerNext = async (message: Waiting) => {
-    const { chatId: id, text, files } = message;
+    const { chatId: id, text, files, isSpoken } = message;
+    const speaker = status?.settings.speaker;
+    const isReadAloud = isSpoken === true && speaker?.isOn === true && message.engine === 'chat';
+    /** Everything the model has said in this answer so far. */
+    let said = '';
+    stopSpeaking();
+    if (speaker) chooseVoice(speaker.voice);
     const reply: ChatMessage = { role: 'assistant', parts: [] };
     const question: ChatMessage = {
       role: 'user',
@@ -254,6 +309,21 @@ export function App() {
     setLive(reply);
     update(id, (c) => ({ ...c, messages: [...c.messages, question] }));
 
+    /** Words arrive faster than anyone can read, so the page is drawn a few times per second. */
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown: ChatMessage | undefined;
+    let newChars = 0;
+    const showSoon = () => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        shown = snapshot(reply, shown);
+        setLive(shown);
+        const chars = newChars;
+        newChars = 0;
+        // An estimate until the model reports the exact number after each step.
+        if (chars > 0) update(id, (c) => ({ ...c, contextUsed: (c.contextUsed ?? 0) + chars / CHARS_PER_TOKEN }));
+      }, DRAW_MS);
+    };
     let isListed = false;
     const onEvent = (event: RunEvent) => {
       // By now the server has named a new chat after its first message.
@@ -262,20 +332,31 @@ export function App() {
       if (event.type === 'prompt') setPrompts((list) => [...list, event.prompt]);
       if (event.type === 'prompt_closed') setPrompts((list) => list.filter((p) => p.id !== event.id));
       if (event.type === 'progress') setProgress({ text: event.text, share: event.share });
+      if (event.type === 'voice') {
+        chooseVoice(event.voice);
+        void api.status().then(setStatus, () => undefined);
+      }
       if (event.type === 'usage') update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
       if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
-      // An estimate until the model reports the exact number after each step.
-      if (event.type === 'text' || event.type === 'thinking') update(id, (c) => ({ ...c, contextUsed: (c.contextUsed ?? 0) + event.text.length / CHARS_PER_TOKEN }));
+      if (event.type === 'text' || event.type === 'thinking') newChars += event.text.length;
       applyEvent(reply, event);
-      setLive(structuredClone(reply));
+      showSoon();
+      if (isReadAloud && event.type === 'text') {
+        said += event.text;
+        speakAnswer(said, false, report);
+      }
+      if (isReadAloud && event.type === 'tool' && said && !/\s$/.test(said)) said += '\n';
     };
     try {
       await api.send(id, text, files, onEvent);
+      if (isReadAloud) speakAnswer(said, true, report);
       if (endedEarly(reply)) queue.pause();
     } catch (e) {
       report(e as Error);
       queue.pause(reply.parts.length === 0 ? message : undefined);
     } finally {
+      clearTimeout(timer);
+      setLive(snapshot(reply, shown));
       const saved = await api.chat(id).catch(() => undefined);
       if (saved) update(id, () => saved);
       // The model may have switched engines, and the next message has to know.
@@ -292,13 +373,13 @@ export function App() {
   const model = status?.model;
   const running = model?.state === 'ready' || model?.state === 'starting';
   const prompt = prompts[0];
-  useAttention(!!prompt, !!busyChat);
+  useAttention(!!prompt || !!status?.missionAsks, !!busyChat || !!status?.mission);
   const folder = chat?.folder ?? nextFolder;
   const startModel = (id: string) => {
     api.startModel(id).then(() => api.status()).then(setStatus, report);
   };
   const isLight = !!status && isLowSpec(status.settings);
-  const isModelWorking = !!busyChat || status?.model.state === 'starting';
+  const isModelWorking = !!busyChat || !!status?.mission || status?.model.state === 'starting';
   useEffect(() => setEffects(isLight, isModelWorking), [isLight, isModelWorking]);
   const media = status && status.engine !== 'chat' ? status.engine : undefined;
   const theme = status?.settings.theme;
@@ -309,12 +390,46 @@ export function App() {
     setError('');
     return api.switchEngine(id).then(() => api.status()).then(setStatus, report);
   };
-  const queue = useQueue({ status, isBusy: !!busyChat, onSend: (message) => void answerNext(message), onSwitch: switchEngine });
+  const pickSection = (section: Section) => {
+    // Agents need the chat model. Pictures and videos belong to Chat.
+    if (section === 'agents' && status && status.engine !== 'chat' && !busyChat) void switchEngine('chat');
+    setError('');
+    // A second click on the tab leads to a new goal.
+    if (section === 'agents') setMissionId(view === 'agents' ? undefined : status?.mission);
+    if (view !== section) flushSync(() => setView(section));
+    if (content.current) glideIn(content.current, section === 'agents' ? 1 : -1);
+  };
+  const openSettings = (section: SettingsSection) => withTransition(() => {
+    setSettingsSection(section);
+    setView('settings');
+  });
+  /** Another device sent a message that is being answered now. */
+  const elsewhere = status?.answering !== undefined && !busyChat ? status.answering : undefined;
+  const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere, onSend: (message) => void answerNext(message), onSwitch: switchEngine });
   const notes: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
+  for (const c of chats) if (c.missionState) notes[c.id] = `${status?.mission === c.id ? (status.missionAsks ? 'Asks you' : 'Working') : MISSION_NOTES[c.missionState]} ·`;
+  if (elsewhere) notes[elsewhere] = 'Working ·';
   if (busyChat) notes[busyChat] = prompt ? 'Asks you ·' : 'Working ·';
   const changeSettings = useCallback((change: Partial<Settings>) => {
     api.saveSettings(change).then((settings) => setStatus((s) => s && { ...s, settings }), report);
   }, [report]);
+
+  // A chat that is answered for another device grows here too.
+  const isWatching = elsewhere !== undefined && elsewhere === openId;
+  useEffect(() => {
+    if (!isWatching || !openId) return;
+    const look = () => void api.chat(openId).then((next) => update(openId, () => next), () => undefined);
+    const timer = setInterval(look, WATCH_MS);
+    return () => {
+      clearInterval(timer);
+      look(); // the finished answer
+    };
+  }, [isWatching, openId, update]);
+
+  const missionChanged = useCallback(() => {
+    void refreshChats();
+    api.status().then(setStatus, () => undefined);
+  }, [refreshChats]);
 
   const browserLinks = useMemo(
     () => ({
@@ -327,25 +442,48 @@ export function App() {
   return (
     <BrowserLinks value={browserLinks}>
     <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
-    {canOffer && status && !status.settings.desktopAsked && !busyChat && !draft && <DesktopOffer onAnswered={changeSettings} onError={report} />}
-    <div className="shell">
+    {status && status.chatInstalled && status.settings.seenVersion !== status.version && <WhatsNew version={status.version} onClose={() => changeSettings({ seenVersion: status.version })} onError={report} />}
+    {hasSpoken && status && !status.settings.speaker.isAsked && <VoiceOffer status={status} onAnswered={changeSettings} onError={report} />}
+    {canOffer && status && !(hasSpoken && !status.settings.speaker.isAsked) && !busyChat && !draft && (deviceName() ? <PhoneOffer /> : isOnThisComputer() && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />)}
+    <div className={isMenuOpen ? 'shell menu-open' : 'shell'}>
+      <button className="shade" aria-label="Close the menu" tabIndex={-1} onClick={() => setMenuOpen(false)} />
       <Sidebar
         status={status}
-        chats={chats.map((c) => (c.title === 'New chat' ? { ...c, title: queue.waiting.find((m) => m.chatId === c.id)?.text ?? c.title } : c))}
+        chats={chats.filter((c) => (c.missionState !== undefined) === (view === 'agents')).map((c) => (c.title === 'New chat' ? { ...c, title: queue.waiting.find((m) => m.chatId === c.id)?.text ?? c.title } : c))}
         view={view}
-        openChat={chat?.id}
-        contextUsed={chat?.contextUsed ?? 0}
+        openChat={view === 'agents' ? missionId : chat?.id}
+        contextUsed={view === 'agents' ? (missionId ? missionUsage : 0) : (chat?.contextUsed ?? 0)}
         notes={notes}
-        onView={(next) => withTransition(() => setView(next))}
-        onNewChat={newChat}
-        onOpenChat={(id) => void open(id)}
+        onView={(next) => withTransition(() => {
+          setMenuOpen(false);
+          setError('');
+          setView(next);
+        })}
+        onNewChat={() => {
+          setMenuOpen(false);
+          if (view === 'agents') setMissionId(undefined);
+          else newChat();
+        }}
+        onOpenChat={(id) => {
+          setMenuOpen(false);
+          if (view === 'agents') setMissionId(id);
+          else void open(id);
+        }}
         onRemoveChat={(id) => void remove(id)}
+        onRenameChat={(id, title) => {
+          api.renameChat(id, title).then(() => {
+            update(id, (c) => ({ ...c, title }));
+            void refreshChats();
+          }, report);
+        }}
         onBinEmptied={() => setBinVersion((v) => v + 1)}
         onError={report}
       />
 
       <main className={view === 'chat' && status?.settings.terminalStyle ? 'main terminal' : 'main'}>
+        {status && <AppWindowHint onError={report} />}
         <header className="top">
+          <button className="menu-button" aria-label="Menu" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}>☰</button>
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
             {media && running ? (
@@ -354,9 +492,16 @@ export function App() {
               <select
                 aria-label="Model"
                 value={model.id}
-                disabled={!!busyChat}
+                disabled={!!busyChat || !!status.mission}
                 onChange={(e) => startModel(e.target.value)}
               >
+                {status.models.map((m) => (
+                  <option key={m.id}>{m.id}</option>
+                ))}
+              </select>
+            ) : status && !media && status.models.length > 0 ? (
+              <select aria-label="Model" value="" disabled={!!busyChat || !!status.mission} onChange={(e) => startModel(e.target.value)}>
+                <option value="" disabled>Choose a model</option>
                 {status.models.map((m) => (
                   <option key={m.id}>{m.id}</option>
                 ))}
@@ -374,7 +519,8 @@ export function App() {
           {running && (
             <button className="small outline" onClick={() => void api.stopModel().catch(report)}>Stop model</button>
           )}
-          {status && <EngineSwitch status={status} disabled={!!busyChat} onPick={switchEngine} />}
+          {status && <SectionSwitch status={status} section={view === 'chat' || view === 'agents' ? view : undefined} onPick={pickSection} />}
+          {status && view === 'chat' && <EngineSwitch status={status} isBusy={!!busyChat || !!status.mission} onPick={(id) => void switchEngine(id)} />}
           <span className="grow" />
           {view === 'chat' && status && (
             <button
@@ -398,14 +544,33 @@ export function App() {
             </button>
           )}
           {view === 'chat' && chat && (
-            <button className="small outline" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>Files</button>
+            <button className="small outline files-button" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>Files</button>
           )}
         </header>
 
+        <div className="content" ref={content}>
         <Suspense fallback={null}>
+          {view === 'agents' && status && (
+            <AgentsPage
+              status={status}
+              openId={missionId}
+              onOpen={(id) => {
+                setError('');
+                setMissionId(id);
+                void refreshChats();
+              }}
+              onChanged={missionChanged}
+              onUsage={setMissionUsage}
+              onSettings={(agents) => changeSettings({ agents })}
+              onOpenSettings={() => openSettings('agents')}
+              onSpoken={() => setSpoken(true)}
+              onSetFps={(animationFps) => changeSettings({ animationFps })}
+              onError={report}
+            />
+          )}
           {view === 'library' && <LibraryPage onError={report} />}
           {view === 'recycle' && <RecycleBinPage key={binVersion} onError={report} onRestored={() => void refreshChats()} />}
-          {view === 'settings' && status && <SettingsPage status={status} onPlayIntro={() => setIntroReplays((n) => n + 1)} onError={report} />}
+          {view === 'settings' && status && <SettingsPage status={status} section={settingsSection} onSection={setSettingsSection} onPlayIntro={() => setIntroReplays((n) => n + 1)} onError={report} />}
         </Suspense>
         {view === 'chat' && !chat?.messages.length && (
           <Welcome
@@ -414,6 +579,7 @@ export function App() {
             onPickModel={startModel}
             onPickEngine={switchEngine}
             onSetFps={(animationFps) => changeSettings({ animationFps })}
+            onExample={setDraft}
             onError={report}
           />
         )}
@@ -432,13 +598,14 @@ export function App() {
           >
             <div ref={followEnd}>
               {chat.messages.map((m, i) => (
-                <Message key={i} message={m} chatId={chat.id} onSave={(name, save) => saveCreation(chat.id, name, save)} onMute={(name) => copyWithoutSound(chat.id, name)} />
+                <Message key={i} message={m} chatId={chat.id} onSave={saveCreation} onMute={copyWithoutSound} />
               ))}
               {busyChat === chat.id && live && <Message message={live} chatId={chat.id} />}
+              {isWatching && <Loader words={WORKING_WORDS} label="Working for another device" />}
               {busyChat === chat.id && !prompt && (
                 progress ? <Loader words={[progress.text]} label={progress.text} share={progress.share} /> : <Loader words={WORKING_WORDS} label="Working" />
               )}
-              {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} onError={report} />}
+              {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} chatId={chat.id} onError={report} />}
             </div>
           </div>
         )}
@@ -449,14 +616,14 @@ export function App() {
           </div>
         )}
         {view === 'chat' && status && !running && !busyChat && !!chat?.messages.length && (
-          <div className="composer">
+          <div className="composer picker">
             <ModelPicker status={status} onPick={startModel} onPickEngine={switchEngine} />
           </div>
         )}
         {(error || model?.state === 'error') && (
           <p className="composer error" role="alert">{error || model?.detail}</p>
         )}
-        {view === 'chat' && queue.waiting.length > 0 && (!!busyChat || queue.isPaused || model?.state !== 'ready') && (
+        {view === 'chat' && queue.waiting.length > 0 && (!!busyChat || !!status?.mission || queue.isPaused || model?.state !== 'ready') && (
           <div className="composer queue">
             <WaitingList
               waiting={queue.waiting}
@@ -475,17 +642,21 @@ export function App() {
             draft={draft}
             attachments={attachments}
             isAnswering={!!chat && busyChat === chat.id}
-            isBusy={!!busyChat}
+            isBusy={!!busyChat || !!status?.mission}
             onDraft={setDraft}
             onAttachments={setAttachments}
             onUpload={(files) => void upload(files)}
-            onSend={(text) => void send(text)}
-            onStop={() => chat && void api.stop(chat.id).catch(report)}
+            onSend={(text, isSpoken) => void send(text, isSpoken)}
+            onStop={() => {
+              stopSpeaking();
+              if (chat) void api.stop(chat.id).catch(report);
+            }}
             onMediaSettings={(settings) => changeSettings({ media: settings })}
             onBackToChat={() => switchEngine('chat')}
             onError={report}
           />
         )}
+        </div>
       </main>
       {view === 'chat' && chat && showFiles && <Files key={chat.id + chat.folder} chatId={chat.id} version={filesVersion} />}
     </div>

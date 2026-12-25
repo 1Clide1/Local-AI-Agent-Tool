@@ -1,5 +1,5 @@
 import type { EngineId } from '../shared/media.js';
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
+import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
 import { must } from '../shared/must.js';
 
 const PAGE = crypto.randomUUID();
@@ -7,9 +7,10 @@ const PAGE = crypto.randomUUID();
 const pageHeader = () => `${PAGE} ${document.hidden ? 'hidden' : 'visible'} ${matchMedia('(display-mode: standalone)').matches ? 'window' : 'tab'}`;
 
 /** Calls the server. The extra header proves that the call comes from this page and not from another website. */
-async function request(method: string, url: string, body?: unknown): Promise<Response> {
+async function request(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(url, {
     method,
+    signal,
     headers: { 'x-harness': '1', 'x-page': pageHeader(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -17,20 +18,90 @@ async function request(method: string, url: string, body?: unknown): Promise<Res
   return response;
 }
 
+const SILENCE_MS = 40_000;
+
+/** Sent on the window when the server no longer knows this browser. */
+export const SIGNED_OUT = 'signed-out';
+
 /** Turns the server's error message into an error that the page can show. */
 async function fail(response: Response): Promise<never> {
   const data = (await response.json().catch(() => ({}))) as { error?: string };
+  if (response.status === 401 && !response.url.includes('/api/access')) dispatchEvent(new Event(SIGNED_OUT));
   throw new Error(data.error ?? `Request failed (${response.status})`);
 }
 
 const json = async <T>(method: string, url: string, body?: unknown): Promise<T> =>
   (await request(method, url, body)).json() as Promise<T>;
 
+/** Reads a streamed answer with one JSON value per line. */
+async function readLines(response: Response, onLine: (value: unknown) => void, onData?: () => void): Promise<void> {
+  const reader = must(response.body, 'answer').pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    onData?.();
+    buffer += value;
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) if (line) onLine(JSON.parse(line) as unknown);
+  }
+}
+
 export const api = {
+  loginState: () => json<{ isSignedIn: boolean; needsCode: boolean }>('GET', '/api/login'),
+  signIn: (password: string, code: string) => request('POST', '/api/login', { password, code }),
+  access: () => json<Access>('GET', '/api/access'),
+  setPassword: (password: string, code: string, next: string) => json<Access>('POST', '/api/access/password', { password, code, next }),
+  setHosts: (password: string, code: string, hosts: string[]) => json<Access>('POST', '/api/access/hosts', { password, code, hosts }),
+  prepareCode: (password: string, code: string) => json<{ secret: string }>('POST', '/api/access/code', { password, code }),
+  confirmCode: (code: string) => json<Access>('POST', '/api/access/code/confirm', { code }),
+  turnOffAccess: (password: string, code: string) => json<Access>('POST', '/api/access/turn-off', { password, code }),
+  signOutEveryone: async () => {
+    await request('POST', '/api/access/sign-out-everyone');
+    dispatchEvent(new Event(SIGNED_OUT));
+  },
+  startAgents: (input: { goal: string; folder: string; check: string }) => json<Chat>('POST', '/api/agents', input),
+  continueAgents: (id: string, text: string) => request('POST', `/api/agents/${id}/messages`, { text }),
+  /** Ends when the agents are done, and fails when the connection is lost. The server sends something every 25 seconds, so silence means that too. */
+  watchAgents: async (id: string, signal: AbortSignal, onEvent: (event: MissionEvent) => void) => {
+    const silence = new AbortController();
+    let timer = setTimeout(() => silence.abort(), SILENCE_MS);
+    const heard = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => silence.abort(), SILENCE_MS);
+    };
+    // Back from a locked phone or without a network, the old connection is often dead without saying so.
+    const renew = () => silence.abort();
+    addEventListener('online', renew);
+    addEventListener('offline', renew);
+    const stop = () => silence.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      await readLines(await request('GET', `/api/agents/${id}/events`, undefined, silence.signal), (event) => onEvent(event as MissionEvent), heard);
+    } finally {
+      clearTimeout(timer);
+      removeEventListener('online', renew);
+      removeEventListener('offline', renew);
+      signal.removeEventListener('abort', stop);
+    }
+  },
+  undoPoints: (id: string) => json<UndoPoint[]>('GET', `/api/agents/${id}/undo`),
+  undo: (id: string, point: string) => request('POST', `/api/agents/${id}/undo`, { point }),
+  pushKey: () => json<{ key: string }>('GET', '/api/push/key'),
+  addPush: (endpoint: string) => request('POST', '/api/push', { endpoint }),
+  removePush: (endpoint: string) => request('DELETE', '/api/push', { endpoint }),
+  memory: () => json<MemoryInfo>('GET', '/api/memory'),
+  forget: (id: string) => json<MemoryInfo>('DELETE', `/api/memory/${id}`),
+  forgetEverything: () => json<MemoryInfo>('DELETE', '/api/memory'),
+  speak: async (text: string, voice: VoiceKind) => (await request('POST', '/api/speak', { text, voice })).arrayBuffer(),
+  news: () => json<{ text: string }>('GET', '/api/news'),
+  actionLog: () => json<LoggedAction[]>('GET', '/api/agents/log'),
+  renameChat: (id: string, title: string) => json<Chat>('PATCH', `/api/chats/${id}`, { title }),
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
-  searchModels: (description: string) => json<SuggestedModel[]>('GET', `/api/models/search?q=${encodeURIComponent(description)}`),
+  searchModels: (description: string) => json<{ models: SuggestedModel[]; reason?: string }>('GET', `/api/models/search?q=${encodeURIComponent(description)}`),
   downloadModel: (repo: string, file: string) => request('POST', '/api/models/download', { repo, file }),
   install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
@@ -49,6 +120,7 @@ export const api = {
   saveToDesktop: () => request('POST', '/api/desktop'),
   removeFromDesktop: () => request('DELETE', '/api/desktop'),
   shutDown: () => request('POST', '/api/shut-down'),
+  openAppWindow: () => request('POST', '/api/app-window'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),
   deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
   moveModel: (id: string, root: string) => request('POST', `/api/models/${encodeURIComponent(id)}/move`, { root }),
@@ -66,7 +138,13 @@ export const api = {
   removeRecycled: (id: string) => request('DELETE', `/api/recycle-bin/${id}`),
   stop: (id: string) => request('POST', `/api/chats/${id}/stop`),
   answerPrompt: (id: string, values: string[]) => request('POST', `/api/prompts/${id}`, { values }),
-  pickFolder: () => json<{ folder: string | null }>('POST', '/api/pick-folder'),
+  /** Opens the folder dialog of the computer. From another device, the user types the folder instead. */
+  pickFolder: async (): Promise<{ folder: string | null }> => {
+    const { folder, mustType } = await json<{ folder: string | null; mustType?: true }>('POST', '/api/pick-folder');
+    if (!mustType) return { folder };
+    const typed = window.prompt('Which folder on the computer that runs the app?')?.trim();
+    return { folder: typed === undefined || typed === '' ? null : typed };
+  },
   tree: (id: string, path: string) =>
     json<FileEntry[]>('GET', `/api/chats/${id}/tree?path=${encodeURIComponent(path)}`),
   preview: (id: string, path: string) =>
@@ -95,16 +173,7 @@ export const api = {
 
   async send(id: string, text: string, attachments: Attachment[], onEvent: (event: RunEvent) => void): Promise<void> {
     const response = await request('POST', `/api/chats/${id}/messages`, { text, attachments });
-    const reader = must(response.body, 'answer').pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      buffer += value;
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) onEvent(JSON.parse(line) as RunEvent);
-    }
+    await readLines(response, (event) => onEvent(event as RunEvent));
   },
 };
 

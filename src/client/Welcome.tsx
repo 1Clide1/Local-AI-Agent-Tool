@@ -1,5 +1,6 @@
-import { MEDIA_WORDS, type EngineId, type MediaKind } from '../shared/media.js';
+import type { EngineId, MediaKind } from '../shared/media.js';
 import type { Status } from '../shared/types.js';
+import { Examples } from './Examples.js';
 import { Greeting } from './Greeting.js';
 import { LOADING_WORDS, Loader } from './Loader.js';
 import { ModelPicker } from './ModelPicker.js';
@@ -11,11 +12,12 @@ interface Props {
   onPickModel: (id: string) => void;
   onPickEngine: (id: EngineId) => void;
   onSetFps: (fps: number) => void;
+  onExample: (text: string) => void;
   onError: (e: Error) => void;
 }
 
 /** What to do next: set up the app, pick a model, wait for it, or ask something. */
-function NextStep({ status, media, onPickModel, onPickEngine, onError }: Omit<Props, 'onSetFps'>) {
+function NextStep({ status, media, onPickModel, onPickEngine, onExample, onError }: Omit<Props, 'onSetFps'>) {
   const state = status?.model.state;
   const isOff = state !== 'ready' && state !== 'starting';
   if (status && isOff && (!status.chatInstalled || status.models.length === 0)) return <Setup status={status} onError={onError} />;
@@ -35,7 +37,7 @@ function NextStep({ status, media, onPickModel, onPickEngine, onError }: Omit<Pr
       </>
     );
   }
-  return <p className="muted">{media ? `Describe the ${MEDIA_WORDS[media]} you want.` : 'Ask a question, attach files, or choose a folder to work in.'}</p>;
+  return <Examples media={media} onPick={onExample} />;
 }
 
 /** The start screen of a new chat. */

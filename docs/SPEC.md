@@ -145,3 +145,43 @@ What the owner asked for, in the order it was asked. Later items override earlie
     quick models with about 2 billion parameters that can use tools, never 4 or more. The most used tools come first, animations
     are lighter, and tools that such a computer cannot run are off.
 97. ESLint uses its strictest TypeScript rules. The type `any` is not used anywhere.
+
+## Agents, servers and phones (1.2)
+
+98. The Agents tab has one main agent and sub-agents. The app decides by the computer how many sub-agents work at once.
+99. The agents work continuously toward a goal. They stop when it is reached and checked, when only the user can help, or at the limit of rounds.
+100. At the first visit, the tab asks one question: may everyday actions run without asking? Settings has the details, where each kind of action can ask, be
+     allowed for good, or be off. When they ask, one answer can cover a kind of action until the work ends. Critical actions always ask, and no setting
+     can change that.
+101. The tab explains itself and shows examples of what it can do. Its history can be renamed.
+102. Only the main agent uses a browser. It clicks and types. The user does every login.
+103. Agents trade crypto with practice money only. The limits are checked by the app and cannot be changed by an agent.
+104. The app can be reached from other devices through a private tunnel, only with a password. It starts with npm install and npm start like on localhost.
+105. Text from websites can never give agents tasks. If a page seems to try, every action asks.
+106. Notifications with a short, soft sound tell the user when an action needs approval. They work in the background and on phones.
+107. The app fits phones, iPhone 11 with Safari first, then Android from the size of a Samsung Galaxy A, and can be put on the home screen.
+108. What does not work on a weak computer is grey. With the mouse on it, a red line and a short reason appear.
+109. The app has two sections, Chat and Agents. Pictures and videos are inside Chat. At the first visit, Agents says what this computer can and cannot do.
+110. From the second visit on, the usual greeting appears with one sentence about the use and examples. Chat, Images and Video have the same.
+111. The number of sub-agents is chosen for speed without losing quality: they use the same model as the main agent.
+112. The main agent can make pictures and videos for a goal on computers that can run those models.
+113. Weak computers get one main agent without sub-agents, browser, pictures or trading.
+114. After an update, a window shows once what changed.
+115. On a phone, the greeting names the device, and the app offers to go on its home screen. The page is tested with the engine of Safari 17.4.
+116. The microphone is in every message box, for built-in and USB microphones and for phones. A recording ends with a click, Enter, or five seconds of silence, and is
+     sent by itself, or queued while the model works.
+117. Answers to spoken messages can be read aloud by a small voice model: female by default, male, or SAM. The app offers this after the first spoken message, and
+     shows the voices in the chat when the user asks for another one.
+118. Settings are sorted into General, Chat, Agents, Voice, Models, and Phone and remote. What a computer cannot do is grey there as well.
+119. Chats and agents share a memory of at most 5 MB, which stays when the recycle bin is emptied. The bin holds both kinds and only suggests emptying from 1 MB on.
+120. The page uses React, with `memo` for everything that is already written. ESLint also checks the rules of React, its hooks, and accessibility.
+121. Animations run at 60 pictures per second in an even rhythm, and at 30 on weak computers.
+122. Changing between Chat and Agents has one movement with eight subtle variants. The browser runs it on the graphics card, without a package.
+123. Actions are shown as a tree: what was done, and below it what came out. Sub-agents are branches of the main agent. New text fades in softly.
+124. iPhones and iPads get a glass look, an icon and start screens in Apple's format. The intro reacts to swiping.
+125. All devices show the same chats and missions. The first look on a device goes to what is happening right now.
+126. The app funnels to its own window: a start from the terminal opens it, and a tab on this computer offers it. Files with a fingerprint in the name are kept for good.
+127. Only the computer that runs the app can start it, turn it off and change its desktop. The server enforces this. A phone only waits for the computer.
+128. Every browser that opens websites runs with its security sandbox. If that is not possible, no browser is used.
+129. Docker runs without root, open ports, extra rights and a browser, and is only reachable through Tailscale.
+130. The README starts with the version and what is new, then explains the app, how to install and use it, and the server options.

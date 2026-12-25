@@ -15,6 +15,8 @@ interface StoredChat extends Chat {
 /** Each chat is one JSON file. Deleted chats wait in a recycle bin folder before they are really removed. */
 export class ChatStore {
   private readonly bin: string;
+  /** The latest save of every chat. Two at once would use the same temporary file. */
+  private readonly saving = new Map<string, Promise<void>>();
 
   constructor(
     private readonly dir: string,
@@ -34,13 +36,20 @@ export class ChatStore {
   }
 
   async save(chat: Chat): Promise<void> {
-    await replaceFile(this.file(this.dir, chat.id), JSON.stringify(chat));
+    const write = () => replaceFile(this.file(this.dir, chat.id), JSON.stringify(chat));
+    const saved = (this.saving.get(chat.id) ?? Promise.resolve()).then(write, write);
+    this.saving.set(chat.id, saved);
+    try {
+      await saved;
+    } finally {
+      if (this.saving.get(chat.id) === saved) this.saving.delete(chat.id);
+    }
   }
 
   async list(): Promise<ChatSummary[]> {
     const chats = await this.readAll(this.dir);
     return chats
-      .map(({ id, title, folder, updatedAt }) => ({ id, title, folder, updatedAt }))
+      .map(({ id, title, folder, updatedAt, mission }) => ({ id, title, folder, updatedAt, ...(mission ? { missionState: mission.state } : {}) }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -54,7 +63,7 @@ export class ChatStore {
 
   async recycled(): Promise<RecycledChat[]> {
     return (await this.inBin())
-      .map(({ id, title, deletedAt }) => ({ id, title, deletedAt, removedAt: deletedAt + KEEP_MS }))
+      .map(({ id, title, deletedAt, mission }) => ({ id, title, isMission: mission !== undefined, deletedAt, removedAt: deletedAt + KEEP_MS }))
       .sort((a, b) => b.deletedAt - a.deletedAt);
   }
 
@@ -73,15 +82,20 @@ export class ChatStore {
     return true;
   }
 
+  /** A chat in the recycle bin, with all its messages. */
+  async recycledChat(id: string): Promise<Chat | undefined> {
+    return (await this.inBin()).find((c) => c.id === id);
+  }
+
   /** Removes a chat from the recycle bin for good. */
   async removeRecycled(id: string): Promise<void> {
     if (ID.test(id)) await rm(this.file(this.bin, id), { force: true });
   }
 
-  /** Removes chats whose time in the recycle bin is over, and returns their ids. */
-  async removeExpired(): Promise<string[]> {
-    const expired = (await this.readAll(this.bin)).filter((c) => !this.isKept(c)).map((c) => c.id);
-    await Promise.all(expired.map((id) => this.removeRecycled(id)));
+  /** Removes chats whose time in the recycle bin is over, and returns them one last time. */
+  async removeExpired(): Promise<Chat[]> {
+    const expired = (await this.readAll(this.bin)).filter((c) => !this.isKept(c));
+    await Promise.all(expired.map((c) => this.removeRecycled(c.id)));
     return expired;
   }
 

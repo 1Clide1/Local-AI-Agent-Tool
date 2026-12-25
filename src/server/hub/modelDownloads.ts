@@ -4,7 +4,7 @@ import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform, addAbortSignal } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { setTimeout } from 'node:timers/promises';
+import { setTimeout as pauseFor } from 'node:timers/promises';
 import type { DownloadStatus } from '../../shared/types.js';
 import { HttpStatusError, openPublic } from '../web/fetcher.js';
 import type { FileMove } from '../modelList.js';
@@ -28,6 +28,11 @@ const openUrl: Open = async (url, signal, from) => {
   }
   return Readable.fromWeb(response.body);
 };
+
+const SECOND_MS = 1_000;
+
+/** What the model list calls a file: without its ending and the number of its part. */
+export const modelIdOf = (file: string): string => path.posix.basename(file).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, '');
 
 /** Trying again would not help. */
 class DamagedError extends Error {}
@@ -61,8 +66,9 @@ export class ModelDownloads {
   }
 
   /** Settles when the download has ended. Problems are reported in `status`. */
-  async start(name: string, files: HubFile[], folder: string): Promise<void> {
+  async start(name: string, files: HubFile[], folder: string, repo?: string): Promise<void> {
     await this.run('download', name, files.reduce((sum, f) => sum + f.bytes, 0), async (status, signal) => {
+      if (repo) Object.assign(status, { repo, modelId: modelIdOf(name) });
       await mkdir(folder, { recursive: true });
       for (const file of files) await this.fetchFile(file, path.join(folder, path.basename(file.path)), status, signal);
     });
@@ -103,12 +109,22 @@ export class ModelDownloads {
     const abort = new AbortController();
     this.status = status;
     this.abort = abort;
+    let before = 0;
+    const watch = setInterval(() => {
+      const now = status.receivedBytes - before;
+      before = status.receivedBytes;
+      // Smoothed, so that the time left does not jump around.
+      status.bytesPerSecond = status.bytesPerSecond ? Math.round(status.bytesPerSecond * 0.8 + now * 0.2) : now;
+    }, SECOND_MS);
     try {
       await task(status, abort.signal);
       status.state = 'done';
     } catch (error) {
       status.state = abort.signal.aborted ? 'cancelled' : 'error';
       status.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      clearInterval(watch);
+      status.bytesPerSecond = undefined;
     }
   }
 
@@ -158,7 +174,7 @@ export class ModelDownloads {
           const isHopeless = error instanceof DamagedError || (error instanceof HttpStatusError && error.status < 500);
           if (signal.aborted || isHopeless || pause === undefined) throw error;
           console.warn(`${path.basename(target)} was interrupted at ${size} bytes, going on: ${error instanceof Error ? error.message : String(error)}`);
-          await setTimeout(pause, undefined, { signal });
+          await pauseFor(pause, undefined, { signal });
         }
       }
       if (hash.digest('hex') !== file.sha256) throw new Error('The file arrived damaged and was removed. Try again.');

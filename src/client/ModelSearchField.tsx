@@ -9,7 +9,7 @@ const UNKNOWN: Pick<Computer, 'gpuGb'> = { gpuGb: 0 };
 /** Finds quantized models on Hugging Face by a description and downloads the one that the user picks. */
 export function ModelSearchField({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [text, setText] = useState('');
-  const [found, setFound] = useState<SuggestedModel[]>();
+  const [found, setFound] = useState<{ models: SuggestedModel[]; reason?: string }>();
   const [isLooking, setLooking] = useState(false);
   const isLoading = status.download?.state === 'running';
   const search = () => {
@@ -25,7 +25,7 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
         Download a model
         <p className="small muted">
           Searches Hugging Face for quantized models that can use tools and run on this computer. Say what it should be good at, or paste a name
-          or link. Leave it empty for the recommended ones. Every link is checked first, and every file after the download.
+          or link. Leave it empty for the recommended ones. Only Hugging Face is used. Every link is checked first, and every file after the download.
         </p>
       </span>
       <form className="model-search" onSubmit={(e) => { e.preventDefault(); search(); }}>
@@ -33,10 +33,10 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
         <button className="primary" disabled={isLooking}>{isLooking ? 'Looking…' : 'Search'}</button>
       </form>
       {status.download && <DownloadProgress download={status.download} onError={onError} />}
-      {found?.length === 0 && <p className="small muted" role="status">Nothing on Hugging Face matches that and runs on this computer. Try other words.</p>}
-      {found && found.length > 0 && (
+      {found?.models.length === 0 && <p className="small notice" role="status">{found.reason}</p>}
+      {found && found.models.length > 0 && (
         <ul className="found-models">
-          {found.map((model) => (
+          {found.models.map((model) => (
             <li key={model.repo}>
               <span>
                 <b>{modelName(model.repo)}</b>

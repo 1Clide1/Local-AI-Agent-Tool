@@ -1,6 +1,20 @@
+import type { AgentSettings, Helper, Mission, MissionState } from './agents.js';
 import type { EngineId, MediaKind, MediaSettings } from './media.js';
 
 /** Types shared by the server and the browser client. */
+
+/** SAM is a speaking program from 1982 that runs in the browser. The others need the voice model. */
+export type VoiceKind = 'female' | 'male' | 'sam';
+export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 'Male', sam: 'SAM, the robot from 1982' };
+
+/** What the models remember about the user. */
+export interface MemoryInfo {
+  /** Newest first. `from` is the chat it comes from. */
+  notes: { id: string; text: string; from: string; date: string }[];
+  /** Chats that were deleted for good, of which the user's own words are kept in short form. */
+  pastChats: number;
+  bytes: number;
+}
 
 /** Parts of the agent the user can turn off. */
 export type Feature = 'web' | 'files' | 'commands';
@@ -12,6 +26,8 @@ export interface Settings {
   /** Greeting and moving pictures on the welcome screen on holidays. */
   /** The app asked whether to put it on the desktop. */
   desktopAsked: boolean;
+  /** The version whose changes the user has seen. Empty if they come from a version that did not remember it. */
+  seenVersion: string;
   /** Animations on the welcome screen: for holidays, and quiet ones on other days. */
   holidayAnimations: boolean;
   /** Pictures per second of the background animation. 0 follows the monitor. */
@@ -24,6 +40,14 @@ export interface Settings {
   computer?: Computer;
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
+  /** Hide pictures and videos with mature content until they are clicked. Asked once, and then remembered. */
+  blurMature: 'ask' | 'on' | 'off';
+  pictures: {
+    /** Work out what a description means before making a picture, and ask if something important is open. */
+    interpret: boolean;
+    /** Ask for reference pictures first. */
+    askReference: boolean;
+  };
   /** Shape and length of pictures and videos. */
   media: MediaSettings;
   /** Context size chosen for each model, in tokens. */
@@ -38,10 +62,42 @@ export interface Settings {
   allowMinutes: number;
   /** Voice input. Slows the model's writing while speech is turned into text. */
   voice: boolean;
+  /** Answers to spoken messages are read aloud. `isAsked`: the app offered it once. */
+  speaker: { isOn: boolean; voice: VoiceKind; isAsked: boolean };
+  /** Chats and agents share notes about the user. */
+  memory: boolean;
   /** `off` lists the skills the user turned off. New ones start turned on. */
   skills: { isOn: boolean; off: string[] };
   /** Nothing can be allowed for good. Only the timed permission skips questions. */
   features: { web: 'ask' | 'off'; files: 'ask' | 'off'; commands: 'ask' | 'off' };
+  /** Agents mode has rules of its own. */
+  agents: AgentSettings;
+}
+
+/** A state of a mission's folder that the user can go back to. */
+export interface UndoPoint {
+  id: string;
+  time: string;
+  label: string;
+}
+
+/** What a page that watches a mission gets. "now" comes first, with everything so far. */
+export type MissionEvent = RunEvent | { type: 'mission'; mission: Mission } | { type: 'now'; reply: ChatMessage; prompts: UserPrompt[] };
+
+/** The text of a notification. */
+export interface Notice {
+  title: string;
+  body: string;
+}
+
+/** One line of the action log. */
+export interface LoggedAction {
+  time: string;
+  /** "Main agent" or the title of a sub-agent. */
+  who: string;
+  tool: string;
+  target: string;
+  decision: 'allowed' | 'refused';
 }
 
 /** Range of the context slider. Above the maximum, an 8 GB card becomes too slow to use. */
@@ -70,6 +126,8 @@ export interface ModelInfo {
   defaultContext: number;
   /** Outside the app's own folder, so other programs may use it too. */
   isShared: boolean;
+  /** How much it wrote on this computer, once it was measured. */
+  tokensPerSecond?: number;
 }
 
 /** The context size for a model: the user's choice, or the model's default. */
@@ -83,13 +141,19 @@ export interface DownloadStatus {
   /** A move copies the files and then checks them, so it counts every byte twice. An install covers several files. */
   action: 'download' | 'move' | 'install';
   name: string;
+  /** The model's ID on Hugging Face. */
+  repo?: string;
+  /** What the model is called in this app once it is here. */
+  modelId?: string;
+  /** How quickly it goes on right now. */
+  bytesPerSecond?: number;
   state: 'running' | 'done' | 'cancelled' | 'error';
   receivedBytes: number;
   totalBytes: number;
   error?: string;
 }
 
-export type PackId = 'chat' | 'voice' | 'image' | 'silentVideo' | 'soundVideo';
+export type PackId = 'chat' | 'voice' | 'speaker' | 'image' | 'reference' | 'silentVideo' | 'soundVideo';
 
 /** One feature with everything that has to be downloaded for it. */
 export interface SetupPack {
@@ -125,6 +189,7 @@ export interface SetupInfo {
   packs: SetupPack[];
 }
 
+/** Fast means at least 100 tokens per second. */
 export type Speed = 'fast' | 'medium' | 'slow';
 
 /** A quantized model on Hugging Face that runs on this computer. Its download link was checked. */
@@ -132,7 +197,13 @@ export interface FoundModel {
   repo: string;
   file: string;
   bytes: number;
+  /** About how much it writes on this computer. */
+  tokensPerSecond: number;
   speed: Speed;
+  /** Tokens that it was made to keep in mind. */
+  context?: number;
+  /** Nobody tried this type of model in the app. */
+  isUntested?: boolean;
   /** The person or group on Hugging Face that made this smaller version. */
   quantizedBy: string;
   /** Its page on Hugging Face. */
@@ -215,14 +286,34 @@ export interface Status {
   /** Where the user can put more models. */
   modelsFolder: string;
   settings: Settings;
+  /** Id of the mission that the agents work on now. */
+  mission?: string;
+  /** Id of the chat that is being answered now, on any device. */
+  answering?: string;
+  /** The agents wait for an answer of the user. */
+  missionAsks?: boolean;
   /** Folder used by chats where the user has not chosen one. */
   defaultFolder: string;
+  /** Chrome or Edge is on this computer. Without one, the agents only read websites as text. */
+  hasBrowser: boolean;
   /** Voice input is installed. The user can still have it turned off. */
   speech: boolean;
+  /** The voice model for spoken answers is installed. */
+  speaker: boolean;
   ram: { usedGb: number; totalGb: number };
   /** Percentage of the whole processor in use. */
   cpu: { utilization: number };
   gpu?: { name: string; usedMb: number; totalMb: number; utilization: number };
+}
+
+/** How the app can be reached from other devices. */
+export interface Access {
+  /** There is a password. */
+  isOn: boolean;
+  /** Signing in also needs a code from an authenticator app. */
+  needsCode: boolean;
+  /** Addresses of the private tunnel or proxy. */
+  hosts: string[];
 }
 
 export interface Attachment {
@@ -247,6 +338,7 @@ export type MessagePart =
   /** `saved` is missing until the user has answered whether to save it. */
   /** `source` is the address of the web page if this is a screenshot. `isBlurred` hides it until the user clicks on it. */
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean }
+  | { type: 'helper'; helper: Helper }
   | { type: 'notice'; text: string; details?: string; isError?: boolean };
 
 export interface ChatMessage {
@@ -260,6 +352,8 @@ export interface ChatSummary {
   title: string;
   folder: string;
   updatedAt: number;
+  /** Set for work of agents mode, which is listed on its own page. */
+  missionState?: MissionState;
 }
 
 /** How long deleted chats can still be restored. */
@@ -268,6 +362,8 @@ export const RECYCLE_HOURS = 48;
 export interface RecycledChat {
   id: string;
   title: string;
+  /** From the Agents section. */
+  isMission: boolean;
   deletedAt: number;
   /** When it is removed for good. */
   removedAt: number;
@@ -285,6 +381,7 @@ export interface Chat extends ChatSummary {
   contextUsed?: number;
   /** Messages before this one belong to an earlier session, which the model cannot see. */
   visibleFrom?: number;
+  mission?: Mission;
   messages: ChatMessage[];
 }
 
@@ -292,6 +389,8 @@ export interface PromptOption {
   value: string;
   label: string;
   detail?: string;
+  /** Opens a window to choose pictures. Their files are added to the answer. */
+  picksPictures?: boolean;
 }
 
 /** A question the user must answer before a run can continue. */
@@ -311,8 +410,12 @@ export type RunEvent =
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
   | { type: 'tool_result'; id: string; result: string; isError: boolean }
+  /** A sub-agent started, did something or ended. */
+  | { type: 'helper'; helper: Helper }
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
+  /** The user picked another voice for spoken answers. */
+  | { type: 'voice'; voice: VoiceKind }
   | { type: 'notice'; text: string; details?: string }
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean }
   /** What is happening right now. Not kept in the chat. */

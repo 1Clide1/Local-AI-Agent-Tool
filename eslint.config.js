@@ -1,4 +1,6 @@
 import js from '@eslint/js';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -31,12 +33,27 @@ export default tseslint.config(
   // And after `assert.equal(a.state, 'x')` TypeScript thinks that the state can never change again.
   { files: ['tests/**/*.ts'], rules: { '@typescript-eslint/require-await': 'off', '@typescript-eslint/no-unnecessary-condition': 'off' } },
   {
+    // React with the rules of its makers, and the rules that keep the pages usable with a keyboard and a screen reader.
     files: ['src/client/**/*.{ts,tsx}'],
+    extends: [react.configs.flat.recommended, react.configs.flat['jsx-runtime'], reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
     languageOptions: { globals: globals.browser },
-    plugins: { 'react-hooks': reactHooks },
+    settings: { react: { version: 'detect' } },
     rules: {
-      'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'react/jsx-no-target-blank': 'error',
+      'react/jsx-no-useless-fragment': ['error', { allowExpressions: true }],
+      'react/no-unstable-nested-components': 'error',
+      'react/jsx-no-constructed-context-values': 'error',
+      'react/self-closing-comp': 'error',
+      'react/button-has-type': 'off', // no button here is inside a form by accident, and forms say type="button" where it matters
+      // TypeScript checks the props.
+      'react/prop-types': 'off',
+      // A dialog should put the focus on its main button, and the login on the password.
+      'jsx-a11y/no-autofocus': 'off',
+      // The videos are made by a model, and nobody knows what is heard in them.
+      'jsx-a11y/media-has-caption': 'off',
+      // Labels here hold a title and an explanation, which lie a little deeper.
+      'jsx-a11y/label-has-associated-control': ['error', { depth: 5 }],
     },
   },
 );

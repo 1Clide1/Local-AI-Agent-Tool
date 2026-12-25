@@ -1,8 +1,9 @@
+import { isIos } from './device.js';
 import { install, useInstallState } from './install.js';
 
 const HINTS = {
   installed: 'The app is installed and has its own window.',
-  ready: 'Get your own window, taskbar button and Start menu entry.',
+  ready: 'Get your own window, and an icon in the Start menu or on the home screen.',
   unavailable: 'Already installed, or this browser has no install button for web pages. In Chrome and Edge, look for the install icon in the address bar.',
 };
 
@@ -13,7 +14,7 @@ export function InstallField() {
     <div className="field">
       <span>
         Install as an app
-        <p className="small muted">{HINTS[state]}</p>
+        <p className="small muted">{state === 'unavailable' && isIos() ? 'In Safari, tap Share, then "Add to Home Screen". The app gets its own icon and opens without the address bar.' : HINTS[state]}</p>
       </span>
       {state === 'ready' && <button className="outline" onClick={() => void install()}>Install</button>}
     </div>

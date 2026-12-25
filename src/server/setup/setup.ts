@@ -8,14 +8,15 @@ import { z } from 'zod';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import type { Computer, PackId, SetupInfo, SetupPack, SuggestedModel } from '../../shared/types.js';
 import { DATA_DIR, MODELS_DIR, ROOT, loadSettings, saveSettings } from '../config.js';
-import { latestRevision, listFiles, lookUpFile, type HubFile } from '../hub/huggingFace.js';
+import { latestRevision, listFiles, fileUrl, lookUpFile, type HubFile } from '../hub/huggingFace.js';
 import { modelLinks } from '../hub/modelLinks.js';
 import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
-import { TESTED_SMALL, bestVersion, smallModels, suggestModels, type Machine } from '../hub/suggest.js';
-import { SYSTEM, SYSTEM_NAMES, programName } from '../platform.js';
+import type { Machine } from '../hub/speed.js';
+import { TESTED_SMALL, bestVersion, smallModels, suggestModels } from '../hub/suggest.js';
+import { SYSTEM, SYSTEM_NAMES } from '../platform.js';
 import { readGraphics, readRam } from '../llama/hardware.js';
 import { HttpStatusError, downloadReliably } from '../web/fetcher.js';
-import { ENGINES, PACKS, llamaArchives, type Archive, type Engine, type ModelFile, type Pack } from './packs.js';
+import { ENGINES, PACKS, llamaArchives, type Archive, type Engine, type Pack } from './packs.js';
 
 const run = promisify(execFile);
 const GB = 1024 ** 3;
@@ -24,8 +25,8 @@ const RESERVE_GB = 2;
 const TAR = SYSTEM === 'windows' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar';
 /** The app's own choices for computers with enough memory, best first. The first one that fits this computer is preselected. */
 const DEFAULTS = [
-  { repo: 'unsloth/Qwen4-35B-A3B-GGUF', note: 'The app is tuned for it. Best for long coding sessions.' },
-  { repo: 'unsloth/Inkling-2-Mini-GGUF', note: 'Strong at code, and needs half the memory of Qwen 4.' },
+  { repo: 'unsloth/Qwen4-35B-A3B-GGUF', architecture: 'moe', context: 262_144, note: 'The app is tuned for it. Best for long coding sessions.' },
+  { repo: 'unsloth/Inkling-2-Mini-GGUF', architecture: 'inkling2_loop', context: 1_048_576, note: 'Strong at code, and needs half the memory of Qwen 4.' },
 ];
 const MAX_SUGGESTIONS = 6;
 
@@ -89,9 +90,9 @@ export async function setupInfo(hasChatModel: boolean): Promise<SetupInfo> {
 
 /** The defaults that fit, with checked links. */
 async function findDefaults(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
-  const found = await Promise.all(DEFAULTS.map(async ({ repo, note }): Promise<SuggestedModel | undefined> => {
+  const found = await Promise.all(DEFAULTS.map(async ({ repo, note, context, architecture }): Promise<SuggestedModel | undefined> => {
     const revision = await latestRevision(repo, signal);
-    const model = { id: repo, revision, downloads: 0, createdAt: '', architecture: 'moe', parameters: 0, topics: [], isUsable: true };
+    const model = { id: repo, revision, downloads: 0, createdAt: '', architecture, parameters: 0, topics: [], isUsable: true, context };
     const version = bestVersion(model, await listFiles(repo, signal, revision), machine);
     if (!version) return undefined;
     await modelLinks.resolve(repo, version.file, { signal, revision });
@@ -178,11 +179,11 @@ export interface ChatModelChoice {
 export async function installPacks(ids: PackId[], model: ChatModelChoice | undefined, downloads: ModelDownloads = modelDownloads): Promise<void> {
   const packs = ids.map((id) => PACKS[id]);
   const engines = [...new Set(packs.flatMap((p) => p.engines))].map((id): Engine => ENGINES[id]).filter((e) => !e.isInstalled());
-  const files = packs.flatMap((p) => p.files).filter((f) => !existsSync(f.convertTo ?? f.to));
+  const files = packs.flatMap((p) => p.files).filter((f) => !existsSync(f.to));
   await downloads.run('install', 'Looking up the downloads', 0, async (status, signal) => {
     const [zips, sources, chatFiles] = await Promise.all([
       Promise.all(engines.map(async (engine) => ({ engine, archives: await archivesOf(engine, signal) }))),
-      Promise.all(files.map(async (f) => ({ ...f, source: await lookUpFile(f.repo, f.path, signal) }))),
+      Promise.all(files.map(async (f) => ({ ...f, source: f.known ? { path: f.path, bytes: f.known.bytes, sha256: f.known.sha256, url: fileUrl(f.repo, f.known.revision, f.path) } : await lookUpFile(f.repo, f.path, signal) }))),
       // Checked again right before the download, however new the saved link is.
       model ? modelLinks.resolve(model.repo, model.file, { signal, isStrict: true }) : [],
     ]);
@@ -211,30 +212,20 @@ export async function installPacks(ids: PackId[], model: ChatModelChoice | undef
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
-    for (const { source, to, convertTo } of sources) await fetchModelFile(downloads, source, { to, convertTo }, status, signal);
+    for (const { source, to } of sources) await fetchModelFile(downloads, source, to, status, signal);
     const folder = path.join(MODELS_DIR, model ? path.posix.basename(model.repo) : '');
-    for (const part of chatFiles) await fetchModelFile(downloads, part, { to: path.join(folder, path.posix.basename(part.path)) }, status, signal);
+    for (const part of chatFiles) await fetchModelFile(downloads, part, path.join(folder, path.posix.basename(part.path)), status, signal);
     status.name = 'Setup';
   });
 }
 
-/** Downloads one model file, and shrinks it if there is no small version to download. */
-async function fetchModelFile(downloads: ModelDownloads, source: HubFile, { to, convertTo }: Pick<ModelFile, 'to' | 'convertTo'>, status: { name: string; receivedBytes: number }, signal: AbortSignal): Promise<void> {
-  status.name = path.basename(convertTo ?? to);
-  // Left by an earlier setup that was cancelled later on.
-  if (existsSync(to)) status.receivedBytes += source.bytes;
-  else {
-    await mkdir(path.dirname(to), { recursive: true });
-    await downloads.fetchFile(source, to, status, signal);
+/** Downloads one model file, unless an earlier setup that was cancelled later on already did. */
+async function fetchModelFile(downloads: ModelDownloads, source: HubFile, to: string, status: { name: string; receivedBytes: number }, signal: AbortSignal): Promise<void> {
+  status.name = path.basename(to);
+  if (existsSync(to)) {
+    status.receivedBytes += source.bytes;
+    return;
   }
-  if (!convertTo) return;
-  status.name = `Shrinking ${path.basename(convertTo)}`;
-  const unfinished = convertTo.replace(/\.gguf$/, '.unfinished.gguf');
-  try {
-    await run(path.join(ENGINES.media.folder, programName('sd-cli')), ['-M', 'convert', '--diffusion-model', to, '--type', 'q8_0', '-o', unfinished], { windowsHide: true, signal, maxBuffer: 64 * 1024 * 1024 });
-    await rename(unfinished, convertTo);
-    await rm(to, { force: true });
-  } finally {
-    await rm(unfinished, { force: true });
-  }
+  await mkdir(path.dirname(to), { recursive: true });
+  await downloads.fetchFile(source, to, status, signal);
 }

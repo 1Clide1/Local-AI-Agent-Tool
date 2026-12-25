@@ -11,7 +11,7 @@ const file = (path: string, gib: number): HubFile => ({ path, bytes: gib * 1024 
 test('picks the best version that fits the graphics card, and says who quantized it', () => {
   const files = [file('m-Q2_K.gguf', 2), file('m-Q4_K_M.gguf', 4), file('m-Q5_K_M.gguf', 5), file('m-Q6_K.gguf', 7), file('mmproj-Q4_K_M.gguf', 1)];
   const { file: name, speed, quantizedBy, page } = bestVersion(model('someone/m'), files, machine) ?? {};
-  assert.deepEqual({ name, speed, quantizedBy, page }, { name: 'm-Q5_K_M.gguf', speed: 'fast', quantizedBy: 'someone', page: 'https://huggingface.co/someone/m' });
+  assert.deepEqual({ name, speed, quantizedBy, page }, { name: 'm-Q5_K_M.gguf', speed: 'medium', quantizedBy: 'someone', page: 'https://huggingface.co/someone/m' });
 });
 
 test('rates models that need RAM and leaves out those that do not fit', () => {

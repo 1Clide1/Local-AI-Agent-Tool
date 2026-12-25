@@ -2,31 +2,39 @@ import { rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { warmUp } from './agent/agent.js';
+import { Login } from './access/login.js';
 import { createApp } from './app.js';
 import { ChatStore } from './chats/chatStore.js';
 import { removeChatFiles } from './chats/chatFiles.js';
 import { isTrusted, readCertificate } from './certificate.js';
-import { ADDRESS_FILE, APP_PORT, CHATS_DIR, TLS_DIR, loadSettings } from './config.js';
+import { ADDRESS_FILE, APP_PORT, CHATS_DIR, HELPER_PORT, LOGIN_FILE, MEMORY_FILE, TLS_DIR, loadSettings } from './config.js';
 import { Engines } from './engines.js';
 import { Library } from './library/library.js';
 import { LlamaServer } from './llama/llamaServer.js';
 import { installedModels } from './llama/models.js';
+import { Memory } from './memory/memory.js';
 import { MediaServer } from './media/mediaServer.js';
 import { waitForOldEngines } from './oldEngines.js';
+import { canSandbox } from './agents/sandbox.js';
+import { SYSTEM } from './platform.js';
 import { readComputer } from './setup/setup.js';
-import { openBrowser } from './openWith.js';
+import { showApp } from './openWith.js';
 import { errorText } from '../shared/errors.js';
 
 const llama = new LlamaServer();
+const helperLlama = new LlamaServer(HELPER_PORT, '-helper');
 const library = new Library();
 const chats = new ChatStore(CHATS_DIR);
-llama.warmUp = () => warmUp({ llama, library, chats, settings: loadSettings() });
-const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings);
-const app = createApp({ chats, library, llama, engines, shutDown: () => void shutdown() });
+llama.warmUp = () => warmUp({ llama, library, chats, memory, settings: loadSettings() });
+const memory = new Memory(MEMORY_FILE);
+const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings, helperLlama);
+const app = createApp({ chats, library, llama, engines, login: new Login(LOGIN_FILE), memory, helperLlama, shutDown: () => void shutdown() });
 
 /** Chats that were in the recycle bin for too long, with their files. */
 async function emptyRecycleBin(): Promise<void> {
-  await Promise.all((await chats.removeExpired()).map(removeChatFiles));
+  const expired = await chats.removeExpired();
+  if (loadSettings().memory) for (const chat of expired) memory.keepChat(chat);
+  await Promise.all(expired.map((chat) => removeChatFiles(chat.id)));
 }
 const reportCleanup = (error: Error) => console.error(`Could not empty the recycle bin: ${error.message}`);
 void emptyRecycleBin().catch(reportCleanup);
@@ -38,12 +46,12 @@ const url = `${secure ? 'https' : 'http'}://localhost:${APP_PORT}`;
 
 const server = secure ? https.createServer({ key: secure.key, cert: secure.cert }, app) : http.createServer(app);
 /** Whether the program that already uses the port is this app. */
-const isThisApp = () => fetch(`${url}/api/status`, { headers: { 'x-harness': '1' } }).then((r) => r.ok, () => false);
+const isThisApp = () => fetch(`${url}/api/login`, { headers: { 'x-harness': '1' } }).then((r) => r.ok, () => false);
 /** Another copy of the app may be running already. Then its page is opened. */
 async function explainFailedStart(error: NodeJS.ErrnoException): Promise<void> {
   if (error.code === 'EADDRINUSE' && (await isThisApp())) {
     console.log(`Local AI Agent is already running at ${url}`);
-    if (!process.env.NO_OPEN) openBrowser(url);
+    if (!process.env.NO_OPEN) showApp(url);
     process.exit(0);
   }
   console.error(`Could not start on ${url}: ${error.message}`);
@@ -54,8 +62,9 @@ server.on('error', (error) => void explainFailedStart(error));
 await Promise.all([waitForOldEngines(), readComputer()]);
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
+  if (SYSTEM === 'linux') console.log(canSandbox() ? 'Commands of the agents are closed off.' : 'Commands of the agents are not closed off here. docs/SERVER.md explains how to change that.');
   writeFileSync(ADDRESS_FILE, url);
-  if (!process.env.NO_OPEN) openBrowser(url);
+  if (!process.env.NO_OPEN) showApp(url);
   // Set by the start button and the desktop shortcut, so that one click makes everything ready.
   if (process.env.LOAD_MODEL) engines.switchTo('chat').catch((error: unknown) => console.error(`Could not load the last model: ${errorText(error)}`));
 });

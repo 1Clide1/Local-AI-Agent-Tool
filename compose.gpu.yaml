@@ -1,0 +1,7 @@
+# For a server with an NVIDIA card and the NVIDIA Container Toolkit:
+# docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+services:
+  app:
+    gpus: all
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility

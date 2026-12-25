@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { limiter, slownessCheck } from '../src/client/frameRate.js';
+import { evenRate, limiter, slownessCheck } from '../src/client/frameRate.js';
 
 /** Counts the pictures per second that are drawn on a monitor with the given refresh rate. */
 function drawn(fps: number, monitor: number): number {
@@ -15,6 +15,17 @@ test('draws at the chosen rate on any monitor', () => {
     assert.ok(Math.abs(drawn(fps, monitor) - fps) <= 2, `${fps} on ${monitor} Hz: ${drawn(fps, monitor)}`);
   }
   assert.ok(drawn(60, 50) <= 50, 'never faster than the monitor');
+});
+
+test('every picture stays equally long, also on fast screens', () => {
+  assert.deepEqual([60, 120, 144, 240, 165, 75].map((monitor) => evenRate(60, monitor)), [60, 60, 72, 60, 55, 75]);
+  assert.deepEqual([60, 120, 90].map((monitor) => evenRate(30, monitor)), [30, 30, 30]);
+  for (const monitor of [60, 75, 120, 144, 165, 240]) {
+    const isTime = limiter(evenRate(60, monitor));
+    const drawnAt = Array.from({ length: monitor * 5 }, (_, i) => i).filter((i) => isTime(1000 + (i * 1000) / monitor));
+    const gaps = new Set(drawnAt.slice(5).map((at, i) => at - (drawnAt[i + 4] ?? 0)));
+    assert.equal(gaps.size, 1, `${monitor} Hz`);
+  }
 });
 
 test('notices a computer that cannot keep up, once', () => {

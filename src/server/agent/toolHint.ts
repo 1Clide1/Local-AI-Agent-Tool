@@ -8,6 +8,7 @@ const HINTS: { tool: string; when: string; asks: RegExp }[] = [
     asks: /hugging ?face|\bgguf\b|\b(?:ai|chat|language|quantized|small|smaller|fast|faster|better|new|another|different|other)\s+(?:\w+\s+)?models?\b|\bmodels?\b.*\b(?:good at|good for|for (?:math|coding|code|finance|writing|translat\w*|medical))/i,
   },
   { tool: 'chat_search', when: 'to search other chats', asks: /\b(?:earlier|other|previous|old|older|past|last)\s+(?:chats?|conversations?)\b|\bchat history\b/i },
+  { tool: 'change_voice', when: 'to let the user pick a voice', asks: /\b(?:another|different|other|new|change|switch|male|female|robot)\b.*\bvoice\b|\bvoice\b.*\b(?:options?|change|switch)\b/i },
   { tool: 'web_scrape', when: 'to save a web page', asks: /\b(?:save|scrape)\b.*\b(?:page|site|website|https?:)/i },
   { tool: 'library_search', when: 'to search saved pages', asks: /\bsaved (?:web ?)?pages?\b/i },
   { tool: 'image_search', when: 'to find pictures on the web', asks: /\b(?:find|search|look|get|show)\b.*\b(?:pictures?|images?|photos?)\b/i },

@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { ROOT } from './config.js';
 import { SYSTEM } from './platform.js';
 
 const BROWSERS = ['chrome', 'firefox', 'msedge'];
@@ -24,4 +26,15 @@ export function openFolder(folder: string): void {
 export function openBrowser(url: string): void {
   if (SYSTEM === 'windows') launch('cmd', startArguments(url, process.env.APP_BROWSER));
   else launch(OPENER, [url]);
+}
+
+/** Opens the app in a window of its own, without tabs and an address bar. The same script starts it from the desktop. */
+export function openAppWindow(): void {
+  launch(process.execPath, [path.join(ROOT, 'scripts/launch.mjs'), '--open']);
+}
+
+/** What a start from the terminal shows. A browser that the user chose gets a tab. */
+export function showApp(url: string): void {
+  if (process.env.APP_BROWSER) openBrowser(url);
+  else openAppWindow();
 }

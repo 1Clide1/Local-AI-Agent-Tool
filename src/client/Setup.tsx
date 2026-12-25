@@ -63,7 +63,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
   const [models, setModels] = useState<SuggestedModel[]>();
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState('');
-  const [picked, setPicked] = useState<PackId[]>(['chat', 'voice']);
+  const [picked, setPicked] = useState<PackId[]>(['chat', 'voice', 'speaker']);
   const needsModel = info?.needsModel;
   useEffect(() => {
     if (!needsModel) return;

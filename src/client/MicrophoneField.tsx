@@ -40,7 +40,7 @@ export function MicrophoneField({ onError }: { onError: (e: Error) => void }) {
     <div className="field stack">
       <label htmlFor="microphone">Microphone</label>
       <select id="microphone" value={named.some((d) => d.deviceId === chosen) ? chosen : ''} onChange={(e) => pick(e.target.value)}>
-        <option value="">Windows default</option>
+        <option value="">Default of this device</option>
         {named.map((d) => (
           <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
         ))}

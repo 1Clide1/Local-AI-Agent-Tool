@@ -1,6 +1,6 @@
 import type { Browser } from 'playwright-core';
 import { assertPublicUrl } from './guard.js';
-import { startPublicProxy, type PublicProxy } from './publicProxy.js';
+import { startProxy, type Proxy } from './publicProxy.js';
 
 const PAGE_TIMEOUT_MS = 30_000;
 /** Scripts often load the text after the page itself. Pages that never become quiet are not waited for. */
@@ -10,11 +10,13 @@ const MAX_HEIGHT = 12_000;
 const WIDTH = 1280;
 
 /** Loaded on first use: most sessions never take a snapshot. */
-async function launch(): Promise<{ browser: Browser; proxy: PublicProxy }> {
+async function launch(): Promise<{ browser: Browser; proxy: Proxy }> {
   const { chromium } = await import('playwright-core');
-  const proxy = await startPublicProxy();
+  const proxy = await startProxy();
   const options = {
     proxy: { server: proxy.url },
+    // Off by default in Playwright. It keeps a harmful page locked in, so there is no way to start without it.
+    chromiumSandbox: true,
     // Local addresses must go through the proxy too, and nothing may go around it.
     args: ['--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
   };
@@ -42,7 +44,7 @@ export class SnapshotTaker {
     assertPublicUrl(url);
     this.launched ??= launch();
     const { browser } = await this.launched;
-    const context = await browser.newContext({ viewport: { width: WIDTH, height: 800 } });
+    const context = await browser.newContext({ viewport: { width: WIDTH, height: 800 }, acceptDownloads: false, permissions: [] });
     const close = () => void context.close().catch(() => undefined);
     signal?.addEventListener('abort', close, { once: true });
     try {

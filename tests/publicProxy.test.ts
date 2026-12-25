@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { startPublicProxy } from '../src/server/web/publicProxy.js';
+import { startProxy } from '../src/server/web/publicProxy.js';
 
 test('the snapshot proxy refuses addresses on this computer and network', async (t) => {
   let reached = false;
@@ -12,7 +12,7 @@ test('the snapshot proxy refuses addresses on this computer and network', async 
   });
   await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
   const { port } = local.address() as AddressInfo;
-  const proxy = await startPublicProxy();
+  const proxy = await startProxy();
   t.after(() => {
     proxy.close();
     local.close();

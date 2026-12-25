@@ -9,6 +9,7 @@ import { launchArgs, type MemoryMode } from './args.js';
 import { correctedTemplate } from './chatTemplate.js';
 import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
 import { readAhead } from './readAhead.js';
+import { rememberSpeed, speedIn } from './speeds.js';
 import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
@@ -49,7 +50,7 @@ const SHORT_OF_MEMORY = /--load-mode\s*: auto \(the host weights/;
 
 /** Owns the llama-server process. */
 export class LlamaServer {
-  readonly url = `http://127.0.0.1:${LLAMA_PORT}`;
+  readonly url: string;
   /** Stops other programs and web pages from using the model server. */
   readonly apiKey = randomBytes(24).toString('hex');
   state: ModelState = 'stopped';
@@ -61,6 +62,11 @@ export class LlamaServer {
   /** Runs once the server answers and before it counts as ready. */
   warmUp?: () => Promise<void>;
   private current?: Launch;
+
+  /** `role` tells the files of a second engine apart from those of the first. */
+  constructor(private readonly port = LLAMA_PORT, private readonly role = '') {
+    this.url = `http://127.0.0.1:${port}`;
+  }
 
   /** Starts loading the model. Progress and failures are reported through `state` and `detail`. */
   start(model: Model, contextTokens: number): void {
@@ -139,7 +145,7 @@ export class LlamaServer {
       ramGb: readRam().totalGb,
       predictsAhead: model.predictsAhead,
       alias: MODEL_ALIAS,
-      port: LLAMA_PORT,
+      port: this.port,
       contextTokens,
     });
     const child = spawn(executable, args, {
@@ -147,8 +153,8 @@ export class LlamaServer {
       windowsHide: true,
       env: { ...process.env, LLAMA_API_KEY: this.apiKey },
     });
-    rememberEngine('llama-server', child.pid);
-    const log = createWriteStream(path.join(DATA_DIR, 'llama-server.log'));
+    rememberEngine(`llama-server${this.role}`, child.pid);
+    const log = createWriteStream(path.join(DATA_DIR, `llama-server${this.role}.log`));
     let tail = '';
     const ended = new AbortController();
     let isMeasured = false;
@@ -156,6 +162,8 @@ export class LlamaServer {
       stream.on('data', (data: Buffer) => {
         log.write(data);
         tail = (tail + data.toString()).slice(-4000);
+        const tokensPerSecond = data.includes('eval time') ? speedIn(data.toString()) : undefined;
+        if (tokensPerSecond) rememberSpeed(model.id, tokensPerSecond);
         if (this.current !== launch || this.state !== 'starting') return;
         const hostGb = hostWeightsIn(tail);
         if (hostGb === undefined || isMeasured) return;

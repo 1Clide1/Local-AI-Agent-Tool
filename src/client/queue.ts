@@ -9,6 +9,8 @@ export interface Waiting {
   files: Attachment[];
   /** The engine it was written for. A question must not become a picture because the engine changed meanwhile. */
   engine: EngineId;
+  /** It was spoken, so the answer may be spoken too. */
+  isSpoken?: boolean;
 }
 
 export interface Situation {

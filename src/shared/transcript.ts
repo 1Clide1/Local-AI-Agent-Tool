@@ -1,4 +1,4 @@
-import type { ChatMessage, RunEvent } from './types.js';
+import type { ChatMessage, MessagePart, RunEvent } from './types.js';
 
 /** Folds a streamed event into the message being built. Shared, so saved and live chats look the same. */
 export function applyEvent(message: ChatMessage, event: RunEvent): void {
@@ -20,6 +20,12 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
         }
       }
       break;
+    case 'helper': {
+      const known = message.parts.find((part) => part.type === 'helper' && part.helper.id === event.helper.id);
+      if (known?.type === 'helper') known.helper = { ...event.helper };
+      else message.parts.push({ type: 'helper', helper: { ...event.helper } });
+      break;
+    }
     case 'media':
       message.parts.push({ ...event });
       break;
@@ -30,4 +36,31 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
       message.parts.push({ type: 'notice', text: event.message, isError: true });
       break;
   }
+}
+
+/** Changes whenever something visible of a part changes while an answer is written. */
+function stateOf(part: MessagePart): string {
+  switch (part.type) {
+    case 'text':
+    case 'thinking':
+      return String(part.text.length);
+    case 'tool':
+      return part.call.result === undefined ? 'running' : 'done';
+    case 'helper':
+      return `${part.helper.state} ${part.helper.steps} ${part.helper.activity ?? ''}`;
+    default:
+      return '';
+  }
+}
+
+/**
+ * A copy of the answer for the page. Parts that did not change since the copy before keep being the same objects, so the page does
+ * not draw them again. In hours of work, that is nearly everything.
+ */
+export function snapshot(message: ChatMessage, before?: ChatMessage): ChatMessage {
+  const parts = message.parts.map((part, i) => {
+    const old = before?.parts[i];
+    return old?.type === part.type && stateOf(old) === stateOf(part) ? old : structuredClone(part);
+  });
+  return { ...message, parts };
 }

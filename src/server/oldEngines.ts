@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { DATA_DIR, LLAMA_PORT, MEDIA_PORT } from './config.js';
+import { DATA_DIR, HELPER_PORT, LLAMA_PORT, MEDIA_PORT } from './config.js';
 import { SYSTEM } from './platform.js';
 
 const run = promisify(execFile);
@@ -38,12 +38,13 @@ async function nameOf(pid: number): Promise<string> {
  * still there afterwards was left behind when the app was killed, and is ended if it really is our engine.
  */
 export async function waitForOldEngines(patienceMs = PATIENCE_MS): Promise<void> {
-  await Promise.all(([['llama-server', LLAMA_PORT], ['sd-server', MEDIA_PORT]] as const).map(async ([name, port]) => {
+  await Promise.all(([['llama-server', LLAMA_PORT], ['sd-server', MEDIA_PORT], ['llama-server', HELPER_PORT, '-helper']] as const).map(async ([program, port, role = '']) => {
+    const name = `${program}${role}`;
     const deadline = Date.now() + patienceMs;
     while (await isPortUsed(port)) {
       if (Date.now() > deadline) {
         const pid = Number(await readFile(pidFile(name), 'utf8').catch(() => ''));
-        if (pid && (await nameOf(pid)).includes(name)) process.kill(pid);
+        if (pid && (await nameOf(pid)).includes(program)) process.kill(pid);
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));

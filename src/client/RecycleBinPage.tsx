@@ -3,6 +3,9 @@ import { RECYCLE_HOURS, type RecycleBin, type RecycledChat } from '../shared/typ
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
+/** Below this, emptying it is not worth the user's time. */
+const WARN_BYTES = 1_000_000;
+
 function timeLeft(until: number): string {
   const hours = Math.max(0, (until - Date.now()) / 3_600_000);
   return hours < 1 ? 'less than an hour' : `${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'}`;
@@ -18,18 +21,24 @@ export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) =>
   const removeNow = (chat: RecycledChat) => {
     if (confirm(`Delete "${chat.title}" for good? This cannot be undone.`)) api.removeRecycled(chat.id).then(refresh, onError);
   };
+  const empty = () => {
+    if (confirm('Delete everything in the recycle bin for good? This cannot be undone. Your own words from the chats are kept in short form, unless Memory is off.')) api.emptyRecycleBin().then(refresh, onError);
+  };
   return (
     <section className="page">
       <h1>Recycle bin</h1>
       <p className="muted">
         Deleted chats stay here for {RECYCLE_HOURS} hours. Until then the model can still look things up in them.
-        {bin && ` They take ${formatBytes(bin.bytes)}. To empty the bin, right-click it in the sidebar.`}
+        It holds chats and agent work together.
       </p>
+      {bin && bin.bytes >= WARN_BYTES && (
+        <p className="notice">It takes {formatBytes(bin.bytes)} on your drive. <button className="small outline" onClick={empty}>Empty it</button></p>
+      )}
       {bin?.chats.length === 0 && <p className="muted">The recycle bin is empty.</p>}
       {bin?.chats.map((c) => (
         <div className="field" key={c.id}>
           <span>
-            {c.title}
+            <span className="tag">{c.isMission ? 'Agents' : 'Chat'}</span> {c.title}
             <p className="small muted">Removed for good in {timeLeft(c.removedAt)}</p>
           </span>
           <div className="bar">

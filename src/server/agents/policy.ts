@@ -1,0 +1,78 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import type { AgentAction, AgentSettings } from '../../shared/agents.js';
+import { featuresOf } from '../agent/features.js';
+import { PREFIX } from '../agent/moreTools.js';
+import { textOf } from '../../shared/textOf.js';
+
+export const ACTION_NAMES: Record<AgentAction, string> = {
+  read: 'Reading files', files: 'Creating and editing files', commands: 'Running commands', web: 'Searching and reading the web', browser: 'Using the browser', media: 'Making pictures and videos',
+};
+
+/** What a tool call needs. A command that goes to the internet needs two. */
+export function actionsOf(tool: string, input: Record<string, unknown>): AgentAction[] {
+  if (tool === `${PREFIX}browser`) return ['browser'];
+  if (tool === `${PREFIX}make_media`) return ['media'];
+  const features = featuresOf(tool, input);
+  return features.length > 0 ? features : ['read'];
+}
+
+const INSTALLS = /\b(npm|pnpm|yarn|bun|pip[23x]?|uv|cargo|gem|go|composer|dotnet|apt(-get)?|dnf|brew)\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(ci|i|install|add|get|tool install)\b|\b(pnpm\s+dlx|bunx|uvx)\b|\bpython[23]?\s+-m\s+pip\s+install\b/i;
+const NPX = /\bnpx\s+(?:-\S+\s+)*([@\w./-]+)/gi;
+const LOCAL_ADDRESS = /https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(?=[/\s"']|$)\S*/gi;
+const LONG_ADDRESS = 300;
+const LOOKS_LIKE_ADDRESS = /:\/\/|[\w-]+\.[a-z]{2,}\b|\d+\.\d+\.\d+\.\d+|[$`%]/i;
+const TO_INTERNET = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|scp|sftp|ssh|ftp|nc|ncat|netcat|telnet)\b/i;
+
+/** Extra reasons to ask, because agents work for a long time without anyone watching. */
+export function riskOf(command: string, folder: string, hasReadWeb: boolean): string | undefined {
+  const tools = [...command.matchAll(NPX)].map(([, name = '']) => name.replace(/(?<=.)@.*$/, ''));
+  const isUnknown = tools.some((name) => !existsSync(path.join(folder, 'node_modules', '.bin', path.basename(name))));
+  if (INSTALLS.test(command) || isUnknown) return 'This installs or downloads programs from the internet.';
+  // Programs on this computer may be tried out, as long as no other address is involved.
+  const rest = command.replace(LOCAL_ADDRESS, '');
+  const isLocalOnly = rest !== command && !LOOKS_LIKE_ADDRESS.test(rest);
+  if (hasReadWeb && !isLocalOnly && TO_INTERNET.test(command)) return 'The agents read websites before this, and the command contacts the internet. Check that it does what you want.';
+  return undefined;
+}
+
+/** The rules for one mission. Shared by the main agent and its sub-agents. */
+export class AgentPolicy {
+  hasReadWeb = false;
+  /** A website tried to give orders. From then on, every action asks. */
+  isWary = false;
+  /** Kinds of actions that the user allowed until the work ends. */
+  private readonly granted = new Set<AgentAction>();
+
+  constructor(private readonly settings: () => AgentSettings) {}
+
+  /** What the user decided for a tool call: the strictest of everything that it needs. */
+  decide(tool: string, input: Record<string, unknown>): { permission: 'ask' | 'allow' | 'off'; off?: AgentAction } {
+    // Handing out work and reporting change nothing. What a sub-agent does is checked by itself.
+    if (tool === `${PREFIX}delegate` || tool === `${PREFIX}report` || tool === `${PREFIX}remember`) return { permission: 'allow' };
+    const { permissions } = this.settings();
+    const actions = actionsOf(tool, input);
+    const off = actions.find((action) => permissions[action] === 'off');
+    if (off) return { permission: 'off', off };
+    return { permission: !this.isWary && actions.every((action) => permissions[action] === 'allow' || this.granted.has(action)) ? 'allow' : 'ask' };
+  }
+
+  /** One answer for a whole kind of action, so that the user is not asked for every single one. */
+  grant(tool: string, input: Record<string, unknown>): void {
+    for (const action of actionsOf(tool, input)) this.granted.add(action);
+  }
+
+  /** Such as "Allow running commands until this work ends". Not offered once a website tried to give orders. */
+  grantLabel(tool: string, input: Record<string, unknown>): string | undefined {
+    if (this.isWary) return undefined;
+    return `Allow until this work ends: ${actionsOf(tool, input).map((action) => ACTION_NAMES[action].toLowerCase()).join(', ')}`;
+  }
+
+  risk(tool: string, input: Record<string, unknown>, folder: string): string | undefined {
+    if (tool === 'Bash') return riskOf(textOf(input.command), folder, this.hasReadWeb);
+    const url = textOf(input.url);
+    // Searches on the web need far less. File content would need more.
+    if (this.hasReadWeb && url.length > LONG_ADDRESS) return 'This address is unusually long and could carry your data to the website.';
+    return undefined;
+  }
+}

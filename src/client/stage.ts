@@ -18,7 +18,7 @@ export interface Stage {
 export function createStage(canvas: HTMLCanvasElement, distance: number, isBackground = true): Stage {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' });
   const scene = new Scene();
-  const camera = new PerspectiveCamera(50, 1, 0.1, 100);
+  const camera = new PerspectiveCamera(50, 1, 0.1, 200);
   camera.position.z = distance;
   const fit = () => {
     const { clientWidth: width, clientHeight: height } = canvas;

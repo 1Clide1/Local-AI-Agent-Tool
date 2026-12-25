@@ -6,12 +6,13 @@ import type { PromptOption } from '../../shared/types.js';
 import { formatMinutes } from '../../shared/duration.js';
 import { ROOT } from '../config.js';
 import { featuresOf, type Switches } from './features.js';
-import { isOrdinaryOutside, isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript } from './guardrails.js';
+import { isOrdinaryOutside, isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript, withoutNewFiles } from './guardrails.js';
 import { PREFIX, realCall } from './moreTools.js';
 import type { Run } from './run.js';
 import type { TimedPass } from './timedPass.js';
 import { textOf } from '../../shared/textOf.js';
 import { hook } from './hook.js';
+import { ACTION_NAMES, type AgentPolicy } from '../agents/policy.js';
 
 const TITLES: Record<string, string> = {
   Write: 'Create a file?',
@@ -24,6 +25,8 @@ const TITLES: Record<string, string> = {
   mcp__harness__library_search: 'Search your saved pages?',
   mcp__harness__library_read: 'Read a saved page?',
   mcp__harness__chat_search: 'Search your other chats?',
+  mcp__harness__browser: 'Use the browser?',
+  mcp__harness__make_media: 'Make a picture or video? The agents pause for one to two minutes.',
 };
 
 const ONCE: PromptOption = { value: 'allow', label: 'Allow once' };
@@ -60,7 +63,7 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
   const title = TITLES[tool] ?? `Use ${tool}?`;
   if (tool === 'Bash') {
     const command = textOf(input.command);
-    const verdict = judgeCommand(command);
+    const verdict = judgeCommand(withoutNewFiles(command, folder));
     if (verdict.kind !== 'normal') return { title, warning: verdict.reason };
     if (await runsHarmfulScript(folder, command)) {
       return { title, warning: 'This script contains code that deletes files or changes the system.' };
@@ -96,10 +99,13 @@ export interface Asking {
   pass: TimedPass;
   /** For new files and small edits outside the chosen folder. */
   outsidePass: TimedPass;
+  /** Only in agents mode, where the user can allow kinds of actions for good. */
+  policy?: AgentPolicy;
+  onDecided?: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
 }
 
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission({ run, folder, switches, pass, outsidePass }: Asking): CanUseTool {
+export function askForPermission({ run, folder, switches, pass, outsidePass, policy, onDecided }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
   let refusals = 0;
@@ -130,10 +136,25 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
     return allowed;
   };
 
+  /** Agents ask once for a kind of action, and the answer can cover the rest of the work. */
+  const askForKind = async (rules: AgentPolicy, title: string, tool: string, input: Record<string, unknown>): Promise<boolean> => {
+    if (rules.decide(tool, input).permission === 'allow') return true; // answered while this one waited
+    const label = rules.grantLabel(tool, input);
+    const answer = await run.ask(title, describe(input), [...(label ? [{ value: 'grant', label, detail: 'Deleting, installing and other critical actions still ask.' }] : []), ONCE, DENY]);
+    if (answer === 'grant') rules.grant(tool, input);
+    return answer === 'grant' || answer === 'allow';
+  };
+
   return async (name, given) => {
     const { tool, input } = realCall(name, given);
     if (ASKS_ITSELF.includes(tool)) return { behavior: 'allow', updatedInput: given };
-    const { title, warning, isOutside } = await questionFor(tool, input, folder);
+    const { title, warning: usual, isOutside } = await questionFor(tool, input, folder);
+    const decided = policy?.decide(tool, input);
+    if (decided?.off) {
+      onDecided?.(tool, input, false);
+      return { behavior: 'deny', message: `The user turned this off for agents: ${ACTION_NAMES[decided.off]}. Do not look for a way around it. Continue without it, or report that you need it.` };
+    }
+    const warning = [usual, policy?.risk(tool, input, folder)].filter(Boolean).join(' ') || undefined;
     const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
     let allowed: Promise<boolean>;
     if (warning && isOutside) {
@@ -142,11 +163,18 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
     } else if (warning) {
       // Permanent rule: critical actions always ask. Never let a setting or an earlier answer skip this.
       allowed = run.ask(title, describe(input), [ONCE, DENY], warning).then((answer) => answer === 'allow');
+    } else if (decided?.permission === 'allow') {
+      allowed = Promise.resolve(true);
+    } else if (policy) {
+      allowed = queue.then(() => askForKind(policy, isWeb ? 'Search and read the web?' : title, tool, input));
+      queue = allowed.catch(() => undefined);
     } else {
       allowed = queue.then(() => ask(isWeb ? 'Use the web to help with this?' : title, describe(input), isWeb));
       queue = allowed.catch(() => undefined);
     }
-    if (await allowed) {
+    const isAllowed = await allowed;
+    onDecided?.(tool, input, isAllowed);
+    if (isAllowed) {
       refusals = 0;
       return { behavior: 'allow', updatedInput: given };
     }
@@ -159,7 +187,7 @@ export function askForPermission({ run, folder, switches, pass, outsidePass }: A
 }
 
 /** These show their own question before they do anything. Turning a feature off needs none. */
-export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'create_media', 'change_feature'].map((name) => PREFIX + name);
+export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'create_media', 'change_feature', 'remember', 'change_voice'].map((name) => PREFIX + name);
 
 /** Sends every other tool to `askForPermission`. Without this, reading inside the chosen folder would never ask. */
 export const alwaysAsk = hook((input) => {

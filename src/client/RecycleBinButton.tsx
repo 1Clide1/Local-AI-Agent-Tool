@@ -27,7 +27,7 @@ export function RecycleBinButton({ isOpen, onOpen, onEmptied, onError }: Props) 
   };
   const empty = () => {
     menu.current?.hidePopover();
-    if (!confirm('Delete everything in the recycle bin for good? This cannot be undone.')) return;
+    if (!confirm('Delete everything in the recycle bin for good? This cannot be undone. Your own words from the chats are kept in short form, unless Memory is off.')) return;
     api.emptyRecycleBin().then(() => {
       setBytes(0);
       onEmptied();

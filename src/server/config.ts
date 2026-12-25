@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_AGENTS } from '../shared/agents.js';
 import { DEFAULT_MEDIA } from '../shared/media.js';
 import type { Settings } from '../shared/types.js';
 import { programName } from './platform.js';
@@ -23,6 +24,15 @@ export const CREATIONS_DIR = path.join(ROOT, 'creations');
 export const SKILLS_DIR = path.join(DATA_DIR, 'skills');
 /** Holds the app's web address while it runs, for the desktop shortcut. */
 export const ADDRESS_FILE = path.join(DATA_DIR, 'address');
+/** Fingerprint of the password, and the addresses the app may be reached at. */
+export const LOGIN_FILE = path.join(DATA_DIR, 'login.json');
+export const ACTION_LOG = path.join(DATA_DIR, 'actions.jsonl');
+/** The agents' browser keeps its own cookies here, apart from the user's browser. */
+export const BROWSER_DIR = path.join(DATA_DIR, 'browser');
+/** Notes about the user, shared by chats and agents. */
+export const MEMORY_FILE = path.join(DATA_DIR, 'memory', 'memory.json');
+/** Keys and devices for notifications. */
+export const PUSH_FILE = path.join(DATA_DIR, 'push.json');
 export const TLS_DIR = path.join(DATA_DIR, 'tls');
 /** Keeps the agent's sessions apart from the user's own Claude Code setup. */
 export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
@@ -30,6 +40,8 @@ export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
 export const APP_PORT = Number(process.env.PORT ?? 4317);
 export const LLAMA_PORT = Number(process.env.LLAMA_PORT ?? 4318);
 export const MEDIA_PORT = Number(process.env.MEDIA_PORT ?? 4319);
+/** For the second, small model that sub-agents can use. */
+export const HELPER_PORT = Number(process.env.HELPER_PORT ?? LLAMA_PORT + 2);
 export const MODEL_ALIAS = 'local-model';
 
 for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
@@ -68,26 +80,33 @@ const DEFAULTS: Settings = {
   theme: 'dark',
   terminalStyle: false,
   desktopAsked: false,
+  // A new installation has no news.
+  seenVersion: VERSION,
   holidayAnimations: true,
   animationFps: 60,
   lowSpec: 'auto',
   modelDrives: [],
   browserLinks: 'ask',
+  blurMature: 'ask',
+  pictures: { interpret: true, askReference: true },
   media: DEFAULT_MEDIA,
   contexts: {},
   recentModels: [],
   thinking: false,
   voice: true,
+  speaker: { isOn: false, voice: 'female', isAsked: false },
+  memory: true,
   allowMinutes: 10,
   skills: { isOn: true, off: [] },
   features: { web: 'ask', files: 'ask', commands: 'ask' },
+  agents: DEFAULT_AGENTS,
 };
 
 /** Reads the settings. Missing or damaged values fall back to the defaults. */
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>;
-    const settings = { ...DEFAULTS, ...saved, features: { ...DEFAULTS.features, ...saved.features } };
+    const settings = { ...DEFAULTS, seenVersion: '', ...saved, features: { ...DEFAULTS.features, ...saved.features }, agents: { ...DEFAULT_AGENTS, ...saved.agents, permissions: { ...DEFAULT_AGENTS.permissions, ...saved.agents?.permissions } } };
     // Older versions could allow the web for good.
     if (settings.features.web !== 'off') settings.features.web = 'ask';
     return settings;

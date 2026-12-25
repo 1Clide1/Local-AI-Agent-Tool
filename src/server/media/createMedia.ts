@@ -1,5 +1,5 @@
 import { MEDIA_WORDS, type MediaKind } from '../../shared/media.js';
-import type { ChatMessage, PromptOption } from '../../shared/types.js';
+import type { ChatMessage, PromptOption, Settings } from '../../shared/types.js';
 import type { Run } from '../agent/run.js';
 import type { Engines } from '../engines.js';
 import { MODEL_NAMES, isModelInstalled, type MediaModel } from './mediaModels.js';
@@ -29,18 +29,89 @@ const SOUND: (PromptOption & { model: MediaModel })[] = [
   { value: 'silent', label: 'Without sound', detail: 'The quickest.', model: 'silentVideo' },
 ];
 
+/** The user's one answer about mature content, and how to keep it. */
+export interface Blur {
+  saved: Settings['blurMature'];
+  save: (choice: 'on' | 'off') => void;
+}
+
+/** What helps to get the picture that the user has in mind. */
+export interface Assistant {
+  interpreter?: Interpreter;
+  /** Pictures that the user attached to the message. */
+  attached?: string[];
+  /** Ask for reference pictures first, and how to stop asking. */
+  asksReference?: boolean;
+  stopAsking?: () => void;
+}
+
+const PICTURE = /\.(png|jpe?g|webp)$/i;
+
+/** Reads the reference pictures: attached ones, or the ones that the user picks when asked. Undefined if the user cancelled. */
+async function findReferences(chatId: string, run: Run, { attached = [], asksReference, stopAsking }: Assistant): Promise<Buffer[] | undefined> {
+  let files = attached.filter((file) => PICTURE.test(file));
+  if (!isModelInstalled('reference')) {
+    if (files.length > 0) run.emit({ type: 'notice', text: 'Reference pictures need FLUX.2 klein. Download it in Settings, under Models, in the features. This picture is made from your words only.' });
+    return [];
+  }
+  if (files.length === 0 && asksReference) {
+    const { answer, files: picked } = await run.askWithPictures('Do you have a reference picture?', 'The new picture can keep a person, a thing or a style from it, or change something on it.', [
+      { value: 'add', label: 'Add pictures', detail: 'Up to 4.', picksPictures: true },
+      { value: 'none', label: 'No, use my words' },
+      { value: 'never', label: 'No, and do not ask again', detail: 'You can still attach pictures.' },
+      { value: 'cancel', label: 'Cancel' },
+    ]);
+    if (answer === undefined || answer === 'cancel') return undefined;
+    if (answer === 'never') stopAsking?.();
+    files = picked;
+  }
+  // Only files that were added to this chat. The page names them, so they are checked.
+  const own = path.join(UPLOADS_DIR, chatId);
+  const safe = files.map((file) => path.resolve(file)).filter((file) => path.dirname(file) === own && PICTURE.test(file));
+  return Promise.all(safe.slice(0, MAX_PICTURES).map((file) => readFile(file)));
+}
+
+/** Works out what the user means. Without the reader, their own words are used. */
+async function understand(kind: MediaKind, wish: string, references: number, run: Run, { interpreter }: Assistant): Promise<string> {
+  if (!interpreter?.isAvailable) return wish;
+  run.emit({ type: 'progress', text: 'Reading your description' });
+  try {
+    const ask = async (question: string, options: string[]) => {
+      const answer = await run.ask(question, wish, [...options.map((option) => ({ value: option, label: option })), { value: DECIDE, label: 'You decide' }]);
+      return answer === DECIDE ? undefined : answer;
+    };
+    const { meaning, prompt } = await interpreter.describe(kind, wish, references, ask, run.abort.signal);
+    run.emit({ type: 'notice', text: `Understood: ${meaning}`, details: prompt });
+    return prompt;
+  } catch (error) {
+    run.abort.signal.throwIfAborted();
+    console.warn('Could not read the description:', error);
+    return wish;
+  }
+}
+const DECIDE = 'You decide';
+
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
-export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>, { kind, prompt }: MediaOrder, chatId: string, run: Run): Promise<void> {
-  const verdict = judgePrompt(prompt);
+export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>, { kind, prompt: wish }: MediaOrder, chatId: string, run: Run, saving: Blur, assistant: Assistant = {}): Promise<void> {
+  const references = kind === 'image' ? await findReferences(chatId, run, assistant) : [];
+  if (!references) {
+    run.emit({ type: 'notice', text: 'Nothing was made.' });
+    return;
+  }
+  // Looked at before anything reads the wish, and again once it was turned into a longer description.
+  const first = judgePrompt(wish, references.length > 0);
+  const prompt = first.kind === 'refused' ? wish : await understand(kind, wish, references.length, run, assistant);
+  const second = judgePrompt(prompt, references.length > 0);
+  const verdict = second.kind === 'refused' || first.kind === 'normal' ? second : first;
   if (verdict.kind === 'refused') {
     run.emit({ type: 'notice', text: `${verdict.reason} Nothing was made.` });
     return;
   }
-  let isBlurred = false;
-  if (verdict.kind === 'mature') {
-    const look = await run.ask('This looks like 18+ or mature content. Blur the preview?', prompt, [
-      { value: 'blur', label: 'Blur it', detail: 'A click on it shows it.' },
-      { value: 'show', label: 'Do not blur' },
+  let isBlurred = verdict.kind === 'mature' && saving.saved === 'on';
+  if (verdict.kind === 'mature' && saving.saved === 'ask') {
+    const look = await run.ask('This looks like 18+ or suggestive content. Blur such pictures?', `${prompt}\n\nThe app asks this once and remembers it. You can change it in Settings, under Chat.`, [
+      { value: 'blur', label: 'Always blur', detail: 'A click on a picture shows it.' },
+      { value: 'show', label: 'Never blur' },
       { value: 'cancel', label: 'Cancel' },
     ]);
     if (look !== 'blur' && look !== 'show') {
@@ -48,9 +119,10 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
       return;
     }
     isBlurred = look === 'blur';
+    saving.save(isBlurred ? 'on' : 'off');
   }
 
-  let model: MediaModel = 'image';
+  let model: MediaModel = references.length > 0 ? 'reference' : 'image';
   let choice: string | undefined;
   if (kind === 'video') {
     const options = SOUND.filter((o) => isModelInstalled(o.model));
@@ -74,6 +146,7 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
       if (!wasLoaded) run.emit({ type: 'notice', text: `${MODEL_NAMES[model]} is loaded and ready. The chat model is off until you switch back.` });
     },
     run.abort.signal,
+    references,
   );
   if (kind === 'video') run.emit({ type: 'progress', text: 'Writing the video file' });
   const name = await addPreview(chatId, kind, prompt, data, run.abort.signal);

@@ -1,0 +1,259 @@
+import { useState } from 'react';
+import { LOW_SPEC_REASONS } from '../shared/agents.js';
+import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
+import { toError } from '../shared/errors.js';
+import { isLowSpec, isWeak } from '../shared/lowSpec.js';
+import { contextFor, type Feature, type Settings, type Status } from '../shared/types.js';
+import { AccessField } from './AccessField.js';
+import { AgentsField } from './AgentsField.js';
+import { ContextField } from './ContextField.js';
+import { DesktopField } from './DesktopField.js';
+import { InstallField } from './InstallApp.js';
+import { MemoryField } from './MemoryField.js';
+import { ModelListField } from './ModelListField.js';
+import { ModelSearchField } from './ModelSearchField.js';
+import { ModelsField } from './ModelsField.js';
+import { NotificationField } from './NotificationField.js';
+import { RecentModels } from './RecentModels.js';
+import { SetupField } from './Setup.js';
+import { SkillsField } from './SkillsField.js';
+import { Unavailable } from './Unavailable.js';
+import { VoiceFields } from './VoiceFields.js';
+import { api } from './api.js';
+import { isOnThisComputer } from './device.js';
+import { useRefreshRate } from './frameRate.js';
+import { applyTheme } from './theme.js';
+
+const SECTIONS = [
+  { id: 'general', label: 'General' },
+  { id: 'chat', label: 'Chat' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'models', label: 'Models' },
+  { id: 'remote', label: 'Phone and remote' },
+] as const;
+export type SettingsSection = (typeof SECTIONS)[number]['id'];
+
+const FEATURES: { id: Feature; label: string; detail: string }[] = [
+  { id: 'web', label: 'Web access', detail: 'Search, open and save web pages and pictures. Saving still asks where to save.' },
+  { id: 'files', label: 'Create and edit files', detail: 'Reading files in the chosen folder stays possible.' },
+  { id: 'commands', label: 'Run commands', detail: 'Needed to run code, and to move or delete files.' },
+];
+
+interface FieldsProps {
+  status: Status;
+  settings: Settings;
+  save: (change: Partial<Settings>) => void;
+  onError: (e: Error) => void;
+}
+
+function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & { onPlayIntro: () => void }) {
+  const monitor = useRefreshRate();
+  return (
+    <>
+      <label className="field">
+        <span>
+          Theme
+          <p className="small muted">Both use purple accents.</p>
+        </span>
+        <select value={settings.theme} onChange={(e) => {
+          const theme = e.target.value as Settings['theme'];
+          applyTheme(theme); // at once, without waiting for the next status
+          save({ theme });
+        }}>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </label>
+      <NotificationField onError={onError} />
+      <MemoryField isOn={settings.memory} onChange={(memory) => save({ memory })} onError={onError} />
+      <label className="field">
+        <span>
+          Low-spec mode
+          <p className="small muted">
+            For computers with little memory and no graphics card: quick small models, fewer tools at once, one agent, and lighter animations. Applies fully the
+            next time a model starts.
+          </p>
+        </span>
+        <select value={settings.lowSpec} onChange={(e) => save({ lowSpec: e.target.value as Settings['lowSpec'] })}>
+          <option value="auto">Automatic ({settings.computer && isWeak(settings.computer) ? 'on' : 'off'} for this computer)</option>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>
+          Welcome animations
+          <p className="small muted">Holidays have their own greeting and moving pictures. On other days, ten quiet animations take turns.</p>
+        </span>
+        <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
+      </label>
+      {settings.holidayAnimations && (
+        <label className="field">
+          <span>
+            Animation speed
+            <p className="small muted">{monitor ? `Your screen shows ${monitor} pictures per second. ` : ''}Fewer pictures leave more of the graphics card for the model.</p>
+          </span>
+          <select value={settings.animationFps} onChange={(e) => save({ animationFps: Number(e.target.value) })}>
+            <option value={30}>30 fps</option>
+            <option value={60}>60 fps</option>
+            {((monitor ?? 0) > 60 || settings.animationFps === 0) && <option value={0}>Screen ({monitor} fps)</option>}
+          </select>
+        </label>
+      )}
+      <div className="field">
+        <span>
+          Intro
+          <p className="small muted">The logo at the start. Move the mouse or a finger through it.</p>
+        </span>
+        <button className="outline" onClick={onPlayIntro}>Play again</button>
+      </div>
+      <InstallField />
+      {isOnThisComputer() && <DesktopField onError={onError} />}
+    </>
+  );
+}
+
+function ChatFields({ status, settings, save, onError }: FieldsProps) {
+  const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
+  const model = status.models.find((m) => m.id === ((status.engine === 'chat' ? status.model.id : undefined) ?? settings.lastModel)) ?? status.models[0];
+  const pictures = (
+    <div className="field">
+      <span>
+        Pictures and videos
+        <p className="small muted">{status.mediaInstalled.image || status.mediaInstalled.video ? 'Switch between Text, Images and Video above the chat.' : 'Download their models in the section Models.'}</p>
+      </span>
+    </div>
+  );
+  return (
+    <>
+      <div className="field stack">
+        <label htmlFor="allow-minutes">
+          Allow everything, then ask again after: <b>{allowTime}</b>
+        </label>
+        <input
+          id="allow-minutes"
+          type="range"
+          min={0}
+          max={ALLOW_STEPS.length - 1}
+          step={1}
+          value={ALLOW_STEPS.findLastIndex((m) => m <= settings.allowMinutes)}
+          aria-valuetext={allowTime}
+          onChange={(e) => save({ allowMinutes: ALLOW_STEPS[Number(e.target.value)] })}
+        />
+        <p className="small muted">
+          The chat asks before every action. One yes can cover everything for this long, in every chat. Deleting, overwriting and opening files with
+          passwords always ask. Slide to Off to be asked for every action. That also ends a running permission.
+        </p>
+      </div>
+      {FEATURES.map(({ id, label, detail }) => (
+        <label className="field" key={id}>
+          <span>
+            {label}
+            <p className="small muted">{detail}</p>
+          </span>
+          <select value={settings.features[id]} onChange={(e) => save({ features: { ...settings.features, [id]: e.target.value } })}>
+            <option value="ask">Ask first</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+      ))}
+      {isLowSpec(settings) ? <Unavailable reason={LOW_SPEC_REASONS.media}>{pictures}</Unavailable> : pictures}
+      <label className="field">
+        <span>
+          Reason before answering
+          <p className="small muted">Better on hard tasks, but answers take longer. Also counts for agents.</p>
+        </span>
+        <input type="checkbox" checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
+      </label>
+      {model && (
+        <ContextField key={model.id} model={model} saved={contextFor(model, settings)} onApply={(tokens) => save({ contexts: { ...settings.contexts, [model.id]: tokens } })} />
+      )}
+      <label className="field">
+        <span>
+          Links to Google, Bing and Yandex
+          <p className="small muted">Searches use DuckDuckGo, Wikipedia and Reddit. This also shows links to open the same search on engines that do not let programs search.</p>
+        </span>
+        <input type="checkbox" checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
+      </label>
+      <label className="field">
+        <span>
+          Understand my words for pictures
+          <p className="small muted">Works out what you mean before a picture or video is made, and asks if something important is open. Takes about 5 seconds. Off uses your words exactly.</p>
+        </span>
+        <input type="checkbox" checked={settings.pictures.interpret} onChange={(e) => save({ pictures: { ...settings.pictures, interpret: e.target.checked } })} />
+      </label>
+      <label className="field">
+        <span>
+          Ask for reference pictures
+          <p className="small muted">The first question for every new picture. You can always attach pictures to your message instead.</p>
+        </span>
+        <input type="checkbox" checked={settings.pictures.askReference} onChange={(e) => save({ pictures: { ...settings.pictures, askReference: e.target.checked } })} />
+      </label>
+      <label className="field">
+        <span>
+          Blur 18+ and suggestive pictures
+          <p className="small muted">Hides such pictures and videos until you click on them. {settings.blurMature === 'ask' ? 'The app asks once, the first time it matters.' : 'Content with minors or real people is never made, whatever you choose.'}</p>
+        </span>
+        <input type="checkbox" checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
+      </label>
+      <label className="field">
+        <span>
+          Terminal style
+          <p className="small muted">Shows the chat like a classic terminal. The &gt;_ button above the chat does the same.</p>
+        </span>
+        <input type="checkbox" checked={settings.terminalStyle} onChange={(e) => save({ terminalStyle: e.target.checked })} />
+      </label>
+      <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
+    </>
+  );
+}
+
+interface Props {
+  status: Status;
+  section: SettingsSection;
+  onSection: (section: SettingsSection) => void;
+  onPlayIntro: () => void;
+  onError: (e: Error) => void;
+}
+
+/** All settings, sorted into sections. A change is saved at once and undone on the page if saving fails. */
+export function SettingsPage({ status, section, onSection, onPlayIntro, onError }: Props) {
+  const [settings, setSettings] = useState(status.settings);
+  const save = (next: Partial<Settings>) => {
+    const before = settings;
+    setSettings({ ...before, ...next }); // shown at once, undone if saving fails
+    api.saveSettings(next).then(setSettings, (e: unknown) => {
+      setSettings(before);
+      onError(toError(e));
+    });
+  };
+  const fields = { status, settings, save, onError };
+  return (
+    <section className="page">
+      <h1>Settings</h1>
+      <div className="settings-tabs" role="tablist" aria-label="Sections of the settings">
+        {SECTIONS.map(({ id, label }) => (
+          <button key={id} role="tab" aria-selected={section === id} className="small" onClick={() => onSection(id)}>{label}</button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={SECTIONS.find((s) => s.id === section)?.label}>
+        {section === 'general' && <GeneralFields {...fields} onPlayIntro={onPlayIntro} />}
+        {section === 'chat' && <ChatFields {...fields} />}
+        {section === 'agents' && <AgentsField agents={settings.agents} status={status} isLowSpec={isLowSpec(settings)} onChange={(agents) => save({ agents })} onError={onError} />}
+        {section === 'voice' && <VoiceFields status={status} settings={settings} onChange={save} onError={onError} />}
+        {section === 'models' && (
+          <>
+            <SetupField status={status} onError={onError} />
+            <ModelSearchField status={status} onError={onError} />
+            <ModelListField status={status} onError={onError} />
+            <ModelsField status={status} onError={onError} />
+            <RecentModels status={status} />
+          </>
+        )}
+        {section === 'remote' && <AccessField onError={onError} />}
+      </div>
+      <p className="small muted">Local AI Agent, version {status.version}</p>
+    </section>
+  );
+}

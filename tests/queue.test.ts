@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { knock, passes } from '../src/client/knock.js';
+import { applyEvent, snapshot } from '../src/shared/transcript.js';
+import type { ChatMessage } from '../src/shared/types.js';
 import { endedEarly, nextStep, type Situation, type Waiting } from '../src/client/queue.js';
 
 const first: Waiting = { id: 'a', chatId: 'c', text: 'Hi', files: [], engine: 'chat' };
@@ -42,4 +44,21 @@ test('the mouse hits cubes on its whole way, and they leave the screen in time',
     }
   }
   assert.ok(knock({ x: 0, y: 0 }, { x: 5, y: 0 }, 1 / 60, 0.5).x > 60); // along with the mouse
+});
+
+test('finished parts of an answer keep their identity while the rest is written', () => {
+  const reply: ChatMessage = { role: 'assistant', parts: [] };
+  applyEvent(reply, { type: 'text', text: 'Let me look.' });
+  applyEvent(reply, { type: 'tool', call: { id: 'a', name: 'Read', input: {} } });
+  const first = snapshot(reply);
+  applyEvent(reply, { type: 'tool_result', id: 'a', result: 'x', isError: false });
+  applyEvent(reply, { type: 'text', text: 'Done' });
+  const second = snapshot(reply, first);
+  assert.equal(second.parts[0], first.parts[0]);
+  assert.notEqual(second.parts[1], first.parts[1]);
+  applyEvent(reply, { type: 'text', text: '!' });
+  const third = snapshot(reply, second);
+  assert.equal(third.parts[1], second.parts[1]);
+  assert.deepEqual(third, reply);
+  assert.notEqual(third.parts[2], reply.parts[2]);
 });

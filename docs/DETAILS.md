@@ -49,6 +49,7 @@ It turns itself on below 12 GB of RAM without a graphics card of at least 4 GB. 
 | Models offered | The best that fit | About 2 billion parameters |
 | Instructions and tools read at the first start | About 6,000 tokens | About 4,500 |
 | Part of a web page read at once | 14,000 characters | 5,000 |
+| Agents | 1 main agent with 2 or 3 sub-agents | 1 main agent |
 | Background animations | Up to your monitor's rate | Half the pieces, at most 30 pictures per second, paused while the model works |
 
 - **Seldom used tools share one entry,** `more_tools`. Permissions look at the tool behind it, so nothing gets around them. The two
@@ -63,6 +64,44 @@ Measured on 4 cores of a Ryzen 5 3600 with 7 GB of RAM reported to the app, with
 | Qwen3.5-2B | about 100 tokens per second | 21 | 48 seconds |
 | Qwen3-1.7B | about 80 | not measured | 56 seconds |
 | Ternary-Bonsai-2-2B | about 48 | 28 | 94 seconds |
+
+**How agents mode works**
+
+- **Rounds:** the main agent works until it stops by itself. Without a report, the app reminds it of the goal and starts the next round. It pauses after
+  three rounds without any action, three errors in a row, or the limit of rounds from Settings.
+- **Proof:** the agent reports with the tool `report`. Then your check command runs, and the model compares the goal with a list of what really happened,
+  in a conversation of its own.
+- **Sub-agents** start with nothing but their task, so their long results do not fill the main agent's context. "research" has the web and no files, and
+  "code" has files and commands and no web. They cannot start more sub-agents.
+- **One model for all:** the graphics card holds one model, which writes for one agent at a time. Others use the time for commands and web pages. All agents
+  have the same quality. Measured with Qwen 4 on an RTX 3070, all agents together:
+
+  | Agents at once | Taking turns (used) | Engine writes for 2 at once | Engine writes for 3 at once |
+  | --- | --- | --- | --- |
+  | 1 | 41 tokens per second | 42 | 39 |
+  | 2 | 42 | 37 | 36 |
+  | 3 | 40 | 44 | 31 |
+  | 4 | 39 | 43 | not measured |
+
+  A smaller second model for the sub-agents would need graphics memory that Qwen 4 already uses.
+- **Pictures and videos:** the chat model is saved and turned off, the other model works, and the chat model comes back. The agent waits meanwhile.
+- **Undo points** are kept with git in `.harness/undo`, apart from any git project in the folder. Files that the project's `.gitignore` names, folders such as
+  `node_modules`, and folders with more than 20,000 files or 1 GB are not kept.
+- **Rules** are in `src/server/agents/policy.ts` and `src/server/agent/permissions.ts`. The ideas for rounds and a second look come from
+  [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT licence). No code was copied.
+
+**How voice works**
+
+- **Listening:** Whisper (small, English) on the processor. The browser learns how loud the room is and ends the recording after five quiet seconds.
+- **Speaking:** Kitten TTS nano, 28 MB, about 3 times faster than real time on 2 threads of a Ryzen 5 3600. It takes about 250 MB of RAM and goes after five minutes
+  without use. The answer is spoken sentence by sentence while the model still writes. Code, tables and links are left out.
+- **SAM** runs in the browser and needs no model. Its package says that the licence of the original program from 1982 is unclear, so think about removing it
+  before you share this app publicly.
+
+**How the memory works**
+
+Notes are in `.harness/memory/memory.json`. A new conversation starts with the notes that fit the first message, at most about 600 tokens, or 200 on weak computers. The
+tool `remember` asks first if a website was read in the same answer, because a page could try to plant a note.
 
 **How models are found**
 
