@@ -12,6 +12,7 @@ import { Library } from './library/library.js';
 import { LlamaServer } from './llama/llamaServer.js';
 import { installedModels } from './llama/models.js';
 import { MediaServer } from './media/mediaServer.js';
+import { waitForOldEngines } from './oldEngines.js';
 import { openBrowser } from './openWith.js';
 
 const llama = new LlamaServer();
@@ -45,6 +46,8 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
   console.error(`Could not start on ${url}: ${error.message}`);
   process.exit(1);
 });
+// Without this, a quick restart could talk to the engine of the run before.
+await waitForOldEngines();
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
   writeFileSync(ADDRESS_FILE, url);

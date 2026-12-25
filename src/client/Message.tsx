@@ -75,9 +75,10 @@ function Tool({ call }: { call: ToolCall }) {
 }
 
 type OnSave = (name: string, save: boolean) => void;
+type OnMute = (name: string) => Promise<void>;
 
 /** Shows one part of a message in the way that fits its type. */
-function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onSave?: OnSave }) {
+function Part({ part, chatId, onSave, onMute }: { part: MessagePart; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
   switch (part.type) {
     case 'text':
       return <Markdown text={part.text} />;
@@ -91,7 +92,7 @@ function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onS
     case 'tool':
       return <Tool call={part.call} />;
     case 'media':
-      return <Creation part={part} chatId={chatId} onSave={onSave} />;
+      return <Creation part={part} chatId={chatId} onSave={onSave} onMute={onMute} />;
     case 'notice':
       return (
         <>
@@ -108,7 +109,8 @@ function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onS
 }
 
 /** One message of the chat, from the user or the model. */
-export function Message({ message, chatId, onSave }: { message: ChatMessage; chatId: string; onSave?: OnSave }) {
+export function Message({ message, chatId, onSave, onMute }: { message: ChatMessage; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
+  const hasSilentVideo = message.parts.some((p) => p.type === 'media' && p.hasSound === false);
   if (message.role === 'user') {
     return (
       <div className="msg user">
@@ -126,7 +128,7 @@ export function Message({ message, chatId, onSave }: { message: ChatMessage; cha
   return (
     <div className="msg">
       {message.parts.map((part, i) => (
-        <Part key={i} part={part} chatId={chatId} onSave={onSave} />
+        <Part key={i} part={part} chatId={chatId} onSave={onSave} onMute={hasSilentVideo ? undefined : onMute} />
       ))}
     </div>
   );

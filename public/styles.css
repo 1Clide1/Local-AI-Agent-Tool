@@ -276,3 +276,6 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .offer h2 { margin: 12px 0 8px; font-size: 20px; }
 .offer p { margin: 0 0 20px; color: var(--muted); }
 .offer > div { display: flex; justify-content: center; gap: 10px; }
+.blurred { position: relative; width: fit-content; overflow: hidden; border-radius: 12px; }
+.blurred img, .blurred video { filter: blur(36px); }
+.blurred button { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; }

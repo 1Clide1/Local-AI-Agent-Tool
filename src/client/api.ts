@@ -1,5 +1,5 @@
 import type { EngineId } from '../shared/media.js';
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
+import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
 
 const PAGE = crypto.randomUUID();
 /** Tells the server which pages are open, so that it can stop when the app's own window is closed. */
@@ -35,6 +35,8 @@ export const api = {
   openCreationsFolder: () => request('POST', '/api/creations/open-folder'),
   saveCreation: (chatId: string, name: string, save: boolean) =>
     request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}`, { save }),
+  copyWithoutSound: (chatId: string, name: string) =>
+    json<MessagePart>('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}/without-sound`),
   allModels: () => json<ModelList>('GET', '/api/models'),
   skills: () => json<SkillSource[]>('GET', '/api/skills'),
   findSkills: (link: string) => json<Skill[]>('POST', '/api/skills/find', { link }),

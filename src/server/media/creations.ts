@@ -21,9 +21,11 @@ export async function addPreview(chatId: string, kind: MediaKind, prompt: string
   return name;
 }
 
+export const silentName = (name: string): string => name.replace(/\.webm$/, '-no-sound.webm');
+
 /** Saves the same video a second time without its sound. */
 export async function addSilentCopy(chatId: string, name: string): Promise<string> {
-  const copy = name.replace(/\.webm$/, '-no-sound.webm');
+  const copy = silentName(name);
   await copyWithoutSound(path.join(PREVIEWS_DIR, chatId, name), path.join(PREVIEWS_DIR, chatId, copy));
   return copy;
 }

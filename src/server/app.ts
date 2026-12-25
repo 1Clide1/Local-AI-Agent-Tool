@@ -7,7 +7,7 @@ import { VIDEO_SECONDS } from '../shared/media.js';
 import { wavSeconds } from '../shared/wav.js';
 import { CONTEXT, contextFor } from '../shared/types.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, MessagePart, RunEvent, Settings, Status } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import type { ChatStore } from './chats/chatStore.js';
@@ -21,7 +21,7 @@ import { createMedia, madeMeanwhile, type MediaOrder } from './media/createMedia
 import { installedModels, markUsed, type Model } from './llama/models.js';
 import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
-import { saveCreation } from './media/creations.js';
+import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
 import { isInstalled } from './media/mediaModels.js';
 import { openFolder } from './openWith.js';
 import { HttpError } from './httpError.js';
@@ -273,6 +273,23 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
     if (part?.type === 'media') part.saved = save;
     await chats.save(chat);
     res.status(204).end();
+  });
+
+  /** Adds a copy of a video without its sound, right after the video. Answers with the copy. */
+  app.post('/api/chats/:id/creations/:name/without-sound', async (req, res) => {
+    const { id, name } = req.params;
+    const chat = active?.chat.id === id ? active.chat : await findChat(id);
+    const isVideo = (p: MessagePart) => p.type === 'media' && p.name === name && p.hasSound === true;
+    const parts = chat.messages.find((m) => m.parts.some(isVideo))?.parts;
+    const at = parts?.findIndex(isVideo) ?? -1;
+    const video = parts?.[at];
+    if (!parts || video?.type !== 'media') throw new HttpError(404, 'That video no longer exists');
+    const existing = parts.find((p) => p.type === 'media' && p.name === silentName(name));
+    if (existing) return void res.json(existing);
+    const copy: MessagePart = { ...video, name: await addSilentCopy(chat.id, name), hasSound: false, saved: undefined };
+    parts.splice(at + 1, 0, copy);
+    await chats.save(chat);
+    res.json(copy);
   });
 
   /** Takes a WAV recording and returns what was said. */

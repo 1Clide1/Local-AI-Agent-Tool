@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { MediaSettings } from '../../shared/media.js';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, MEDIA_PORT, mediaServerPath } from '../config.js';
+import { rememberEngine } from '../oldEngines.js';
 import { mediaRequest, modelArgs, type MediaModel } from './mediaModels.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
@@ -75,6 +76,7 @@ export class MediaServer {
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, cwd: path.dirname(executable) },
     );
     this.child = child;
+    rememberEngine('sd-server', child.pid);
     const log = createWriteStream(path.join(DATA_DIR, 'media-server.log'));
     let tail = '';
     for (const stream of [child.stdout, child.stderr]) {

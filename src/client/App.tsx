@@ -124,6 +124,17 @@ export function App() {
     );
   };
 
+  /** Shows a copy of the video without sound below it. */
+  const copyWithoutSound = async (id: string, name: string) => {
+    try {
+      const copy = await api.copyWithoutSound(id, name);
+      const add = (p: MessagePart) => (p.type === 'media' && p.name === name ? [p, copy] : [p]);
+      update(id, (c) => ({ ...c, messages: c.messages.map((m) => ({ ...m, parts: m.parts.flatMap(add) })) }));
+    } catch (e) {
+      report(e as Error);
+    }
+  };
+
   const open = async (id: string) => {
     try {
       const next = await api.chat(id);
@@ -371,7 +382,7 @@ export function App() {
           >
             <div ref={followEnd}>
               {chat.messages.map((m, i) => (
-                <Message key={i} message={m} chatId={chat.id} onSave={(name, save) => saveCreation(chat.id, name, save)} />
+                <Message key={i} message={m} chatId={chat.id} onSave={(name, save) => saveCreation(chat.id, name, save)} onMute={(name) => copyWithoutSound(chat.id, name)} />
               ))}
               {busyChat === chat.id && live && <Message message={live} chatId={chat.id} />}
               {busyChat === chat.id && !prompt && (

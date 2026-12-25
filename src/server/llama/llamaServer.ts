@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath } from '../config.js';
 import { launchArgs, type MemoryMode } from './args.js';
+import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
@@ -112,6 +113,7 @@ export class LlamaServer {
       windowsHide: true,
       env: { ...process.env, LLAMA_API_KEY: this.apiKey },
     });
+    rememberEngine('llama-server', child.pid);
     const log = createWriteStream(path.join(DATA_DIR, 'llama-server.log'));
     let tail = '';
     for (const stream of [child.stdout, child.stderr]) {

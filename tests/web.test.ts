@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchPage, robotsAllows } from '../src/server/web/fetcher.js';
+import { explain, fetchPage, robotsAllows } from '../src/server/web/fetcher.js';
 import { foundPages, usedEngines } from '../src/shared/searchEngines.js';
 import { blocksReaders, buildQuery, compareResults, parseResults, parseWikipedia } from '../src/server/web/search.js';
 import { assertPublicUrl, isPrivateAddress } from '../src/server/web/guard.js';
-import { explain } from '../src/server/web/fetcher.js';
 import { htmlToPage } from '../src/server/web/page.js';
 
 test('reads search results and skips ads', () => {

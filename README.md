@@ -30,43 +30,51 @@ with one click.
 
 ## Start in 4 steps
 
-The app was built and tested on Windows 10 with an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of RAM.
-You need Windows, [Git](https://git-scm.com) and [Node.js 20 or later](https://nodejs.org). An NVIDIA graphics card makes it fast.
+You need [Git](https://git-scm.com/downloads) and [Node.js 20 or later](https://nodejs.org/en/download). The app gets everything else.
+
+| System | State |
+| --- | --- |
+| Windows 10 and 11 | Everything works. Built and tested on Windows 10 with an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of RAM |
+| Linux and macOS | Chat, code and web. For voice, pictures and video, the setup shows a link to the official instructions |
 
 ### 1. Get the app and start it
 
 ```
 git clone https://github.com/1Clide1/qwen-harness.git
 cd qwen-harness
-npm install
-npm start
 ```
 
-Your browser opens the app at http://localhost:4317. Keep the terminal open for now.
+- **Windows:** double-click `start.cmd` in the folder.
+- **Linux and macOS:** run `sh start.sh`.
 
-### 2. Say whether you want it on your desktop
+This installs what the app needs and opens it in your browser at http://localhost:4317. If Node.js is missing, it helps you get it.
+Keep the terminal open for now.
 
-![The question on the first launch](docs/media/offer.webp)
-
-The first launch asks this once. If you choose **Save to desktop**, a double-click on the shortcut starts everything from then on, in its
-own window and without a terminal.
-
-### 3. Pick a model and click Download
+### 2. Pick a model and click Download
 
 ![The app reads your computer and recommends a model](docs/media/setup.webp)
 
-The app reads your graphics card, RAM and processor, and marks the model that fits best. Tick the features you want, and click
-**Download**. Qwen 4 is 32 GB, so this can take a while. You can leave the window open and do something else. If models are already on
-your computer, this step is skipped and you just pick one. Every file is checked after the download. **Settings → Features on this
-computer** adds more later. Everything together takes about 80 GB of disk space, and chat with Qwen 4 alone about 33 GB.
+The app reads your system, graphics card, RAM and processor, and marks the model that fits best. It finds models and engines that
+are already on this computer and does not download them again. Tick the features you want, and click **Download**. Qwen 4 is 32 GB, so
+this can take a while. You can leave the window open and do something else. Every file is checked after the download.
 
-### 4. Ask something
+Then the model starts by itself, and the chat opens with a short animation. Everything together takes about 80 GB of disk space, and
+chat with Qwen 4 alone about 33 GB. **Settings → Features on this computer** adds more later.
+
+### 3. Ask something
 
 Wait until the dot at the top is green. Large models take about 40 seconds. Then type, and press Enter. For example:
 
 - *"Build a page that shows the sales in sales.csv as a table."* Click **Choose folder** first, so that the model works in the right place.
 - *"What is on this page? https://…"*
 - *"Make a picture of a cabin in the snow at night."*
+
+### 4. Say whether you want it on your desktop
+
+![The question after the first answer](docs/media/offer.webp)
+
+After the first answer, the app asks this once. If you choose **Save to desktop**, a double-click on the shortcut starts everything
+from then on, in its own window and without a terminal. If the app already runs, the shortcut just opens it.
 
 **To stop,** close the app's window with X. That also stops the model and frees the memory. If you use a browser tab instead, click
 **Settings → Turn off**, or press Ctrl+C in the terminal.
@@ -125,14 +133,16 @@ chat. Click the notice in the chat to see what it remembers.
 
 ![The start page while the app is off](docs/media/start.webp)
 
-- **Desktop shortcut:** the first launch offers it, and Settings can add or remove it. It starts everything without a terminal and
+- **Desktop shortcut:** the app offers it after the first answer, and Settings can add or remove it. It starts everything without a terminal and
   loads your last model.
 - **Install:** in Settings, for a Start menu entry in Chrome or Edge.
 - **Start the harness:** this button shows only while the app is off. It needs "Save to desktop" once.
 - **Close it with X:** closing the installed app's window also stops the server and frees the memory. Closing a browser tab does not.
   A download finishes first.
+- **Without internet:** chat, code, voice, pictures and video keep working. Only web features and downloads need a connection.
 - **Turn off:** in Settings, for when you use a browser tab.
-- The first start shows a short 3D animation. The welcome screen tells the time and follows holidays. Animations run at 60 pictures
+- The first start shows a short 3D animation. The welcome screen tells the time and follows holidays. On other days, ten quiet
+  animations take turns, and a new one comes after ten minutes of use. Animations run at 60 pictures
   per second at most, and the app offers 30 if they are slow. Settings turns them off.
 
 ### Moving a model
@@ -167,7 +177,7 @@ deletes the original.
 - **Search Google, Bing or Yandex.** They block programs. The app can show links that open the search in your browser.
 - **Look at pictures you attach**, unless you add the vision file (see [below](#set-up-by-hand)).
 - **Open pages that need a login**, or sites whose `robots.txt` forbids it.
-- **Run everything on every PC.** It is made for Windows with an NVIDIA card. Weaker computers get a smaller model, which was
+- **Run everything on every PC.** It is made for Windows with an NVIDIA card. Linux and macOS get chat, code and web. Weaker computers get a smaller model, which was
   not tested on such a computer yet. Pictures and video need an NVIDIA card with 8 GB.
 
 ## Models

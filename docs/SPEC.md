@@ -125,3 +125,6 @@ What the owner asked for, in the order it was asked. Later items override earlie
 83. The desktop shortcut starts the app, or opens a window if it already runs. Closing the window with X turns everything off, also
     when a browser tab is open. Only a running download finishes first.
 84. Everything except downloads and web features works without the internet. Web features say that they need a connection.
+85. After a video with sound, a button makes the same video without sound.
+86. If a prompt for a picture or video seems 18+ or mature, the app asks whether to blur the preview until a click. Sexual content
+    with anyone who may be under 18, or with real people, is never made.

@@ -219,8 +219,8 @@ export type MessagePart =
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
-  /** `source` is the address of the web page if this is a screenshot. */
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; saved?: boolean }
+  /** `source` is the address of the web page if this is a screenshot. `isBlurred` hides it until the user clicks on it. */
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean }
   | { type: 'notice'; text: string; details?: string; isError?: boolean };
 
 export interface ChatMessage {
@@ -288,7 +288,7 @@ export type RunEvent =
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
   | { type: 'notice'; text: string; details?: string }
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean }
   /** What is happening right now. Not kept in the chat. */
   | { type: 'progress'; text: string; share?: number }
   | { type: 'usage'; contextUsed: number }
