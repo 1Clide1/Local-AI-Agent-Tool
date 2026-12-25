@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react';
+import type { FileEntry } from '../shared/types.js';
+import { api } from './api.js';
+
+interface FolderProps {
+  chatId: string;
+  path: string;
+  onOpen: (file: FileEntry) => void;
+}
+
+function Folder({ chatId, path, onOpen }: FolderProps) {
+  const [entries, setEntries] = useState<FileEntry[]>();
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    let current = true;
+    api.tree(chatId, path).then(
+      (list) => current && setEntries(list),
+      (e: Error) => current && setError(e.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [chatId, path]);
+
+  const toggle = (entry: FileEntry) => {
+    const next = new Set(open);
+    if (!next.delete(entry.path)) next.add(entry.path);
+    setOpen(next);
+  };
+
+  if (error) return <p className="small error">{error}</p>;
+  if (entries?.length === 0) return <p className="small muted">Empty folder</p>;
+  return (
+    <ul>
+      {entries?.map((entry) => (
+        <li key={entry.path}>
+          <button
+            title={entry.name}
+            aria-expanded={entry.isDirectory ? open.has(entry.path) : undefined}
+            onClick={() => (entry.isDirectory ? toggle(entry) : onOpen(entry))}
+          >
+            {entry.isDirectory ? (open.has(entry.path) ? '▾ ' : '▸ ') : ''}
+            {entry.name}
+          </button>
+          {open.has(entry.path) && <Folder chatId={chatId} path={entry.path} onOpen={onOpen} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Files({ chatId, version }: { chatId: string; version: number }) {
+  const [preview, setPreview] = useState<{ name: string; text: string }>();
+  const open = (file: FileEntry) => {
+    api.preview(chatId, file.path).then(
+      ({ text }) => setPreview({ name: file.name, text }),
+      (e: Error) => setPreview({ name: file.name, text: e.message }),
+    );
+  };
+  return (
+    <aside className="files" aria-label="Files">
+      <header>Files</header>
+      <div className="tree">
+        <Folder key={version} chatId={chatId} path="." onOpen={open} />
+      </div>
+      {preview && (
+        <div className="preview">
+          <div>
+            <b>{preview.name}</b>
+            <button onClick={() => setPreview(undefined)}>Close</button>
+          </div>
+          <pre>{preview.text}</pre>
+        </div>
+      )}
+    </aside>
+  );
+}

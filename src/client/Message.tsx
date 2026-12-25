@@ -1,0 +1,94 @@
+import DOMPurify from 'dompurify';
+import { marked } from 'marked';
+import { memo, useMemo } from 'react';
+import type { ChatMessage, MessagePart, ToolCall } from '../shared/types.js';
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+  }
+});
+
+const Markdown = memo(function Markdown({ text }: { text: string }) {
+  // Remote images are dropped: model output could use them to leak data.
+  const html = useMemo(
+    () => DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ['img', 'style', 'form'] }),
+    [text],
+  );
+  return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
+const TOOL_LABELS: Record<string, string> = {
+  Read: 'Read file',
+  Write: 'Write file',
+  Edit: 'Edit file',
+  Glob: 'Find files',
+  Grep: 'Search in files',
+  Bash: 'Run command',
+  Skill: 'Use skill',
+  mcp__harness__web_fetch: 'Open web page',
+  mcp__harness__web_scrape: 'Scrape website',
+  mcp__harness__library_search: 'Search library',
+  mcp__harness__library_read: 'Read from library',
+};
+
+function toolTarget(input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  return String(i.file_path ?? i.command ?? i.url ?? i.pattern ?? i.query ?? i.skill ?? i.id ?? '');
+}
+
+function Tool({ call }: { call: ToolCall }) {
+  const state = call.result === undefined ? 'running' : call.isError ? 'failed' : 'done';
+  return (
+    <details>
+      <summary>
+        <b>{TOOL_LABELS[call.name] ?? call.name}</b> {toolTarget(call.input)} ({state})
+      </summary>
+      <pre>{JSON.stringify(call.input, null, 2)}</pre>
+      {call.result !== undefined && <pre className={call.isError ? 'error' : ''}>{call.result}</pre>}
+    </details>
+  );
+}
+
+function Part({ part }: { part: MessagePart }) {
+  switch (part.type) {
+    case 'text':
+      return <Markdown text={part.text} />;
+    case 'thinking':
+      return (
+        <details>
+          <summary>Reasoning</summary>
+          <pre>{part.text}</pre>
+        </details>
+      );
+    case 'tool':
+      return <Tool call={part.call} />;
+    case 'notice':
+      return <p className={part.text.startsWith('Error:') ? 'notice error' : 'notice'}>{part.text}</p>;
+  }
+}
+
+export function Message({ message }: { message: ChatMessage }) {
+  if (message.role === 'user') {
+    return (
+      <div className="msg user">
+        {message.attachments && (
+          <div className="chips">
+            {message.attachments.map((a) => (
+              <span className="chip" key={a.path}>{a.name}</span>
+            ))}
+          </div>
+        )}
+        <div className="bubble">{message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="msg">
+      {message.parts.map((part, i) => (
+        <Part key={i} part={part} />
+      ))}
+    </div>
+  );
+}
