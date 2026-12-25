@@ -19,3 +19,45 @@ What the owner asked for, in the order it was asked. Later items override earlie
 12. ESLint with generally used TypeScript and Node.js rules.
 13. `npm start` runs the app.
 14. Features are tested in the running app, with visuals.
+15. Settings has a context size slider that goes close to the largest usable size. Larger contexts are compressed more,
+    without hurting the model's quality.
+16. Before using a tool, the model says what it is about to do.
+17. The harness is free to run. The only cost is this computer's own resources.
+18. The model can search the web. When scraping, the app asks whether to save text, snapshots, video or a mix,
+    to save storage.
+19. A model picker is shown at startup. If Qwen 4 is too slow for the owner, another model can be used.
+    The model has to be good at coding.
+20. Qwen 4 is tuned first, to run as fast as this computer allows without losing quality.
+21. Caching and lazy loading are used wherever they help.
+22. Guardrails: the app asks before anything critical to the computer or its files, such as deleting a file.
+23. The model can find a picture on the web and save it.
+24. Features that need MCP tools share the one MCP server built into the app.
+25. The icon is pixel art that says "Local AI Agent". The app has a purple dark look.
+26. The app works in Firefox and Chrome and uses their recent features where they improve it.
+27. The app runs on HTTPS only if browsers show no warning for it. Otherwise it runs on HTTP.
+28. The model can search with DuckDuckGo, including Reddit posts. It gives links for Google and Yandex searches.
+29. If the web would improve an answer, the app asks to use it. After a yes, it does not ask again.
+30. If the user says they do not want a feature, it is turned off. If a later message calls for it, the app asks whether
+    to turn it back on.
+31. A microphone button in the chat turns speech into text with Whisper, running locally.
+32. Settings has a microphone choice with a live level test, for example for a USB microphone.
+33. What was heard through the microphone button is kept as text in a JSON file, to check that the feature works.
+34. Settings only offers to turn off a feature for speed if it measurably slows Qwen 4 down.
+35. One yes can cover every feature for a set time, after which the app asks again. The time starts at 10 minutes and goes
+    up to 24 hours. It can be turned off in Settings, and then every action asks. Critical actions (item 22) always ask.
+    This is a permanent rule: no setting may turn it off.
+36. Deleted chats go to a recycle bin that clears after 48 hours. The model can look things up in earlier chats, including
+    recycled ones, when that helps with an answer.
+37. Hovering over the recycle bin shows how much space it takes. Right-clicking it offers to empty it.
+38. The project is named "Local AI Agent". This replaces the name in item 9.
+39. Speed must not cost answer quality, and must leave enough memory free that the computer stays stable.
+40. An animation like Claude Code's (a few circles that change their motion every few seconds, a changing word,
+    and the time spent) shows that a model is loading or working.
+41. Pressing Enter while recording ends the recording, turns it into text and sends it.
+42. Settings shows the models folder and opens it in File Explorer. Models dropped there appear in the list.
+43. The user can ask the model to find and download another model. The app asks before downloading and verifies the file.
+44. The model can suggest models that can use tools and run on this computer (graphics memory, RAM, processor), say how fast
+    they should be, and let the user pick one to download. Image and video models cannot run in this app, and it says so.
+45. The sidebar shows processor use next to graphics memory and RAM.
+46. Models can be deleted in Settings or by asking the model. Both always ask first, whatever the timed permission says.
+47. Settings lists the last used models, with "(deleted)" behind those no longer on the computer.

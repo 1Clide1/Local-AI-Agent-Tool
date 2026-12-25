@@ -17,6 +17,11 @@ export class HotCache {
     return entry.value;
   }
 
+  /** Reads without counting it as a use. */
+  peek(key: string): string | undefined {
+    return this.entries.get(key)?.value;
+  }
+
   /** `uses` carries over a count remembered from an earlier run. */
   set(key: string, value: string, uses = 0): void {
     this.delete(key);
@@ -32,10 +37,6 @@ export class HotCache {
     if (!entry) return;
     this.bytes -= Buffer.byteLength(entry.value);
     this.entries.delete(key);
-  }
-
-  has(key: string): boolean {
-    return this.entries.has(key);
   }
 
   private evict(): void {

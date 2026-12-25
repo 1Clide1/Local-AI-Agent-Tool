@@ -14,10 +14,28 @@ models/
 # Local llama.cpp checkout and build
 vendor/
 
-# Harness runtime state (cache, scraped page index, sessions)
+# App runtime state (cache, scraped page index, sessions)
 .harness/
 
 # Per-user Claude Code settings
 .claude/settings.local.json
-public/app.js
-public/app.css
+public/build/
+
+# Certificates and keys, wherever they end up
+*.key
+*.crt
+*.pem
+
+# Editor, system and temporary files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.part
+*.tsbuildinfo
+.probe.ts
+
+# Saved web content, if this folder is ever used as a library
+LocalAIAgentLibrary/

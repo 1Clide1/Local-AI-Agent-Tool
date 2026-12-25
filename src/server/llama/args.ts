@@ -1,11 +1,19 @@
-import type { Settings } from '../../shared/types.js';
+/** How a model that is too big for the graphics card is kept in RAM. */
+export type MemoryMode = 'fast' | 'light';
 
 export interface LaunchOptions {
+  memory: MemoryMode;
   model: string;
   vision?: string;
+  /** The whole model fits on the graphics card. */
+  fitsGpu: boolean;
+  /** The model has a built-in module that predicts the next few tokens. */
+  predictsAhead: boolean;
   alias: string;
   port: number;
-  settings: Settings;
+  contextTokens: number;
+  /** Folder for processed prompts that no longer fit in RAM. */
+  promptCache: string;
 }
 
 /**
@@ -13,24 +21,42 @@ export interface LaunchOptions {
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, alias, port, settings }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, predictsAhead, alias, port, contextTokens, promptCache }: LaunchOptions): string[] {
   return [
     '--model', model,
     '--alias', alias,
     '--host', '127.0.0.1',
     '--port', String(port),
-    '--ctx-size', String(settings.contextTokens),
+    '--ctx-size', String(contextTokens),
+    // Halves the memory the conversation takes, which leaves more GPU room for the model.
+    '--cache-type-k', 'q8_0',
+    '--cache-type-v', 'q8_0',
     // One conversation at a time: a second slot would only split the memory.
     '--parallel', '1',
     '--fit', 'on',
     '--fit-target', '768',
+    // Writing is limited by memory speed, so extra threads slow it down.
     '--threads', '6',
+    ...(fitsGpu
+      ? ['--batch-size', '2048', '--ubatch-size', '2048']
+      : // Keeps the most used experts on the graphics card: 46% faster writing, 60% faster reading than leaving a fixed
+        // set there. It picks batch sizes itself, and only locks the model in RAM if at least 4 GB stays free.
+        // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
+        // needs 18 GB less of the memory that Windows can promise to programs.
+        ['--moe-cache-fit', ...(memory === 'light' ? ['--load-mode', 'auto', '--moe-cache-cpu-share', '0.5'] : [])]),
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
     '--cache-ram', '1024',
+    // Prompts pushed out of RAM go to disk, where they survive a restart.
+    '--cache-disk', promptCache,
+    '--cache-disk-max-size', '2048',
+    // Closer reuse points let new chats share the instructions that every chat starts with.
+    '--checkpoint-min-step', '1024',
     '--jinja',
     '--no-ui',
+    // The module guesses 3 tokens and the model checks them in one go: same text, about 40% faster.
+    ...(predictsAhead ? ['--spec-type', 'draft-mtp', '--spec-draft-n-max', '3'] : []),
     ...(vision ? ['--mmproj', vision, '--no-mmproj-offload'] : []),
   ];
 }

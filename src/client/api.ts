@@ -1,4 +1,4 @@
-import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Attachment, Chat, ChatSummary, FileEntry, LibraryHit, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
 
 async function request(method: string, url: string, body?: unknown): Promise<Response> {
   const response = await fetch(url, {
@@ -20,16 +20,23 @@ const json = async <T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const api = {
   status: () => json<Status>('GET', '/api/status'),
-  startModel: () => request('POST', '/api/model/start'),
+  startModel: (id: string) => request('POST', '/api/model/start', { id }),
+  openModelsFolder: () => request('POST', '/api/models/open-folder'),
+  deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
+  cancelDownload: () => request('POST', '/api/models/cancel-download'),
   stopModel: () => request('POST', '/api/model/stop'),
-  saveSettings: (settings: Settings) => json<Settings>('PUT', '/api/settings', settings),
+  saveSettings: (settings: Partial<Settings>) => json<Settings>('PUT', '/api/settings', settings),
   chats: () => json<ChatSummary[]>('GET', '/api/chats'),
   chat: (id: string) => json<Chat>('GET', `/api/chats/${id}`),
   createChat: (folder?: string) => json<Chat>('POST', '/api/chats', { folder }),
   moveChat: (id: string, folder: string) => json<Chat>('PATCH', `/api/chats/${id}`, { folder }),
   removeChat: (id: string) => request('DELETE', `/api/chats/${id}`),
+  recycleBin: () => json<RecycleBin>('GET', '/api/recycle-bin'),
+  emptyRecycleBin: () => request('DELETE', '/api/recycle-bin'),
+  restoreChat: (id: string) => request('POST', `/api/recycle-bin/${id}/restore`),
+  removeRecycled: (id: string) => request('DELETE', `/api/recycle-bin/${id}`),
   stop: (id: string) => request('POST', `/api/chats/${id}/stop`),
-  answerPrompt: (id: string, value: string) => request('POST', `/api/prompts/${id}`, { value }),
+  answerPrompt: (id: string, values: string[]) => request('POST', `/api/prompts/${id}`, { values }),
   pickFolder: () => json<{ folder: string | null }>('POST', '/api/pick-folder'),
   tree: (id: string, path: string) =>
     json<FileEntry[]>('GET', `/api/chats/${id}/tree?path=${encodeURIComponent(path)}`),
@@ -45,6 +52,16 @@ export const api = {
     });
     if (!response.ok) await fail(response);
     return response.json() as Promise<Attachment>;
+  },
+
+  async transcribe(wav: ArrayBuffer): Promise<{ text: string }> {
+    const response = await fetch('/api/transcribe', {
+      method: 'POST',
+      headers: { 'x-harness': '1', 'content-type': 'audio/wav' },
+      body: wav,
+    });
+    if (!response.ok) await fail(response);
+    return response.json() as Promise<{ text: string }>;
   },
 
   async send(id: string, text: string, attachments: Attachment[], onEvent: (event: RunEvent) => void): Promise<void> {

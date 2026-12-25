@@ -27,8 +27,17 @@ const TOOL_LABELS: Record<string, string> = {
   Grep: 'Search in files',
   Bash: 'Run command',
   Skill: 'Use skill',
+  mcp__harness__web_search: 'Search the web',
+  mcp__harness__image_search: 'Search for images',
+  mcp__harness__image_save: 'Save image',
   mcp__harness__web_fetch: 'Open web page',
   mcp__harness__web_scrape: 'Scrape website',
+  mcp__harness__model_suggest: 'Suggest AI models for this computer',
+  mcp__harness__model_delete: 'Delete AI model',
+  mcp__harness__model_search: 'Search for AI models',
+  mcp__harness__model_download: 'Download AI model',
+  mcp__harness__chat_search: 'Search earlier chats',
+  mcp__harness__change_feature: 'Change feature',
   mcp__harness__library_search: 'Search library',
   mcp__harness__library_read: 'Read from library',
 };
@@ -65,7 +74,7 @@ function Part({ part }: { part: MessagePart }) {
     case 'tool':
       return <Tool call={part.call} />;
     case 'notice':
-      return <p className={part.text.startsWith('Error:') ? 'notice error' : 'notice'}>{part.text}</p>;
+      return <p className={part.isError ? 'notice error' : 'notice'}>{part.text}</p>;
   }
 }
 

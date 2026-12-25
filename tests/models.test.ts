@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { deleteModel, findModels, markUsed } from '../src/server/llama/models.js';
+
+const text = (s: string) => {
+  const length = Buffer.alloc(8);
+  length.writeBigUInt64LE(BigInt(s.length));
+  return Buffer.concat([length, Buffer.from(s)]);
+};
+const u32 = (n: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n);
+  return b;
+};
+
+function gguf(context: number): Buffer {
+  const header = Buffer.alloc(24);
+  header.write('GGUF');
+  header.writeBigUInt64LE(3n, 16);
+  return Buffer.concat([
+    header,
+    text('general.name'), u32(8), text('demo'),
+    text('demo.context_length'), u32(4), u32(context),
+    text('demo.nextn_predict_layers'), u32(4), u32(1),
+  ]);
+}
+
+test('finds models, joins split files and pairs the vision file', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'models-'));
+  await mkdir(path.join(dir, 'small'));
+  await writeFile(path.join(dir, 'small/small.gguf'), gguf(49152));
+  await writeFile(path.join(dir, 'small/mmproj-small.gguf'), 'x');
+  await writeFile(path.join(dir, 'big-00001-of-00002.gguf'), gguf(1048576));
+  await writeFile(path.join(dir, 'big-00002-of-00002.gguf'), Buffer.alloc(5000));
+  const models = await findModels(8, [dir]);
+  assert.deepEqual(models.map((m) => m.id), ['small', 'big']);
+  assert.equal(path.basename(models[0]!.vision!), 'mmproj-small.gguf');
+  assert.equal(models[0]!.maxContext, 49152);
+  assert.equal(models[1]!.maxContext, 262144);
+  assert.equal(models[1]!.vision, undefined);
+  assert.equal(models[1]!.predictsAhead, true);
+  assert.ok(models[1]!.sizeGb * 1024 ** 3 > 5000);
+  await rm(dir, { recursive: true });
+});
+
+test('leaves out damaged, unfinished and incomplete models without failing', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'models-'));
+  await writeFile(path.join(dir, 'good.gguf'), gguf(65536));
+  await writeFile(path.join(dir, 'empty.gguf'), '');
+  await writeFile(path.join(dir, 'webpage.gguf'), '<html>Sign in to download</html>');
+  await writeFile(path.join(dir, 'half-00001-of-00002.gguf'), gguf(65536));
+  assert.deepEqual((await findModels(8, [dir, path.join(dir, 'missing')])).map((m) => m.id), ['good']);
+  await rm(dir, { recursive: true });
+});
+
+test('deletes only the files of the chosen model', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'models-'));
+  await mkdir(path.join(dir, 'small'));
+  await writeFile(path.join(dir, 'small/small.gguf'), gguf(49152));
+  await writeFile(path.join(dir, 'small/mmproj-small.gguf'), 'x');
+  await writeFile(path.join(dir, 'big-00001-of-00002.gguf'), gguf(65536));
+  await writeFile(path.join(dir, 'big-00002-of-00002.gguf'), 'x');
+  await writeFile(path.join(dir, 'other.gguf'), gguf(65536));
+  for (const id of ['small', 'big']) await deleteModel((await findModels(8, [dir])).find((m) => m.id === id)!);
+  assert.deepEqual(await readdir(dir), ['other.gguf']);
+  await rm(dir, { recursive: true });
+});
+
+test('keeps recently used models in order, without doubles', () => {
+  let recent = markUsed([], 'a');
+  recent = markUsed(recent, 'b');
+  recent = markUsed(recent, 'a');
+  assert.deepEqual(recent.map((m) => m.id), ['a', 'b']);
+});

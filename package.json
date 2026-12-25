@@ -1,7 +1,7 @@
 {
-  "name": "qwen-harness",
+  "name": "local-ai-agent",
   "version": "0.1.0",
-  "description": "Local desktop-style AI chat and coding agent: Qwen 4 on llama.cpp, driven by the Claude Agent SDK",
+  "description": "Local AI Agent: a private AI chat and coding agent that runs on your own PC with llama.cpp and the Claude Agent SDK",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,16 +9,18 @@
   },
   "scripts": {
     "dev": "npm run build:client && tsx watch --exclude public src/server/index.ts",
-    "build:client": "esbuild src/client/main.tsx --bundle --minify --format=esm --jsx=automatic --outfile=public/app.js",
+    "build:client": "esbuild src/client/main.tsx --bundle --splitting --minify --format=esm --jsx=automatic --outdir=public/build",
     "build:server": "tsc -p tsconfig.build.json",
     "build": "npm run build:client && npm run build:server",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/app.test.ts tests/library.test.ts tests/web.test.ts",
+    "test": "tsx --test tests/app.test.ts tests/args.test.ts tests/certificate.test.ts tests/chats.test.ts tests/dots.test.ts tests/features.test.ts tests/guardrails.test.ts tests/hardware.test.ts tests/hub.test.ts tests/suggest.test.ts tests/library.test.ts tests/models.test.ts tests/publicProxy.test.ts tests/speech.test.ts tests/timedPass.test.ts tests/web.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check": "npm run typecheck && npm run lint && npm test",
-    "prestart": "npm run build"
+    "prestart": "npm run build",
+    "trust": "tsx src/server/trust.ts",
+    "untrust": "certutil -user -delstore Root \"Local AI Agent\""
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
@@ -29,6 +31,8 @@
     "express": "^5.3.0",
     "mammoth": "^1.13.1",
     "marked": "^18.4.4",
+    "node-forge": "^1.4.5",
+    "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "turndown": "^7.2.5",
@@ -40,6 +44,7 @@
     "@eslint/js": "^9.39.5",
     "@types/express": "^5.0.6",
     "@types/node": "^20.19.43",
+    "@types/node-forge": "^1.3.14",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/turndown": "^5.0.6",

@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "qwen-harness", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 4317, "env": { "NO_OPEN": "1" } }
+    { "name": "local-ai-agent", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 4317, "env": { "NO_OPEN": "1" } }
   ]
 }

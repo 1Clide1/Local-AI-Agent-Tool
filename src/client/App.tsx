@@ -1,14 +1,26 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { applyEvent } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, RunEvent, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
+import { DownloadProgress } from './DownloadProgress.js';
 import { Files } from './Files.js';
+import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
+import { MicButton } from './MicButton.js';
 import { Message } from './Message.js';
-import { LibraryPage, SettingsPage } from './Pages.js';
+import { Prompt } from './Prompt.js';
+import { ModelPicker } from './ModelPicker.js';
+import { RecycleBinButton } from './RecycleBinButton.js';
+import { withTransition } from './transition.js';
+import { useAttention } from './useAttention.js';
 
-type View = 'chat' | 'library' | 'settings';
+const LibraryPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.LibraryPage })));
+const SettingsPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.SettingsPage })));
 
-const STATE_LABEL = { ready: 'Ready', starting: 'Loading model', stopped: 'Stopped', error: 'Not running' };
+const RecycleBinPage = lazy(() => import('./RecycleBinPage.js').then((m) => ({ default: m.RecycleBinPage })));
+
+type View = 'chat' | 'library' | 'recycle' | 'settings';
+
+const STATE_LABEL = { ready: 'Ready', starting: 'Loading', stopped: '', error: '' };
 
 function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
   return (
@@ -32,14 +44,26 @@ export function App() {
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busyChat, setBusyChat] = useState<string>();
-  const [prompt, setPrompt] = useState<UserPrompt>();
+  /** The answer being streamed. Kept apart from `chat`, which can be switched or reloaded meanwhile. */
+  const [live, setLive] = useState<ChatMessage>();
+  /** Several tools can ask at once; they are shown one at a time. */
+  const [prompts, setPrompts] = useState<UserPrompt[]>([]);
   const [error, setError] = useState('');
   const [showFiles, setShowFiles] = useState(true);
   const [dropping, setDropping] = useState(false);
+  /** Changes when the recycle bin is emptied, which reloads its page. */
+  const [binVersion, setBinVersion] = useState(0);
   const [filesVersion, setFilesVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const picker = useRef<HTMLInputElement>(null);
+  /** The chat being created, so that quick repeated actions share one. */
+  const creating = useRef<Promise<Chat>>(undefined);
+  const sending = useRef(false);
+  const openChat = useRef<string>(undefined);
+  useEffect(() => {
+    openChat.current = chat?.id;
+  }, [chat]);
 
   const report = useCallback((e: Error) => setError(e.message), []);
   const refreshChats = useCallback(() => api.chats().then(setChats, report), [report]);
@@ -47,6 +71,7 @@ export function App() {
   useEffect(() => {
     void refreshChats();
     const poll = () => {
+      if (document.hidden) return;
       api.status().then(setStatus, () => setStatus(undefined));
     };
     poll();
@@ -56,37 +81,47 @@ export function App() {
 
   useEffect(() => {
     if (pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [chat, prompt]);
+  }, [chat, live, prompts]);
 
   /** Applies a change only if that chat is still the one on screen. */
   const update = (id: string, change: (c: Chat) => Chat) => setChat((c) => (c?.id === id ? change(c) : c));
 
   const open = async (id: string) => {
     try {
-      setChat(await api.chat(id));
-      setView('chat');
-      setAttachments([]);
-      setError('');
+      const next = await api.chat(id);
       pinned.current = true;
+      withTransition(() => {
+        setChat(next);
+        setView('chat');
+        setAttachments([]);
+        setError('');
+      });
     } catch (e) {
       report(e as Error);
     }
   };
 
   const newChat = () => {
-    setChat(undefined);
-    setNextFolder(undefined);
-    setAttachments([]);
-    setError('');
-    setView('chat');
+    withTransition(() => {
+      setChat(undefined);
+      setNextFolder(undefined);
+      setAttachments([]);
+      setError('');
+      setView('chat');
+    });
   };
 
   /** Chats are created on first use, so opening the app leaves no empty ones behind. */
-  const ensureChat = async (): Promise<Chat> => {
-    if (chat) return chat;
-    const created = await api.createChat(nextFolder);
-    setChat(created);
-    return created;
+  const ensureChat = (): Promise<Chat> => {
+    if (chat) return Promise.resolve(chat);
+    creating.current ??= api
+      .createChat(nextFolder)
+      .then((created) => {
+        setChat(created);
+        return created;
+      })
+      .finally(() => (creating.current = undefined));
+    return creating.current;
   };
 
   const changeFolder = async () => {
@@ -102,7 +137,6 @@ export function App() {
   };
 
   const remove = async (id: string) => {
-    if (!confirm('Delete this chat? This cannot be undone.')) return;
     try {
       await api.removeChat(id);
       if (chat?.id === id) newChat();
@@ -118,6 +152,7 @@ export function App() {
     for (const file of files) {
       try {
         const saved = await api.upload(target.id, file);
+        if (openChat.current !== target.id) return; // the user moved to another chat
         setAttachments((list) => [...list.filter((a) => a.path !== saved.path), saved]);
       } catch (e) {
         setError(`${file.name}: ${(e as Error).message}`);
@@ -125,11 +160,15 @@ export function App() {
     }
   };
 
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || busyChat || status?.model.state !== 'ready') return;
+  const send = async (message = draft) => {
+    const text = message.trim();
+    if (!text || busyChat || sending.current || status?.model.state !== 'ready') return;
+    sending.current = true;
     const target = await ensureChat().catch(report);
-    if (!target) return;
+    if (!target) {
+      sending.current = false;
+      return;
+    }
     const { id } = target;
     const files = attachments;
     const reply: ChatMessage = { role: 'assistant', parts: [] };
@@ -143,28 +182,36 @@ export function App() {
     setError('');
     setBusyChat(id);
     pinned.current = true;
-    update(id, (c) => ({ ...c, messages: [...c.messages, question, structuredClone(reply)] }));
+    setLive(reply);
+    update(id, (c) => ({ ...c, messages: [...c.messages, question] }));
 
     const onEvent = (event: RunEvent) => {
-      if (event.type === 'prompt') return setPrompt(event.prompt);
-      if (event.type === 'prompt_closed') return setPrompt(undefined);
+      if (event.type === 'prompt') return setPrompts((list) => [...list, event.prompt]);
+      if (event.type === 'prompt_closed') return setPrompts((list) => list.filter((p) => p.id !== event.id));
       if (event.type === 'usage') return update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
       if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
       applyEvent(reply, event);
-      update(id, (c) => ({ ...c, messages: [...c.messages.slice(0, -1), structuredClone(reply)] }));
+      setLive(structuredClone(reply));
     };
     try {
       await api.send(id, text, files, onEvent);
     } catch (e) {
       report(e as Error);
     } finally {
-      setPrompt(undefined);
-      setBusyChat(undefined);
-      await refreshChats();
-      // The saved copy is authoritative, including when the user switched chats meanwhile.
       const saved = await api.chat(id).catch(() => undefined);
       if (saved) update(id, () => saved);
+      setPrompts([]);
+      setLive(undefined);
+      setBusyChat(undefined);
+      sending.current = false;
+      await refreshChats();
     }
+  };
+
+  const onSpoken = (said: string, sendNow: boolean) => {
+    const text = draft.trim() ? `${draft.trimEnd()} ${said}` : said;
+    setDraft(text); // stays in the box if it cannot be sent yet
+    if (sendNow) void send(text);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -172,6 +219,13 @@ export function App() {
       e.preventDefault();
       void send();
     }
+  };
+  /** Pasted screenshots and files become attachments; pasted text is left to the browser. */
+  const onPaste = (e: ClipboardEvent) => {
+    const files = [...e.clipboardData.files];
+    if (files.length === 0) return;
+    e.preventDefault();
+    void upload(files);
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -181,25 +235,41 @@ export function App() {
 
   const model = status?.model;
   const running = model?.state === 'ready' || model?.state === 'starting';
+  const prompt = prompts[0];
+  useAttention(!!prompt, !!busyChat);
   const folder = chat?.folder ?? nextFolder;
-  const contextSize = status?.settings.contextTokens ?? 1;
+  const contextSize = model?.contextTokens ?? 1;
+  const startModel = (id: string) => {
+    api.startModel(id).then(() => api.status()).then(setStatus, report);
+  };
   const contextPercent = Math.round(((chat?.contextUsed ?? 0) / contextSize) * 100);
 
   return (
     <div className="shell">
       <nav className="side">
+        <div className="brand">
+          <img src="icon.svg" alt="" width="40" height="40" />
+          Local AI Agent
+        </div>
         <button onClick={newChat}>New chat</button>
-        <button className={view === 'library' ? 'on' : ''} onClick={() => setView('library')}>Saved pages</button>
-        <button className={view === 'settings' ? 'on' : ''} onClick={() => setView('settings')}>Settings</button>
+        <button className={view === 'library' ? 'on' : ''} onClick={() => withTransition(() => setView('library'))}>Saved pages</button>
+        <RecycleBinButton
+          isOpen={view === 'recycle'}
+          onOpen={() => withTransition(() => setView('recycle'))}
+          onEmptied={() => setBinVersion((v) => v + 1)}
+          onError={report}
+        />
+        <button className={view === 'settings' ? 'on' : ''} onClick={() => withTransition(() => setView('settings'))}>Settings</button>
         <h2>Recents</h2>
         <div className="recents">
           {chats.map((c) => (
             <div key={c.id} className={view === 'chat' && chat?.id === c.id ? 'row on' : 'row'}>
               <button title={c.title} onClick={() => void open(c.id)}>{c.title}</button>
-              <button className="remove" aria-label={`Delete ${c.title}`} onClick={() => void remove(c.id)}>✕</button>
+              <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => void remove(c.id)}>✕</button>
             </div>
           ))}
         </div>
+        {status?.download && <DownloadProgress download={status.download} onError={report} />}
         {status && (
           <div className="meters">
             {status.gpu && (
@@ -210,6 +280,7 @@ export function App() {
                 text={`${(status.gpu.usedMb / 1024).toFixed(1)} / ${(status.gpu.totalMb / 1024).toFixed(0)} GB`}
               />
             )}
+            <Meter label="Processor" value={status.cpu.utilization} max={100} text={`${status.cpu.utilization}%`} />
             <Meter
               label="Memory"
               value={status.ram.usedGb}
@@ -224,13 +295,24 @@ export function App() {
         <header className="top">
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
-            {model ? model.name : 'Harness is not running'}
+            {status && running ? (
+              <select
+                aria-label="Model"
+                value={model?.id}
+                disabled={!!busyChat}
+                onChange={(e) => startModel(e.target.value)}
+              >
+                {status.models.map((m) => (
+                  <option key={m.id}>{m.id}</option>
+                ))}
+              </select>
+            ) : (
+              <span>{status ? 'No model running' : 'Local AI Agent is not running'}</span>
+            )}
           </div>
-          <span className="small muted">{model && STATE_LABEL[model.state]}</span>
-          {model && (
-            <button className="small outline" onClick={() => (running ? api.stopModel() : api.startModel()).catch(report)}>
-              {running ? 'Stop model' : 'Start model'}
-            </button>
+          <span className="small muted">{running && model && STATE_LABEL[model.state]}</span>
+          {running && (
+            <button className="small outline" onClick={() => void api.stopModel().catch(report)}>Stop model</button>
           )}
           <span className="grow" />
           {view === 'chat' && (
@@ -240,7 +322,7 @@ export function App() {
               disabled={!!chat && busyChat === chat.id}
               onClick={() => void changeFolder()}
             >
-              {folder && !folder.endsWith('\\.harness\\workspace') ? folder : 'Choose folder'}
+              {folder && folder !== status?.defaultFolder ? folder : 'Choose folder'}
             </button>
           )}
           {view === 'chat' && chat && (
@@ -248,13 +330,28 @@ export function App() {
           )}
         </header>
 
-        {view === 'library' && <LibraryPage onError={report} />}
-        {view === 'settings' && status && <SettingsPage status={status} onError={report} />}
+        <Suspense fallback={null}>
+          {view === 'library' && <LibraryPage onError={report} />}
+          {view === 'recycle' && <RecycleBinPage key={binVersion} onError={report} onRestored={() => void refreshChats()} />}
+          {view === 'settings' && status && <SettingsPage status={status} onError={report} />}
+        </Suspense>
         {view === 'chat' && !chat?.messages.length && (
           <div className="log">
             <div className="welcome">
               <h1>Welcome</h1>
-              <p className="muted">Ask a question, attach files, or choose a folder to work in.</p>
+              {status && !running ? (
+                <>
+                  <p className="muted">Which model do you want to use?</p>
+                  <ModelPicker status={status} onPick={startModel} />
+                </>
+              ) : model?.state === 'starting' ? (
+                <>
+                  <Loader large words={LOADING_WORDS} label={`Loading ${model.id}`} detail={model.id} />
+                  <p className="muted small">Large models take about 40 seconds. You can already type your question.</p>
+                </>
+              ) : (
+                <p className="muted">Ask a question, attach files, or choose a folder to work in.</p>
+              )}
             </div>
           </div>
         )}
@@ -271,28 +368,23 @@ export function App() {
               {chat.messages.map((m, i) => (
                 <Message key={i} message={m} />
               ))}
-              {busyChat === chat.id && !prompt && <p className="notice" role="status">Working…</p>}
-              {busyChat === chat.id && prompt && (
-                <div className="prompt" role="alertdialog" aria-label={prompt.title}>
-                  <h3>{prompt.title}</h3>
-                  <pre>{prompt.body}</pre>
-                  <div className="choices">
-                    {prompt.options.map((o) => (
-                      <button
-                        key={o.value}
-                        className="outline"
-                        onClick={() => void api.answerPrompt(prompt.id, o.value).catch(report)}
-                      >
-                        {o.label} {o.detail && <span className="small muted">{o.detail}</span>}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {busyChat === chat.id && live && <Message message={live} />}
+              {busyChat === chat.id && !prompt && <Loader words={WORKING_WORDS} label="Working" />}
+              {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} onError={report} />}
             </div>
           </div>
         )}
 
+        {view === 'chat' && model?.state === 'starting' && !!chat?.messages.length && (
+          <div className="composer">
+            <Loader words={LOADING_WORDS} label={`Loading ${model.id}`} detail={model.id} />
+          </div>
+        )}
+        {view === 'chat' && status && !running && !!chat?.messages.length && (
+          <div className="composer">
+            <ModelPicker status={status} onPick={startModel} />
+          </div>
+        )}
         {(error || model?.state === 'error') && (
           <p className="composer error" role="alert">{error || model?.detail}</p>
         )}
@@ -328,6 +420,7 @@ export function App() {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={onPaste}
               />
               <div className="bar">
                 <input
@@ -341,6 +434,9 @@ export function App() {
                   }}
                 />
                 <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
+                {status?.speech && status.settings.voice && (
+                  <MicButton onText={onSpoken} onError={report} />
+                )}
                 <span className="grow" style={{ flex: 1 }} />
                 <span className="small muted">{contextPercent}% of context used</span>
                 {chat && busyChat === chat.id ? (

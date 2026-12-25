@@ -20,14 +20,14 @@ test('hot cache evicts the least used entry, not the oldest', () => {
   cache.get('popular');
   cache.set('rare', '12345');
   cache.set('new', '12345');
-  assert.equal(cache.has('popular'), true);
-  assert.equal(cache.has('rare'), false);
+  assert.equal(cache.peek('popular'), '12345');
+  assert.equal(cache.peek('rare'), undefined);
 });
 
 test('hot cache skips values larger than itself', () => {
   const cache = new HotCache(3);
   cache.set('big', '12345');
-  assert.equal(cache.has('big'), false);
+  assert.equal(cache.peek('big'), undefined);
 });
 
 test('saves, searches and reads pages, and counts reads', async () => {
@@ -36,6 +36,8 @@ test('saves, searches and reads pages, and counts reads', async () => {
   const hits = await library.search('cats');
   assert.equal(hits[0]?.title, 'Cats');
   assert.equal(hits.length, 2);
+  assert.equal((await library.search('cats', 5, root)).length, 2);
+  assert.equal((await library.search('cats', 5, 'Q')).length, 0);
   assert.match((await library.read(hits[0]!.id))!.text, /sleep a lot/);
   assert.equal((await library.search('cats'))[0]?.hits, 1);
 });
@@ -48,6 +50,14 @@ test('concurrent saves keep every entry, and saving again replaces', async () =>
   assert.equal((await library.search('zebra', 20)).length, 5);
 });
 
+test('a damaged index does not break the other drives', async () => {
+  const other = await mkdtemp(path.join(os.tmpdir(), 'damaged-'));
+  await mkdir(path.join(other, LIBRARY_FOLDER));
+  await writeFile(path.join(other, LIBRARY_FOLDER, 'index.json'), '{oops');
+  assert.equal((await new Library(async () => [other, root]).search('cats'))[0]?.title, 'Cats');
+  await rm(other, { recursive: true });
+});
+
 test('ignores index entries that point outside the library', async () => {
   const other = await mkdtemp(path.join(os.tmpdir(), 'evil-'));
   await writeFile(path.join(other, 'secret.txt'), 'secret');
@@ -57,4 +67,16 @@ test('ignores index entries that point outside the library', async () => {
   assert.equal(await new Library(async () => [other]).read('x'), undefined);
   assert.equal(await readFile(path.join(other, 'secret.txt'), 'utf8'), 'secret');
   await rm(other, { recursive: true });
+});
+
+test('saving only media later keeps the text that was saved before', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lib-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const library = new Library(async () => [root]);
+  const page = { url: 'https://site.test/a', title: 'A page' };
+  await library.save(root, { ...page, markdown: 'First part.\n\nSecond part.', media: ['a.jpg'] });
+  const file = await library.save(root, { ...page, media: ['b.png'] });
+  const text = await readFile(file, 'utf8');
+  assert.match(text, /First part\.\n\nSecond part\./);
+  assert.match(text, /a\.jpg\nSaved file: b\.png/);
 });

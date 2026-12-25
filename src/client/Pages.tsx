@@ -1,33 +1,63 @@
 import { useEffect, useState } from 'react';
-import type { LibraryHit, Settings, Status } from '../shared/types.js';
+import { CONTEXT, compactAtPercent, contextFor } from '../shared/types.js';
+import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
+import type { Feature, LibraryHit, Settings, Status } from '../shared/types.js';
 import { api } from './api.js';
+import { ModelsField } from './ModelsField.js';
+import { RecentModels } from './RecentModels.js';
+import { MicrophoneField } from './MicrophoneField.js';
 
-const CONTEXT_SIZES = [32768, 65536, 98304, 131072];
+const FEATURES: { id: Feature; label: string; detail: string }[] = [
+  { id: 'web', label: 'Web access', detail: 'Search, open and save web pages and pictures. Saving still asks where to save.' },
+  { id: 'files', label: 'Create and edit files', detail: 'Reading files in the chosen folder stays possible.' },
+  { id: 'commands', label: 'Run commands', detail: 'Needed to run code, and to move or delete files.' },
+];
 
 export function SettingsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
-  const save = (next: Settings) => {
-    api.saveSettings(next).then(setSettings, onError);
+  const model = status.models.find((m) => m.id === (status.model.id ?? settings.lastModel)) ?? status.models[0];
+  const saved = model ? contextFor(model, settings) : CONTEXT.min;
+  const [context, setContext] = useState(saved);
+  const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
+  const compactAt = compactAtPercent(context);
+  const save = (next: Partial<Settings>) => {
+    const before = settings;
+    setSettings({ ...before, ...next }); // shown at once, undone if saving fails
+    api.saveSettings(next).then(setSettings, (e: Error) => {
+      setSettings(before);
+      onError(e);
+    });
   };
   return (
     <section className="page">
       <h1>Settings</h1>
-      <label className="field">
-        <span>
-          Context size
-          <p className="small muted">
-            How much of the conversation the model can see. Larger sizes use more GPU memory. Changing it reloads the model.
-          </p>
-        </span>
-        <select
-          value={settings.contextTokens}
-          onChange={(e) => save({ ...settings, contextTokens: Number(e.target.value) })}
-        >
-          {CONTEXT_SIZES.map((n) => (
-            <option key={n} value={n}>{`${n / 1024}K tokens`}</option>
-          ))}
-        </select>
-      </label>
+      <ModelsField status={status} onError={onError} />
+      <RecentModels status={status} />
+      {model && <div className="field stack">
+        <label htmlFor="context">
+          Context size for {model.id}: <b>{context / 1024}K tokens</b>
+        </label>
+        <input
+          id="context"
+          type="range"
+          min={CONTEXT.min}
+          max={model.maxContext}
+          step={CONTEXT.step}
+          value={context}
+          aria-valuetext={`${context / 1024}K tokens`}
+          onChange={(e) => setContext(Number(e.target.value))}
+        />
+        <p className="small muted">
+          How much the model can keep in mind at once. Larger sizes leave less GPU memory for the model, so it writes more slowly.
+          Applying a new size reloads the model.
+          Older messages are summarised when the context is {compactAt}% full.
+        </p>
+        {context !== saved && (
+          <div>
+            <button className="primary" onClick={() => save({ contexts: { ...settings.contexts, [model.id]: context } })}>Apply</button>
+          </div>
+        )}
+      </div>}
       <label className="field">
         <span>
           Reason before answering
@@ -36,16 +66,59 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
         <input
           type="checkbox"
           checked={settings.thinking}
-          onChange={(e) => save({ ...settings, thinking: e.target.checked })}
+          onChange={(e) => save({ thinking: e.target.checked })}
         />
       </label>
-      <div className="field">
-        <span>
-          Model
-          <p className="small muted">{status.model.name}</p>
-          {status.model.detail && <p className="small error">{status.model.detail}</p>}
-        </span>
+      {status.speech && (
+        <label className="field">
+          <span>
+            Voice input
+            <p className="small muted">
+              Uses the processor for a few seconds after you speak. If the model is writing at that moment, it writes at about half
+              speed. Otherwise it costs nothing.
+            </p>
+          </span>
+          <input type="checkbox" checked={settings.voice} onChange={(e) => save({ voice: e.target.checked })} />
+        </label>
+      )}
+      {status.speech && settings.voice && <MicrophoneField onError={onError} />}
+      <div className="field stack">
+        <label htmlFor="allow-minutes">
+          Allow everything, then ask again after:{' '}
+          <b>{allowTime}</b>
+        </label>
+        <input
+          id="allow-minutes"
+          type="range"
+          min={0}
+          max={ALLOW_STEPS.length - 1}
+          step={1}
+          value={ALLOW_STEPS.findLastIndex((m) => m <= settings.allowMinutes)}
+          aria-valuetext={allowTime}
+          onChange={(e) => save({ allowMinutes: ALLOW_STEPS[Number(e.target.value)] })}
+        />
+        <p className="small muted">
+          When the app asks for permission, one yes can cover the web, folders, files and commands for this long, in every chat.
+          Deleting, overwriting and opening files with passwords always ask. Slide to Off to be asked for every action, which
+          also ends a running permission.
+        </p>
       </div>
+      {FEATURES.map(({ id, label, detail }) => (
+        <label className="field" key={id}>
+          <span>
+            {label}
+            <p className="small muted">{detail}</p>
+          </span>
+          <select
+            value={settings.features[id]}
+            onChange={(e) => save({ features: { ...settings.features, [id]: e.target.value } })}
+          >
+            <option value="ask">Ask first</option>
+            {id === 'web' && <option value="on">Always allow</option>}
+            <option value="off">Off</option>
+          </select>
+        </label>
+      ))}
     </section>
   );
 }

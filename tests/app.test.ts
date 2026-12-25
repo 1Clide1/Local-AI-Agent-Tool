@@ -7,12 +7,16 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/server/app.js';
 import { agentEnv } from '../src/server/agent/agent.js';
+import { planContext } from '../src/server/agent/contextPlan.js';
+import { startArguments } from '../src/server/openWith.js';
+import { userMessages } from '../src/server/agent/recall.js';
 import { textPart } from '../src/server/agent/tools.js';
 import { ChatStore } from '../src/server/chats/chatStore.js';
 import { safeName } from '../src/server/chats/uploads.js';
 import { Library } from '../src/server/library/library.js';
 import { LlamaServer } from '../src/server/llama/llamaServer.js';
-import type { Chat, RunEvent } from '../src/shared/types.js';
+import { compactAtPercent } from '../src/shared/types.js';
+import type { Chat, RecycleBin, RunEvent } from '../src/shared/types.js';
 
 let dir: string;
 let folder: string;
@@ -33,12 +37,13 @@ before(async () => {
     chats: new ChatStore(path.join(dir, 'chats')),
     library: new Library(async () => [dir]),
     llama,
-    answer: async (_chat, prompt, run) => {
+    answer: async (chat, prompt, run) => {
+      chat.sessionId = 'session-1';
       run.emit({ type: 'text', text: `You said ${prompt}. ` });
+      if (prompt === 'never ends') await new Promise(() => undefined);
       const choice = await run.ask('Sure?', 'body', [{ value: 'yes', label: 'Yes' }]);
       run.abort.signal.throwIfAborted();
       run.emit({ type: 'text', text: `Chose ${choice}` });
-      return 'session-1';
     },
   });
   server = await new Promise((resolve) => {
@@ -67,7 +72,9 @@ async function* events(response: Response): AsyncGenerator<RunEvent> {
 }
 
 test('rejects requests that a web page could send', async () => {
-  assert.equal((await fetch(`${base}/api/chats`)).status, 403);
+  for (const url of ['/api/chats', '/API/chats', '/Api/model/stop']) {
+    assert.equal((await fetch(base + url, { method: url.endsWith('stop') ? 'POST' : 'GET' })).status, 403, url);
+  }
   const status = await new Promise((resolve) => {
     request(`${base}/api/chats`, { headers: { ...headers, host: 'evil.test' } }, (r) => resolve(r.statusCode)).end();
   });
@@ -79,7 +86,8 @@ test('streams an answer, waits for the user, and saves the chat', async () => {
   for await (const event of events(await post(`/api/chats/${chat.id}/messages`, { text: 'hey' }))) {
     if (event.type === 'prompt') {
       assert.equal((await post(`/api/chats/${chat.id}/messages`, { text: 'again' })).status, 409);
-      assert.equal((await post(`/api/prompts/${event.prompt.id}`, { value: 'yes' })).status, 204);
+      assert.equal((await post(`/api/prompts/${event.prompt.id}`, { values: ['nope'] })).status, 404);
+      assert.equal((await post(`/api/prompts/${event.prompt.id}`, { values: ['yes'] })).status, 204);
     }
   }
   const saved = await readChat(chat.id);
@@ -93,7 +101,9 @@ test('stopping while a question is open ends the answer', async () => {
   for await (const event of events(await post(`/api/chats/${chat.id}/messages`, { text: 'hey' }))) {
     if (event.type === 'prompt') await post(`/api/chats/${chat.id}/stop`, {});
   }
-  assert.deepEqual((await readChat(chat.id)).messages[1]?.parts.at(-1), { type: 'notice', text: 'Stopped.' });
+  const saved = await readChat(chat.id);
+  assert.deepEqual(saved.messages[1]?.parts.at(-1), { type: 'notice', text: 'Stopped.' });
+  assert.equal(saved.sessionId, 'session-1');
 });
 
 test('file browsing stays inside the chosen folder', async () => {
@@ -105,6 +115,16 @@ test('file browsing stays inside the chosen folder', async () => {
   assert.deepEqual(await (await get('preview', 'hello.txt')).json(), { text: 'hi there' });
   assert.equal((await get('preview', '../secret.txt')).ok, false);
   assert.equal((await get('tree', dir)).ok, false);
+});
+
+test('changing folder starts a new agent session and says so', async () => {
+  const store = new ChatStore(path.join(dir, 'chats'));
+  const chat = await store.create(folder);
+  await store.save({ ...chat, sessionId: 's', messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }] });
+  await fetch(`${base}/api/chats/${chat.id}`, { method: 'PATCH', headers, body: JSON.stringify({ folder: dir }) });
+  const moved = await readChat(chat.id);
+  assert.equal(moved.sessionId, undefined);
+  assert.match(JSON.stringify(moved.messages.at(-1)), /cannot see the messages above/);
 });
 
 test('rejects a folder that does not exist', async () => {
@@ -119,14 +139,66 @@ test('upload names cannot escape the upload folder', () => {
 });
 
 test('long text is split into parts', () => {
-  const text = 'a'.repeat(20_001);
+  const text = 'a'.repeat(14_001);
   assert.match(textPart(text, 1), /Part 1 of 2/);
-  assert.match(textPart(text, 2), /^a\n/);
+  assert.match(textPart(text, 2), /^a\n\n\[Part 2 of 2\.\]$/);
+});
+
+test('larger contexts are compressed sooner but still hold more', () => {
+  const sizes = [32768, 65536, 131072, 262144];
+  assert.deepEqual(sizes.map(compactAtPercent), [70, 65, 60, 55]);
+});
+
+test('an answer and a tool result always fit after the compression point', () => {
+  for (let size = 32768; size <= 262144; size += 16384) {
+    const plan = planContext(size);
+    assert.ok(plan.compactAt + plan.maxOutput + plan.maxToolResult <= size, String(size));
+  }
+});
+
+test('compression keeps the newest user messages word for word', () => {
+  const say = (role: 'user' | 'assistant', text: string) => ({ role, parts: [{ type: 'text' as const, text }] });
+  const chat = [say('user', 'The code is PELICAN'), say('assistant', 'OK'), say('user', 'Use tabs')];
+  assert.match(userMessages(chat, 1000), /- The code is PELICAN\n- Use tabs$/);
+  assert.doesNotMatch(userMessages(chat, 1000), /OK/);
+  assert.doesNotMatch(userMessages(chat, 12), /PELICAN/);
+});
+
+test('opens the default browser unless a known one is named', () => {
+  const url = 'http://127.0.0.1:4317';
+  assert.deepEqual(startArguments(url), ['/c', 'start', '', url]);
+  assert.deepEqual(startArguments(url, 'Firefox'), ['/c', 'start', '', 'firefox', url]);
+  assert.deepEqual(startArguments(url, 'x & calc'), ['/c', 'start', '', url]);
+});
+
+test('the recycle bin reports its size and can be emptied', async () => {
+  const chat = await newChat();
+  const other = await newChat();
+  await fetch(`${base}/api/chats/${chat.id}`, { method: 'DELETE', headers });
+  const readBin = async () => (await (await fetch(`${base}/api/recycle-bin`, { headers })).json()) as RecycleBin;
+  const bin = await readBin();
+  assert.deepEqual(bin.chats.map((c) => c.id), [chat.id]);
+  assert.ok(bin.bytes > 0);
+  assert.equal((await fetch(`${base}/api/recycle-bin`, { method: 'DELETE', headers })).status, 204);
+  assert.deepEqual(await readBin(), { chats: [], bytes: 0 });
+  assert.equal((await readChat(other.id)).id, other.id);
+});
+
+test('stopping frees the model even if the agent is slow to finish', async () => {
+  const chat = await newChat();
+  for await (const event of events(await post(`/api/chats/${chat.id}/messages`, { text: 'never ends' }))) {
+    if (event.type === 'text') await post(`/api/chats/${chat.id}/stop`, {});
+  }
+  const next = await post(`/api/chats/${chat.id}/messages`, { text: 'hey' });
+  assert.equal(next.status, 200);
+  for await (const event of events(next)) {
+    if (event.type === 'prompt') await post(`/api/chats/${chat.id}/stop`, {});
+  }
 });
 
 test('the agent never inherits a real Anthropic key', () => {
   process.env.ANTHROPIC_API_KEY = 'real';
-  const env = agentEnv({ url: 'http://127.0.0.1:1', apiKey: 'local' }, { contextTokens: 65536, thinking: false });
+  const env = agentEnv({ url: 'http://127.0.0.1:1', apiKey: 'local' }, 65536, { thinking: false });
   delete process.env.ANTHROPIC_API_KEY;
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1');

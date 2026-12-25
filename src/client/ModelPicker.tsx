@@ -1,0 +1,29 @@
+import type { ModelInfo, Status } from '../shared/types.js';
+
+interface Props {
+  status: Status;
+  onPick: (id: string) => void;
+}
+
+function describe(model: ModelInfo): string {
+  const speed = model.fitsGpu ? 'Runs fully on your graphics card. Fastest.' : 'Shares the work with RAM. Slower, more capable.';
+  return `${model.sizeGb.toFixed(1)} GB. ${speed}`;
+}
+
+/** Shown at startup until a model is running. */
+export function ModelPicker({ status, onPick }: Props) {
+  if (status.models.length === 0) return <p className="error">No models found. Open the models folder in Settings and put a .gguf file in it.</p>;
+  return (
+    <div className="models" role="group" aria-label="Choose a model">
+      {status.models.map((m) => (
+        <button key={m.id} className="outline" onClick={() => onPick(m.id)}>
+          <b>{m.id}</b>
+          <span className="small muted">
+            {describe(m)}
+            {m.id === status.settings.lastModel && ' Used last time.'}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}

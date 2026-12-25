@@ -1,49 +1,120 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { Chat, ChatSummary } from '../../shared/types.js';
+import { RECYCLE_HOURS } from '../../shared/types.js';
+import type { Chat, ChatSummary, RecycledChat } from '../../shared/types.js';
+import { replaceFile } from '../replaceFile.js';
 
 const ID = /^[0-9a-f-]{36}$/;
+const KEEP_MS = RECYCLE_HOURS * 60 * 60_000;
 
-/** Each chat is one JSON file. */
+interface StoredChat extends Chat {
+  deletedAt?: number;
+}
+
+/** Each chat is one JSON file. Deleted chats wait in a recycle bin folder before they are really removed. */
 export class ChatStore {
-  constructor(private readonly dir: string) {}
+  private readonly bin: string;
+
+  constructor(
+    private readonly dir: string,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.bin = path.join(dir, 'recycle-bin');
+  }
 
   async create(folder: string): Promise<Chat> {
-    const chat: Chat = { id: randomUUID(), title: 'New chat', folder, updatedAt: Date.now(), messages: [] };
+    const chat: Chat = { id: randomUUID(), title: 'New chat', folder, updatedAt: this.now(), messages: [] };
     await this.save(chat);
     return chat;
   }
 
-  async get(id: string): Promise<Chat | undefined> {
+  get(id: string): Promise<Chat | undefined> {
+    return this.read(this.dir, id);
+  }
+
+  async save(chat: Chat): Promise<void> {
+    await replaceFile(this.file(this.dir, chat.id), JSON.stringify(chat));
+  }
+
+  async list(): Promise<ChatSummary[]> {
+    const chats = await this.readAll(this.dir);
+    return chats
+      .map(({ id, title, folder, updatedAt }) => ({ id, title, folder, updatedAt }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** Moves a chat to the recycle bin. */
+  async recycle(chat: Chat): Promise<void> {
+    await mkdir(this.bin, { recursive: true });
+    const recycled: StoredChat = { ...chat, deletedAt: this.now() };
+    await replaceFile(this.file(this.bin, chat.id), JSON.stringify(recycled));
+    await rm(this.file(this.dir, chat.id), { force: true });
+  }
+
+  async recycled(): Promise<RecycledChat[]> {
+    return (await this.inBin())
+      .map(({ id, title, deletedAt }) => ({ id, title, deletedAt, removedAt: deletedAt + KEEP_MS }))
+      .sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  /** Disk space the recycled chats take, without their uploads. */
+  async recycledBytes(): Promise<number> {
+    const sizes = (await this.inBin()).map((c) => stat(this.file(this.bin, c.id)).then((s) => s.size, () => 0));
+    return (await Promise.all(sizes)).reduce((a, b) => a + b, 0);
+  }
+
+  /** Returns false if the chat is no longer in the recycle bin. */
+  async restore(id: string): Promise<boolean> {
+    const chat = (await this.inBin()).find((c) => c.id === id);
+    if (!chat) return false;
+    await this.save({ ...chat, deletedAt: undefined } as Chat);
+    await rm(this.file(this.bin, id), { force: true });
+    return true;
+  }
+
+  /** Removes a chat from the recycle bin for good. */
+  async removeRecycled(id: string): Promise<void> {
+    if (ID.test(id)) await rm(this.file(this.bin, id), { force: true });
+  }
+
+  /** Removes chats whose time in the recycle bin is over, and returns their ids. */
+  async removeExpired(): Promise<string[]> {
+    const expired = (await this.readAll(this.bin)).filter((c) => !this.isKept(c)).map((c) => c.id);
+    await Promise.all(expired.map((id) => this.removeRecycled(id)));
+    return expired;
+  }
+
+  /** Every chat that still exists, including those in the recycle bin. */
+  async all(): Promise<Chat[]> {
+    return [...(await this.readAll(this.dir)), ...(await this.inBin())];
+  }
+
+  private isKept(chat: StoredChat): boolean {
+    return (chat.deletedAt ?? 0) + KEEP_MS > this.now();
+  }
+
+  private async inBin() {
+    const chats = await this.readAll(this.bin);
+    return chats.filter((c): c is StoredChat & { deletedAt: number } => this.isKept(c));
+  }
+
+  private async readAll(dir: string): Promise<StoredChat[]> {
+    const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json'));
+    const chats = await Promise.all(names.map((n) => this.read(dir, n.slice(0, -5))));
+    return chats.filter((c) => c !== undefined);
+  }
+
+  private async read(dir: string, id: string): Promise<StoredChat | undefined> {
     if (!ID.test(id)) return undefined;
     try {
-      return JSON.parse(await readFile(this.file(id), 'utf8')) as Chat;
+      return JSON.parse(await readFile(this.file(dir, id), 'utf8')) as StoredChat;
     } catch {
       return undefined;
     }
   }
 
-  async save(chat: Chat): Promise<void> {
-    const file = this.file(chat.id);
-    await writeFile(`${file}.tmp`, JSON.stringify(chat));
-    await rename(`${file}.tmp`, file);
-  }
-
-  async remove(id: string): Promise<void> {
-    if (ID.test(id)) await rm(this.file(id), { force: true });
-  }
-
-  async list(): Promise<ChatSummary[]> {
-    const names = (await readdir(this.dir)).filter((n) => n.endsWith('.json'));
-    const chats = await Promise.all(names.map((n) => this.get(n.slice(0, -5))));
-    return chats
-      .filter((c): c is Chat => c !== undefined)
-      .map(({ id, title, folder, updatedAt }) => ({ id, title, folder, updatedAt }))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-  }
-
-  private file(id: string): string {
-    return path.join(this.dir, `${id}.json`);
+  private file(dir: string, id: string): string {
+    return path.join(dir, `${id}.json`);
   }
 }

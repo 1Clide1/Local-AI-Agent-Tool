@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Attachment } from '../../shared/types.js';
-import { UPLOADS_DIR, visionPath } from '../config.js';
+import { UPLOADS_DIR } from '../config.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -25,11 +25,22 @@ async function extractText(name: string, data: Buffer): Promise<string | undefin
   return undefined;
 }
 
-export async function saveUpload(chatId: string, originalName: string, data: Buffer): Promise<Attachment> {
+export async function removeUploads(chatId: string): Promise<void> {
+  await rm(path.join(UPLOADS_DIR, chatId), { recursive: true, force: true });
+}
+
+export async function uploadedBytes(chatId: string): Promise<number> {
+  const dir = path.join(UPLOADS_DIR, chatId);
+  const names = await readdir(dir).catch(() => []);
+  const sizes = await Promise.all(names.map((n) => stat(path.join(dir, n)).then((s) => s.size, () => 0)));
+  return sizes.reduce((a, b) => a + b, 0);
+}
+
+export async function saveUpload(chatId: string, originalName: string, data: Buffer, canSeeImages: boolean): Promise<Attachment> {
   const name = safeName(originalName);
   const image = IMAGE.test(name);
-  if (image && !visionPath()) {
-    throw new Error('Reading images needs the vision add-on for this model, which is not installed. See the README.');
+  if (image && !canSeeImages) {
+    throw new Error('The current model cannot see images. Start one that can, or add its vision file (see the README).');
   }
   const text = image ? undefined : await extractText(name, data);
   if (!image && text === undefined && data.subarray(0, 8192).includes(0)) {

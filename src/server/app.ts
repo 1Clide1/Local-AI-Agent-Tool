@@ -1,18 +1,26 @@
+import { mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { wavSeconds } from '../shared/wav.js';
+import { CONTEXT, contextFor } from '../shared/types.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Attachment, Chat, ChatMessage, RunEvent, Settings, Status } from '../shared/types.js';
-import { answer, promptText } from './agent/agent.js';
+import type { Attachment, Chat, ChatMessage, RecycleBin, RunEvent, Settings, Status } from '../shared/types.js';
+import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import type { ChatStore } from './chats/chatStore.js';
-import { saveUpload } from './chats/uploads.js';
-import { CONTEXT_CHOICES, ROOT, WORKSPACE_DIR, loadSettings, modelPath, saveSettings } from './config.js';
+import { removeUploads, saveUpload, uploadedBytes } from './chats/uploads.js';
+import { MODELS_DIR, ROOT, VOICE_LOG, WORKSPACE_DIR, loadSettings, saveSettings } from './config.js';
 import { listFolder, pickFolder, previewFile } from './files.js';
+import { modelDownloads } from './hub/modelDownloads.js';
 import type { Library } from './library/library.js';
-import { readGpu, readRam } from './llama/hardware.js';
+import { readCpu, readGpu, readRam } from './llama/hardware.js';
+import { deleteModel, installedModels, markUsed, type Model } from './llama/models.js';
 import type { LlamaServer } from './llama/llamaServer.js';
+import { openFolder } from './openWith.js';
+import { speechAvailable, transcribe } from './speech/whisper.js';
+import { logVoice } from './speech/voiceLog.js';
 
 export interface Services {
   chats: ChatStore;
@@ -31,36 +39,68 @@ class HttpError extends Error {
   }
 }
 
+const MODEL_SCAN_MS = 5_000;
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 
-/**
- * The API can run commands, so web pages must not reach it. The Host check stops
- * DNS rebinding, and browsers cannot send the custom header cross-origin.
- */
-function localOnly(req: Request, res: Response, next: NextFunction): void {
-  if (!LOCAL_HOST.test(req.headers.host ?? '')) {
-    res.status(403).json({ error: 'Forbidden' });
-  } else if (req.path.startsWith('/api/') && req.headers['x-harness'] !== '1') {
-    res.status(403).json({ error: 'Forbidden' });
-  } else next();
+/** The API can run commands, so web pages must not reach it. This stops DNS rebinding. */
+function requireLocalHost(req: Request, res: Response, next: NextFunction): void {
+  if (LOCAL_HOST.test(req.headers.host ?? '')) next();
+  else res.status(403).json({ error: 'Forbidden' });
+}
+
+/** Browsers do not let other websites send a custom header. */
+function requireAppHeader(req: Request, res: Response, next: NextFunction): void {
+  if (req.headers['x-harness'] === '1') next();
+  else res.status(403).json({ error: 'Forbidden' });
 }
 
 const attachmentSchema = z.object({ name: z.string(), path: z.string(), size: z.number() });
 const messageSchema = z.object({ text: z.string().trim().min(1), attachments: z.array(attachmentSchema).default([]) });
 const settingsSchema = z.object({
-  contextTokens: z.number().refine((n) => CONTEXT_CHOICES.includes(n)),
+  contexts: z.record(z.string(), z.number().min(CONTEXT.min).max(CONTEXT.max).multipleOf(CONTEXT.step)),
+  lastModel: z.string().optional(),
   thinking: z.boolean(),
+  voice: z.boolean(),
+  allowMinutes: z.number().int().min(0).max(24 * 60),
+  features: z.object({
+    web: z.enum(['ask', 'on', 'off']),
+    files: z.enum(['ask', 'off']),
+    commands: z.enum(['ask', 'off']),
+  }),
 });
 
 export function createApp({ chats, library, llama, answer: respond = answer }: Services) {
   const app = express();
   /** The GPU serves one answer at a time. */
   let active: { chatId: string; run: Run } | undefined;
+  let switching = false;
+  const requireIdle = () => {
+    if (active) throw new HttpError(409, 'Wait for the current answer to finish first');
+    if (switching) throw new HttpError(409, 'Another model change is still in progress');
+  };
+  const loadModel = async (model: Model, settings: Settings) => {
+    requireIdle();
+    switching = true;
+    try {
+      await llama.stop();
+      llama.start(model, contextFor(model, settings));
+    } finally {
+      switching = false;
+    }
+  };
 
   const findChat = async (id: unknown): Promise<Chat> => {
     const chat = await chats.get(String(id));
     if (!chat) throw new HttpError(404, 'Chat not found');
     return chat;
+  };
+  /** The status is polled every 2 seconds; the folders only need a look now and then. */
+  let modelScan: { at: number; models: Promise<Model[]> } | undefined;
+  const listModels = (): Promise<Model[]> => {
+    if (!modelScan || Date.now() - modelScan.at > MODEL_SCAN_MS) {
+      modelScan = { at: Date.now(), models: installedModels() };
+    }
+    return modelScan.models;
   };
   const checkFolder = async (folder: string): Promise<string> => {
     const isFolder = path.isAbsolute(folder) && (await stat(folder).then((s) => s.isDirectory(), () => false));
@@ -69,7 +109,9 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
   };
 
   app.disable('x-powered-by');
-  app.use(localOnly);
+  app.use(requireLocalHost);
+  // Mounted by Express, so it matches paths the same way the routes do.
+  app.use('/api', requireAppHeader);
   app.use((_req, res, next) => {
     res.setHeader(
       'Content-Security-Policy',
@@ -81,21 +123,62 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/status', async (_req, res) => {
+    const [gpu, models] = await Promise.all([readGpu(), listModels()]);
     const status: Status = {
+      models: models.map(({ id, sizeGb, fitsGpu, maxContext, defaultContext, isShared }) => ({
+        id,
+        sizeGb,
+        fitsGpu,
+        maxContext,
+        defaultContext,
+        isShared,
+      })),
+      modelsFolder: MODELS_DIR,
+      download: modelDownloads.status,
       model: {
         state: llama.state,
-        name: path.basename(modelPath() ?? 'No model file').replace(/-00001-of-\d+\.gguf$/, ''),
+        id: llama.model?.id,
+        contextTokens: llama.contextTokens,
         ...(llama.detail ? { detail: llama.detail } : {}),
       },
       settings: loadSettings(),
+      defaultFolder: WORKSPACE_DIR,
+      speech: speechAvailable(),
       ram: readRam(),
-      gpu: await readGpu(),
+      cpu: readCpu(),
+      gpu,
     };
     res.json(status);
   });
 
-  app.post('/api/model/start', (_req, res) => {
-    llama.start().catch(() => undefined); // reported through /api/status
+  app.post('/api/models/cancel-download', (_req, res) => {
+    modelDownloads.cancel();
+    res.status(204).end();
+  });
+  app.post('/api/models/open-folder', (_req, res) => {
+    mkdirSync(MODELS_DIR, { recursive: true });
+    openFolder(MODELS_DIR);
+    res.status(204).end();
+  });
+
+  /** The window asks the user before it calls this. */
+  app.delete('/api/models/:id', async (req, res) => {
+    const model = (await listModels()).find((m) => m.id === req.params.id);
+    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    if (llama.model?.id === model.id && llama.state !== 'stopped') throw new HttpError(409, 'Stop the model before deleting it');
+    await deleteModel(model);
+    modelScan = undefined;
+    res.status(204).end();
+  });
+
+  /** Loads a model, replacing the current one. The outcome is reported through /api/status. */
+  app.post('/api/model/start', async (req, res) => {
+    const { id } = z.object({ id: z.string() }).parse(req.body);
+    const model = (await listModels()).find((m) => m.id === id);
+    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    const settings = loadSettings();
+    await loadModel(model, settings);
+    saveSettings({ ...settings, lastModel: id, recentModels: markUsed(settings.recentModels, id) });
     res.status(202).end();
   });
   app.post('/api/model/stop', async (_req, res) => {
@@ -105,14 +188,14 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
   });
 
   app.put('/api/settings', async (req, res) => {
-    const next: Settings = settingsSchema.parse(req.body);
-    const restart = next.contextTokens !== loadSettings().contextTokens && llama.state !== 'stopped';
-    if (restart && active) throw new HttpError(409, 'Wait for the current answer to finish first');
+    const next: Settings = { ...loadSettings(), ...settingsSchema.partial().parse(req.body) };
+    const { model } = llama;
+    const running = llama.state === 'ready' || llama.state === 'starting';
+    const restart = model && running && contextFor(model, next) !== llama.contextTokens;
+    if (restart) requireIdle();
     saveSettings(next);
-    if (restart) {
-      await llama.stop();
-      llama.start().catch(() => undefined);
-    }
+    if (next.allowMinutes === 0) timedPass.end();
+    if (restart) await loadModel(model, next);
     res.json(next);
   });
 
@@ -128,13 +211,45 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
     if (active?.chatId === chat.id) throw new HttpError(409, 'Wait for the current answer to finish first');
     const next = await checkFolder(folder);
     // Agent sessions belong to one folder, so changing it starts a new session.
-    if (next !== chat.folder) Object.assign(chat, { folder: next, sessionId: undefined, contextUsed: undefined });
+    if (next !== chat.folder) {
+      Object.assign(chat, { folder: next, sessionId: undefined, contextUsed: undefined });
+      if (chat.messages.length > 0) {
+        const text = `Folder changed to ${next}. The model starts fresh here and cannot see the messages above.`;
+        chat.messages.push({ role: 'assistant', parts: [{ type: 'notice', text }] });
+        chat.visibleFrom = chat.messages.length;
+      }
+    }
     await chats.save(chat);
     res.json(chat);
   });
   app.delete('/api/chats/:id', async (req, res) => {
     if (active?.chatId === req.params.id) throw new HttpError(409, 'Stop the current answer first');
-    await chats.remove(req.params.id);
+    await chats.recycle(await findChat(req.params.id));
+    res.status(204).end();
+  });
+
+  app.get('/api/recycle-bin', async (_req, res) => {
+    const recycled = await chats.recycled();
+    const uploads = await Promise.all(recycled.map((c) => uploadedBytes(c.id)));
+    const bin: RecycleBin = { chats: recycled, bytes: uploads.reduce((a, b) => a + b, await chats.recycledBytes()) };
+    res.json(bin);
+  });
+  const removeForGood = async (id: string) => {
+    await chats.removeRecycled(id);
+    await removeUploads(id);
+  };
+  app.delete('/api/recycle-bin', async (_req, res) => {
+    await Promise.all((await chats.recycled()).map((c) => removeForGood(c.id)));
+    res.status(204).end();
+  });
+  app.post('/api/recycle-bin/:id/restore', async (req, res) => {
+    if (!(await chats.restore(req.params.id))) throw new HttpError(404, 'That chat is no longer in the recycle bin');
+    res.status(204).end();
+  });
+  app.delete('/api/recycle-bin/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!(await chats.recycled()).some((c) => c.id === id)) throw new HttpError(404, 'That chat is no longer in the recycle bin');
+    await removeForGood(id);
     res.status(204).end();
   });
 
@@ -142,9 +257,31 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
     const chat = await findChat(req.params.id);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
     try {
-      res.status(201).json(await saveUpload(chat.id, String(req.query.name ?? 'file'), req.body));
+      res.status(201).json(await saveUpload(chat.id, String(req.query.name ?? 'file'), req.body, !!llama.model?.vision));
     } catch (error) {
       throw new HttpError(422, error instanceof Error ? error.message : 'Could not read the file');
+    }
+  });
+
+  /** Takes a WAV recording and returns what was said. */
+  app.post('/api/transcribe', express.raw({ type: 'audio/wav', limit: '20mb' }), async (req, res) => {
+    if (!loadSettings().voice) throw new HttpError(403, 'Voice input is turned off in Settings');
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The recording is empty');
+    const started = Date.now();
+    const log = (result: { text: string; error?: string }) =>
+      logVoice(VOICE_LOG, {
+        time: new Date(started).toISOString(),
+        ...result,
+        recordingSeconds: Number(wavSeconds((req.body as Buffer).length).toFixed(1)),
+        processingSeconds: Number(((Date.now() - started) / 1000).toFixed(1)),
+      }).catch((error: Error) => console.error(`Could not write the voice log: ${error.message}`));
+    try {
+      const text = await transcribe(req.body);
+      await log({ text });
+      res.json({ text });
+    } catch (error) {
+      await log({ text: '', error: error instanceof Error ? error.message : String(error) });
+      throw error;
     }
   });
 
@@ -156,7 +293,9 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
     if (active) throw new HttpError(409, 'The model is still answering another message');
 
     const reply: ChatMessage = { role: 'assistant', parts: [] };
+    let finished = false;
     const run = new Run((event: RunEvent) => {
+      if (finished) return; // a stopped agent may still be winding down
       applyEvent(reply, event);
       if (event.type === 'usage') chat.contextUsed = event.contextUsed;
       if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`);
@@ -171,21 +310,22 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
       chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(attachments.length ? { attachments } : {}) });
       chat.updatedAt = Date.now();
       await chats.save(chat);
-      chat.sessionId = await respond(chat, promptText(text, attachments), run, {
-        llama,
-        library,
-        settings: loadSettings(),
-      });
+      const dependencies = { llama, library, chats, settings: loadSettings() };
+      await run.untilStopped(() => respond(chat, promptText(text, attachments), run, dependencies));
     } catch (error) {
       if (run.abort.signal.aborted) run.emit({ type: 'notice', text: 'Stopped.' });
       else run.emit({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     } finally {
-      active = undefined;
       chat.messages.push(reply);
       chat.updatedAt = Date.now();
-      await chats.save(chat);
-      run.emit({ type: 'done' });
-      res.end();
+      try {
+        await chats.save(chat);
+      } finally {
+        active = undefined;
+        run.emit({ type: 'done' });
+        finished = true;
+        res.end();
+      }
     }
   });
   app.post('/api/chats/:id/stop', (req, res) => {
@@ -193,8 +333,8 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
     res.status(204).end();
   });
   app.post('/api/prompts/:id', (req, res) => {
-    const { value } = z.object({ value: z.string() }).parse(req.body);
-    if (!active?.run.answer(req.params.id, value)) throw new HttpError(404, 'That question is no longer open');
+    const { values } = z.object({ values: z.array(z.string()).max(50) }).parse(req.body);
+    if (!active?.run.answer(req.params.id, values)) throw new HttpError(404, 'That question is no longer open');
     res.status(204).end();
   });
 

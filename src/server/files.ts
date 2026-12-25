@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { isInside } from './agent/guardrails.js';
 import type { FileEntry } from '../shared/types.js';
 
 const run = promisify(execFile);
@@ -11,10 +12,7 @@ const PREVIEW_BYTES = 200_000;
 export async function insideFolder(folder: string, target: string): Promise<string> {
   const root = await realpath(folder);
   const full = await realpath(path.resolve(root, target));
-  const relative = path.relative(root, full);
-  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw new Error('That path is outside the chosen folder');
-  }
+  if (!isInside(root, full)) throw new Error('That path is outside the chosen folder');
   return full;
 }
 

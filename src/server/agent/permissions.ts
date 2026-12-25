@@ -1,15 +1,28 @@
-import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import type { PromptOption } from '../../shared/types.js';
+import { formatMinutes } from '../../shared/duration.js';
+import { featuresOf, type Switches } from './features.js';
+import { isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript } from './guardrails.js';
 import type { Run } from './run.js';
+import type { TimedPass } from './timedPass.js';
 
-const LABELS: Record<string, string> = {
-  Write: 'Write a file?',
+const TITLES: Record<string, string> = {
+  Write: 'Create a file?',
   Edit: 'Edit a file?',
   Bash: 'Run a command?',
   Read: 'Read outside the chosen folder?',
   Glob: 'Search outside the chosen folder?',
   Grep: 'Search outside the chosen folder?',
-  mcp__harness__web_fetch: 'Open a web page?',
 };
+
+const ONCE: PromptOption = { value: 'allow', label: 'Allow once' };
+const DENY: PromptOption = { value: 'deny', label: 'Deny' };
+
+const LOOKING = { Read: true, Glob: true, Grep: true };
+const SECRETS = 'This may show passwords or keys to the model.';
 
 function describe(input: Record<string, unknown>): string {
   return Object.entries(input)
@@ -17,17 +30,106 @@ function describe(input: Record<string, unknown>): string {
     .join('\n');
 }
 
+interface Question {
+  title: string;
+  /** Set for anything risky. These questions are never skipped. */
+  warning?: string;
+}
+
+/** An edit can swap out nearly everything in a file, which is a replacement in all but name. */
+async function replacesMost(file: string, input: Record<string, unknown>): Promise<boolean> {
+  const old = String(input.old_string ?? '');
+  const text = await readFile(file, 'utf8').catch(() => '');
+  const count = input.replace_all && old ? text.split(old).length - 1 : 1;
+  return old.length * count > text.length / 2;
+}
+
+async function questionFor(tool: string, input: Record<string, unknown>, folder: string): Promise<Question> {
+  const title = TITLES[tool] ?? `Use ${tool}?`;
+  if (tool === 'Bash') {
+    const command = String(input.command ?? '');
+    const verdict = judgeCommand(command);
+    if (verdict.kind !== 'normal') return { title, warning: verdict.reason };
+    if (await runsHarmfulScript(folder, command)) {
+      return { title, warning: 'This script contains code that deletes files or changes the system.' };
+    }
+    return { title, warning: mayHoldSecrets(input) ? SECRETS : undefined };
+  }
+  if (tool in LOOKING && mayHoldSecrets(input)) return { title, warning: SECRETS };
+  if (tool === 'Write' || tool === 'Edit') {
+    const target = String(input.file_path ?? '');
+    const file = path.resolve(folder, target);
+    if (!(await isReallyInside(folder, target))) return { title, warning: 'This file is outside the chosen folder.' };
+    if (tool === 'Write' && existsSync(file)) return { title: 'Replace a file?', warning: 'This replaces everything in an existing file.' };
+    if (tool === 'Edit' && (await replacesMost(file, input))) return { title, warning: 'This replaces most of the file.' };
+  }
+  return { title };
+}
+
+const DENIED =
+  'The user did not allow this. Do not try another way to do it. Continue without it if you can, otherwise ask them what they want instead.';
+
+export interface Asking {
+  run: Run;
+  folder: string;
+  switches: Switches;
+  pass: TimedPass;
+}
+
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission(run: Run): CanUseTool {
-  return async (toolName, input, { suggestions }) => {
-    const always = suggestions?.length ? suggestions.map((s) => ({ ...s, destination: 'session' as const })) : undefined;
-    const answer = await run.ask(LABELS[toolName] ?? `Use ${toolName}?`, describe(input), [
-      { value: 'allow', label: 'Allow once' },
-      ...(always ? [{ value: 'always', label: 'Allow for this reply' }] : []),
-      { value: 'deny', label: 'Deny' },
-    ]);
-    if (answer === 'allow') return { behavior: 'allow', updatedInput: input };
-    if (answer === 'always') return { behavior: 'allow', updatedInput: input, updatedPermissions: always };
-    return { behavior: 'deny', message: 'The user did not allow this.' };
+export function askForPermission({ run, folder, switches, pass }: Asking): CanUseTool {
+  /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
+  let webRefused = false;
+  /** Questions wait for each other, because the answer to the first may cover the rest. */
+  let queue: Promise<unknown> = Promise.resolve();
+
+  const ask = async (title: string, body: string, isWeb: boolean): Promise<boolean> => {
+    if (pass.isValid() || (isWeb && switches.read().web === 'on')) return true;
+    if (isWeb && (webRefused || switches.read().web === 'off')) return false;
+    const minutes = pass.minutes();
+    const timed = {
+      value: 'timed',
+      label: `Allow everything for ${formatMinutes(minutes)}, then ask again`,
+      detail: 'Web, folders, files and commands. Deleting and other risky actions still ask.',
+    };
+    const forWeb = [
+      { value: 'always', label: 'Always allow the web' },
+      { value: 'off', label: 'Turn web access off' },
+    ];
+    const answer = await run.ask(title, body, [...(minutes > 0 ? [timed] : []), ONCE, ...(isWeb ? forWeb : []), DENY]);
+    if (answer === 'timed') pass.give();
+    if (answer === 'always') switches.change({ web: 'on' });
+    if (answer === 'off') switches.change({ web: 'off' });
+    const allowed = answer === 'timed' || answer === 'allow' || answer === 'always';
+    if (isWeb && !allowed) webRefused = true;
+    return allowed;
+  };
+
+  return async (tool, input) => {
+    const { title, warning } = await questionFor(tool, input, folder);
+    const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
+    let allowed: Promise<boolean>;
+    if (warning) {
+      // Permanent rule: critical actions always ask. Never let a setting or an earlier answer skip this.
+      allowed = run.ask(title, describe(input), [ONCE, DENY], warning).then((answer) => answer === 'allow');
+    } else {
+      allowed = queue.then(() => ask(isWeb ? 'Use the web to help with this?' : title, describe(input), isWeb));
+      queue = allowed.catch(() => undefined);
+    }
+    return (await allowed) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: DENIED };
   };
 }
+
+/** Refuses commands that could ruin the computer, before any permission rule is looked at. */
+export const blockDangerousCommands: HookCallback = async (input) => {
+  if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'Bash') return {};
+  const verdict = judgeCommand(String((input.tool_input as { command?: unknown }).command ?? ''));
+  if (verdict.kind !== 'blocked') return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: `Local AI Agent never runs this command because it ${verdict.reason}. Tell the user.`,
+    },
+  };
+};

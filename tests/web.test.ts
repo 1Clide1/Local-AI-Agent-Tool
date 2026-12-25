@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchPage, robotsAllows } from '../src/server/web/fetcher.js';
+import { blocksReaders, buildQuery, parseResults } from '../src/server/web/search.js';
 import { assertPublicUrl, isPrivateAddress } from '../src/server/web/guard.js';
 import { htmlToPage } from '../src/server/web/page.js';
+
+test('reads search results and skips ads', () => {
+  const html = `<div class="result result--ad"><a class="result__a" href="https://ad.test">Ad</a></div>
+    <div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.test%2Fx&rut=1"> A <b>site</b></a>
+    <a class="result__snippet">Some text</a></div>`;
+  assert.deepEqual(parseResults(html), [{ title: 'A site', url: 'https://a.test/x', snippet: 'Some text' }]);
+});
 
 test('recognises private addresses', () => {
   for (const a of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1']) {
@@ -21,12 +29,14 @@ test('rejects private and non-web URLs, including names that resolve locally', a
 test('extracts readable content and absolute links', () => {
   const page = htmlToPage(
     `<html><head><title> My  page </title></head><body><nav>Menu</nav><main><h1>Hello</h1>
-     <p>Some <b>bold</b> <a href="/next#top">link</a></p><script>evil()</script></main></body></html>`,
+     <p>Some <b>bold</b> <a href="/next#top">link</a></p><video src="/v.mp4"></video><img src="/a.png"><img src="/dot.gif" width="1"><script>evil()</script></main></body></html>`,
     'https://site.test/a',
   );
   assert.equal(page.title, 'My page');
   assert.equal(page.markdown, '# Hello\n\nSome **bold** link');
   assert.deepEqual(page.links, ['https://site.test/next']);
+  assert.deepEqual(page.images, ['https://site.test/a.png']);
+  assert.deepEqual(page.videos, ['https://site.test/v.mp4']);
 });
 
 test('robots.txt: longest match wins and other agents are ignored', () => {
@@ -37,4 +47,17 @@ test('robots.txt: longest match wins and other agents are ignored', () => {
   assert.equal(robotsAllows(robots, '/a.pdf'), false);
   assert.equal(robotsAllows(robots, '/a.pdf?x'), true);
   assert.equal(robotsAllows('', '/x'), true);
+  assert.equal(robotsAllows(`${robots}\n\nUser-agent: local-ai-agent\nDisallow: /`, '/'), false);
+});
+
+test('knows which sites turn programs away', () => {
+  assert.equal(blocksReaders('https://old.reddit.com/r/x'), true);
+  assert.equal(blocksReaders('https://www.google.com/search?q=x'), true);
+  assert.equal(blocksReaders('https://developers.google.com/maps'), false);
+  assert.equal(blocksReaders('https://notreddit.com/'), false);
+});
+
+test('limits a search to one site', () => {
+  assert.equal(buildQuery('best model', 'reddit.com'), 'site:reddit.com best model');
+  assert.equal(buildQuery('best model'), 'best model');
 });

@@ -1,0 +1,39 @@
+import { useEffect, useState } from 'react';
+import { Dots } from './Dots.js';
+
+const WORD_MS = 4000;
+
+export const LOADING_WORDS = ['Loading', 'Waking up', 'Unpacking', 'Warming up', 'Settling in'];
+export const WORKING_WORDS = ['Thinking', 'Pondering', 'Working', 'Puzzling', 'Tinkering', 'Brewing', 'Sketching', 'Weaving'];
+
+interface Props {
+  words: string[];
+  /** Said to screen readers, which should not hear every changing word. */
+  label: string;
+  detail?: string;
+  /** Shows the animation above the text instead of beside it. */
+  large?: boolean;
+}
+
+/** Moving circles, a changing word with light moving across it, and the time spent so far. */
+export function Loader({ words, label, detail, large }: Props) {
+  const [started] = useState(() => Date.now());
+  const [first] = useState(() => Math.floor(Math.random() * words.length));
+  const [now, setNow] = useState(started);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  const passed = now - started;
+  const word = words[(first + Math.floor(passed / WORD_MS)) % words.length];
+  return (
+    <div className={large ? 'loader large' : 'loader'}>
+      <span className="hidden-label" role="status">{label}</span>
+      <Dots size={large ? 88 : 30} />
+      <span aria-hidden="true">
+        <span className="shimmer">{word}…</span>
+        <span className="muted small"> ({Math.floor(passed / 1000)}s{detail && ` · ${detail}`})</span>
+      </span>
+    </div>
+  );
+}

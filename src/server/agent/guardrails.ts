@@ -1,0 +1,89 @@
+import { readFile, realpath } from 'node:fs/promises';
+import path from 'node:path';
+
+/** A drive, the folder with all users, or one user's whole folder, in the spellings of every shell. */
+const WHOLE_PLACES = [
+  // Windows switches such as /s look like Git Bash drives, so those need a second slash.
+  String.raw`[a-z]:[\\/]*|/+|/[a-z][\\/]+|/(?![afpqs]\b)[a-z]`,
+  String.raw`([a-z]:|/[a-z])[\\/]+users([\\/]+[^\\/\s"']+)?[\\/]?`,
+  String.raw`(~|\$\{?home\}?|%userprofile%|\$\{?env:userprofile\}?)[\\/]?`,
+].join('|');
+
+/** Never run, even if the user agrees: these can make the computer unusable or destroy a whole drive. */
+const BLOCKED: [RegExp, string][] = [
+  [/(^|[\s;&|"'(/\\])(format(\.com)?["']?\s+[a-z]:|diskpart|bcdedit|bootrec|mkfs\S*)/i, 'changes disks or startup settings'],
+  [/\b(clear-disk|format-volume|initialize-disk|remove-partition)\b/i, 'erases a disk'],
+  [/\bvssadmin\b.*\bdelete\b|\bwbadmin\b.*\bdelete\b/i, 'deletes backups'],
+  [/\breg(\.exe)?\s+delete\s+["']?(hklm|hkey_local_machine)/i, 'deletes system registry settings'],
+  [new RegExp(String.raw`\b(rm|rmdir|rd|del|erase|remove-item)\b[^;&|]*\s["']?(${WHOLE_PLACES})["']?[\\/]?\*?(\s|$|["';&|])`, 'i'), 'deletes a whole drive or your user folder'],
+  [/\b(rm|rmdir|rd|del|erase|remove-item)\b[^;&|]*([a-z]:|\/[a-z])[\\/]+(windows|program files|programdata)\b/i, 'deletes Windows or program files'],
+  [/\bdd\b.*\bof=(\/dev\/|\\\\\.\\)/i, 'writes directly to a disk'],
+];
+
+/** Allowed only with the user's approval, shown with a warning. */
+const RISKY: [RegExp, string][] = [
+  [/\b(rm|rmdir|rd|del|erase|unlink|shred|remove-item|ri|rimraf)\b|\bfind\b.*-delete\b|\b(unlink|rm|rmdir|rmtree|remove)(Sync)?\s*\(|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files. They do not go to the Recycle Bin.'],
+  [/\bgit\s+(reset\s+--hard|clean|checkout\s+(--|-f\b|\.)|switch\s+-f\b|restore|push\s+.*(-f\b|--force)|branch\s+-D|stash\s+(drop|clear))/i, 'This can permanently discard work in git.'],
+  [/\b(shutdown|taskkill|stop-process|kill|pkill|stop-service|sc\s+(delete|stop))\b/i, 'This stops programs or the computer.'],
+  [/\b(reg|setx|schtasks|netsh|icacls|takeown|attrib|chmod|chown|set-executionpolicy)\b/i, 'This changes system settings or permissions.'],
+  [/\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(ba|z)?(sh|iex|invoke-expression|node|python\d?|powershell)\b/i, 'This downloads a program and runs it.'],
+  [/\b(winget|choco|scoop|msiexec)\b|\b(npm|pnpm|yarn)\s+(i|install|add)\b.*\s(-g|--global)\b/i, 'This installs software on this computer.'],
+  [/\bgit\s+push\b|\bnpm\s+publish\b/i, 'This publishes to the internet.'],
+  [/\b(mv|move|ren|rename-item|move-item|truncate|cp|copy|copy-item|xcopy|robocopy|tee|set-content|clear-content|out-file)\b|\bsed\b.*\s(-[a-z]*i|--in-place)|\bwriteFile(Sync)?\s*\(|(^|[^>])>\|?(?![>&|])(?!\s*(\/dev\/null|nul\b|\$null))/i, 'This can overwrite or move files.'],
+];
+
+const SECRET_FILE =
+  /\.ssh\b|\.env\b(?!\.example)|\.aws\b|\.gnupg\b|\bid_(rsa|ed25519|ecdsa)\b|credential|password|\.npmrc\b|\.netrc\b|login data|logins\.json|key4\.db|cookies\b|\.(pem|key|pfx|kdbx)\b/i;
+
+/** True if a tool call names a file or folder that usually holds passwords or keys. */
+export function mayHoldSecrets(input: Record<string, unknown>): boolean {
+  const { command, file_path, path: folder, glob, pattern } = input;
+  return [command, file_path, folder, glob, pattern].some((v) => typeof v === 'string' && SECRET_FILE.test(v));
+}
+
+export type Verdict = { kind: 'blocked' | 'risky'; reason: string } | { kind: 'normal' };
+
+/**
+ * Sorts a shell command by how much harm it could do. This only picks the wording and the
+ * hard blocks: every command that is not read-only asks the user, whatever this returns.
+ */
+export function judgeCommand(command: string): Verdict {
+  for (const [pattern, reason] of BLOCKED) if (pattern.test(command)) return { kind: 'blocked', reason };
+  const reasons = RISKY.filter(([pattern]) => pattern.test(command)).map(([, reason]) => reason);
+  return reasons.length ? { kind: 'risky', reason: reasons.join(' ') } : { kind: 'normal' };
+}
+
+export function isInside(folder: string, target: string): boolean {
+  const relative = path.relative(path.resolve(folder), path.resolve(folder, target));
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/** Like `isInside`, but follows links, and works for files that do not exist yet. */
+export async function isReallyInside(folder: string, target: string): Promise<boolean> {
+  if (target.startsWith('~')) return false; // the user's own folder in most tools
+  let existing = path.resolve(folder, target);
+  let rest = '';
+  for (;;) {
+    try {
+      return isInside(await realpath(folder), path.join(await realpath(existing), rest));
+    } catch {
+      const parent = path.dirname(existing);
+      if (parent === existing) return false;
+      rest = path.join(path.basename(existing), rest);
+      existing = parent;
+    }
+  }
+}
+
+const SCRIPT_FILE = /[^\s"';&|=]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)\b|"[^"]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)"|'[^']+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)'/gi;
+const HARMFUL_CODE =
+  /\b(unlink|rm|rmdir|rmtree|removedirs|rimraf|truncate)(Sync)?\s*\(|\bos\.remove\s*\(|\bremove-item\b|\brm\s+-|\b(del|rd|rmdir|erase)\s+["'/\w.*]|\bshutdown\b|\btaskkill\b|\breg\s+(delete|add)\b|\bformat\s+[a-z]:/i;
+
+/** True if a command runs a script that contains code for deleting files or changing the system. */
+export async function runsHarmfulScript(folder: string, command: string): Promise<boolean> {
+  const names = (command.match(SCRIPT_FILE) ?? []).map((name) => name.replace(/^["']|["']$/g, ''));
+  // Git Bash writes drives as /c/ instead of C:/.
+  const files = names.map((name) => path.resolve(folder, name.replace(/^\/([a-z])\//i, '$1:/')));
+  const contents = await Promise.all(files.map((file) => readFile(file, 'utf8').catch(() => '')));
+  return contents.some((code) => HARMFUL_CODE.test(code));
+}

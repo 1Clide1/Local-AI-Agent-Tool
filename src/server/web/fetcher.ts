@@ -6,13 +6,23 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
 const MAX_REDIRECTS = 5;
 const CACHE_MS = 15 * 60_000;
-const USER_AGENT = 'qwen-harness/0.1';
+const USER_AGENT = 'local-ai-agent/0.1';
+
+class HttpStatusError extends Error {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`HTTP ${status} from ${url}`);
+  }
+}
 
 const dispatcher = new Agent({ connect: { lookup: publicLookup } });
 const recent = new Map<string, { page: Page; at: number }>();
 
-async function download(raw: string, signal?: AbortSignal): Promise<{ url: string; type: string; body: string }> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+/** Opens a public address, checking every redirect. The caller must read or cancel the body. */
+export async function openPublic(raw: string, timeoutMs: number, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   let url = assertPublicUrl(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetch(url, {
@@ -29,30 +39,36 @@ async function download(raw: string, signal?: AbortSignal): Promise<{ url: strin
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`HTTP ${response.status} from ${url.href}`);
+      throw new HttpStatusError(response.status, url.href);
     }
-    const type = response.headers.get('content-type') ?? '';
-    if (type && !/text\/|json|xml/i.test(type)) {
-      await response.body?.cancel();
-      throw new Error(`Unsupported content type: ${type}`);
-    }
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for await (const chunk of response.body ?? []) {
-      size += chunk.byteLength;
-      if (size > MAX_BYTES) throw new Error('Page is larger than 5 MB');
-      chunks.push(chunk);
-    }
-    const charset = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? 'utf-8';
-    let decoder: TextDecoder;
-    try {
-      decoder = new TextDecoder(charset);
-    } catch {
-      decoder = new TextDecoder();
-    }
-    return { url: url.href, type, body: decoder.decode(Buffer.concat(chunks)) };
+    return { url: url.href, response };
   }
   throw new Error('Too many redirects');
+}
+
+/** Downloads text, up to 5 MB. */
+export async function download(raw: string, signal?: AbortSignal): Promise<{ url: string; type: string; body: string }> {
+  const { url, response } = await openPublic(raw, TIMEOUT_MS, signal);
+  const type = response.headers.get('content-type') ?? '';
+  if (type && !/text\/|json|xml/i.test(type)) {
+    await response.body?.cancel();
+    throw new Error(`Unsupported content type: ${type}`);
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BYTES) throw new Error('Page is larger than 5 MB');
+    chunks.push(chunk);
+  }
+  const charset = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? 'utf-8';
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(charset);
+  } catch {
+    decoder = new TextDecoder();
+  }
+  return { url, type, body: decoder.decode(Buffer.concat(chunks)) };
 }
 
 export async function fetchPage(url: string, signal?: AbortSignal): Promise<Page> {
@@ -61,62 +77,103 @@ export async function fetchPage(url: string, signal?: AbortSignal): Promise<Page
   const { url: finalUrl, type, body } = await download(url, signal);
   const page = /html/i.test(type)
     ? htmlToPage(body, finalUrl)
-    : { url: finalUrl, title: finalUrl, markdown: body, links: [] };
+    : { url: finalUrl, title: finalUrl, markdown: body, links: [], videos: [], images: [] };
   if (recent.size >= 50) recent.delete(recent.keys().next().value!);
   recent.set(url, { page, at: Date.now() });
   return page;
 }
 
-/** Parses the rules robots.txt gives to all crawlers. The longest match wins. */
-export function robotsAllows(robots: string, pathname: string): boolean {
-  let applies = false;
-  let inAgents = false;
-  let best = { length: -1, allow: true };
+interface RobotsRule {
+  allow: boolean;
+  pattern: string;
+}
+
+/** Rules for this crawler: the groups that name it, or else the groups for all crawlers. */
+function robotsRules(robots: string, agent: string): RobotsRule[] {
+  const groups: { agents: string[]; rules: RobotsRule[] }[] = [];
+  let readingAgents = false;
   for (const line of robots.split(/\r?\n/)) {
     const match = /^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i.exec(line);
     if (!match) continue;
     const key = match[1]!.toLowerCase();
     const value = match[2]!.trim();
     if (key === 'user-agent') {
-      applies = (inAgents && applies) || value === '*';
-      inAgents = true;
-      continue;
+      if (!readingAgents) groups.push({ agents: [], rules: [] });
+      groups.at(-1)!.agents.push(value.toLowerCase());
+      readingAgents = true;
+    } else {
+      readingAgents = false;
+      if (value) groups.at(-1)?.rules.push({ allow: key === 'allow', pattern: value });
     }
-    inAgents = false;
-    if (!applies || !value) continue;
-    const pattern = value.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\$(?!$)/g, '\\$');
-    if (new RegExp(`^${pattern}`).test(pathname) && value.length >= best.length) {
-      best = { length: value.length, allow: key === 'allow' };
-    }
+  }
+  const named = groups.filter((g) => g.agents.includes(agent));
+  return (named.length ? named : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
+}
+
+/** The longest matching rule wins, and "allow" wins a tie. */
+export function robotsAllows(robots: string, pathname: string, agent = 'local-ai-agent'): boolean {
+  let best = { length: -1, allow: true };
+  for (const { allow, pattern } of robotsRules(robots, agent)) {
+    const anchored = pattern.endsWith('$');
+    const source = (anchored ? pattern.slice(0, -1) : pattern)
+      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*+/g, '.*');
+    if (!new RegExp(`^${source}${anchored ? '$' : ''}`).test(pathname)) continue;
+    if (pattern.length > best.length || (pattern.length === best.length && allow)) best = { length: pattern.length, allow };
   }
   return best.allow;
 }
 
+/** Remembers each site's robots.txt for the length of one crawl. */
+function robotsChecker(signal?: AbortSignal): (url: string) => Promise<boolean> {
+  const byOrigin = new Map<string, Promise<string>>();
+  return async (raw) => {
+    const { origin, pathname, search } = new URL(raw);
+    let robots = byOrigin.get(origin);
+    if (!robots) {
+      robots = download(`${origin}/robots.txt`, signal).then(
+        (r) => r.body,
+        (error: unknown) => {
+          // A missing file means no rules. If it cannot be read, assume scraping is not allowed.
+          if (error instanceof HttpStatusError && error.status < 500) return '';
+          return 'User-agent: *\nDisallow: /';
+        },
+      );
+      byOrigin.set(origin, robots);
+    }
+    return robotsAllows(await robots, pathname + search);
+  };
+}
+
 /** Breadth-first crawl that stays on the starting site and respects robots.txt. */
 export async function* crawl(start: string, maxPages: number, signal?: AbortSignal): AsyncGenerator<Page> {
-  const origin = new URL(start).origin;
-  const robots = await download(`${origin}/robots.txt`, signal).then((r) => r.body, () => '');
+  const allowed = robotsChecker(signal);
+  let origin: string | undefined;
   const queue = [start];
   const seen = new Set(queue);
-  let saved = 0;
-  while (queue.length > 0 && saved < maxPages) {
+  const visited = new Set<string>();
+  while (queue.length > 0 && visited.size < maxPages) {
     signal?.throwIfAborted();
     const url = queue.shift()!;
-    const { pathname, search } = new URL(url);
-    if (!robotsAllows(robots, pathname + search)) {
-      if (url === start) throw new Error('This site’s robots.txt does not allow scraping that page');
-      continue;
-    }
+    const isStart = origin === undefined;
     let page: Page;
     try {
+      if (!(await allowed(url))) throw new Error('This site’s robots.txt does not allow scraping that page');
       page = await fetchPage(url, signal);
+      // The page may have redirected somewhere with different rules.
+      if (page.url !== url && !(await allowed(page.url))) {
+        throw new Error('This site’s robots.txt does not allow scraping that page');
+      }
     } catch (error) {
-      if (url === start) throw error;
+      if (isStart) throw error;
       continue;
     }
-    saved++;
+    // A redirect from the first page, such as http to https, decides which site this is.
+    origin ??= new URL(page.url).origin;
+    if (new URL(page.url).origin !== origin || visited.has(page.url)) continue;
+    visited.add(page.url);
     yield page;
-    if (maxPages === 1) return;
+    if (visited.size >= maxPages) return;
     for (const link of page.links) {
       if (seen.size < 2000 && !seen.has(link) && new URL(link).origin === origin) {
         seen.add(link);

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import { checkRepo, parseFiles, partsOf, type HubFile } from '../src/server/hub/huggingFace.js';
+import { ModelDownloads } from '../src/server/hub/modelDownloads.js';
+
+const oid = 'a'.repeat(64);
+const entry = (name: string) => ({ path: name, size: 1, lfs: { oid } });
+
+test('only lists plain model files that can be verified', () => {
+  const listing = [entry('a-Q4.gguf'), entry('Q8/b.gguf'), entry('../evil.gguf'), entry('run.bin'), { path: 'no-sum.gguf', size: 1 }];
+  assert.deepEqual(parseFiles('o/r', listing).map((f) => f.path), ['a-Q4.gguf', 'Q8/b.gguf']);
+  assert.throws(() => checkRepo('../x'));
+  assert.throws(() => checkRepo('owner/..'));
+  assert.equal(checkRepo('unsloth/Qwen3-4B-GGUF'), 'unsloth/Qwen3-4B-GGUF');
+});
+
+test('gets every part of a split model, or none', () => {
+  const files = parseFiles('o/r', [entry('m-00001-of-00002.gguf'), entry('m-00002-of-00002.gguf'), entry('n-00001-of-00002.gguf'), entry('s.gguf')]);
+  assert.equal(partsOf(files, 'm-00001-of-00002.gguf').length, 2);
+  assert.equal(partsOf(files, 'n-00001-of-00002.gguf').length, 0);
+  assert.equal(partsOf(files, 's.gguf').length, 1);
+  assert.equal(partsOf(files, 'missing.gguf').length, 0);
+});
+
+test('keeps a verified download and removes damaged or cancelled ones', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'hub-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const data = Buffer.from('model data');
+  const file = (name: string, sha256 = createHash('sha256').update(data).digest('hex')): HubFile => ({ path: `Q4/${name}`, url: name, bytes: data.length, sha256 });
+  const downloads = new ModelDownloads(async (url) =>
+    url === 'slow.gguf' ? new Readable({ read() {} }) : Readable.from([data.subarray(0, 4), data.subarray(4)]),
+  );
+
+  await downloads.start('good', [file('good.gguf')], dir);
+  assert.equal(downloads.status?.state, 'done');
+  assert.equal(await readFile(path.join(dir, 'good.gguf'), 'utf8'), 'model data');
+
+  await downloads.start('bad', [file('bad.gguf', oid)], dir);
+  assert.match(downloads.status!.error!, /damaged/);
+
+  const slow = downloads.start('slow', [file('slow.gguf')], dir);
+  await assert.rejects(downloads.start('second', [file('x.gguf')], dir), /still being downloaded/);
+  setTimeout(() => downloads.cancel(), 20);
+  await slow;
+  assert.equal(downloads.status?.state, 'cancelled');
+  assert.deepEqual(await readdir(dir), ['good.gguf']);
+});

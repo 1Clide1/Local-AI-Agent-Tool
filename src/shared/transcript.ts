@@ -24,7 +24,7 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
       message.parts.push({ type: 'notice', text: event.text });
       break;
     case 'error':
-      message.parts.push({ type: 'notice', text: `Error: ${event.message}` });
+      message.parts.push({ type: 'notice', text: event.message, isError: true });
       break;
   }
 }

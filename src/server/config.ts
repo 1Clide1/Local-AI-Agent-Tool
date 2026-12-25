@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Settings } from '../shared/types.js';
 
@@ -9,12 +9,15 @@ export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 /** Working folder for chats where the user has not chosen one. */
 export const WORKSPACE_DIR = path.join(DATA_DIR, 'workspace');
 export const CHATS_DIR = path.join(DATA_DIR, 'chats');
+/** What was heard through the microphone button. */
+export const VOICE_LOG = path.join(DATA_DIR, 'voice-log.json');
+export const TLS_DIR = path.join(DATA_DIR, 'tls');
 /** Keeps the agent's sessions apart from the user's own Claude Code setup. */
 export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
 
 export const APP_PORT = Number(process.env.PORT ?? 4317);
 export const LLAMA_PORT = Number(process.env.LLAMA_PORT ?? 4318);
-export const MODEL_ALIAS = 'qwen4';
+export const MODEL_ALIAS = 'local-model';
 
 for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
 
@@ -23,30 +26,27 @@ export function llamaServerPath(): string {
   return path.join(ROOT, 'vendor/llama.cpp/build/bin/Release/llama-server.exe');
 }
 
-/** First shard of the model; llama.cpp finds the remaining shards itself. */
-export function modelPath(): string | undefined {
-  if (process.env.MODEL_PATH) return process.env.MODEL_PATH;
-  const dir = path.join(ROOT, 'models');
-  if (!existsSync(dir)) return undefined;
-  const file = readdirSync(dir).find((f) => /^Qwen4.*-00001-of-\d+\.gguf$/i.test(f));
-  return file && path.join(dir, file);
+/** whisper.cpp's program for turning speech into text. */
+export function whisperPath(): string {
+  return process.env.WHISPER_CLI ?? path.join(ROOT, 'vendor/whisper.cpp/build/bin/Release/whisper-cli.exe');
 }
 
-/** Optional vision projector. Images can only be understood when it is present. */
-export function visionPath(): string | undefined {
-  const dir = path.join(ROOT, 'models');
-  if (!existsSync(dir)) return undefined;
-  const file = readdirSync(dir).find((f) => /^mmproj.*\.gguf$/i.test(f));
-  return file && path.join(dir, file);
-}
+export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
-const DEFAULTS: Settings = { contextTokens: 65536, thinking: false };
-export const CONTEXT_CHOICES = [32768, 65536, 98304, 131072];
+const DEFAULTS: Settings = {
+  contexts: {},
+  recentModels: [],
+  thinking: false,
+  voice: true,
+  allowMinutes: 10,
+  features: { web: 'ask', files: 'ask', commands: 'ask' },
+};
 
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) };
+    const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>;
+    return { ...DEFAULTS, ...saved, features: { ...DEFAULTS.features, ...saved.features } };
   } catch {
     return { ...DEFAULTS };
   }
