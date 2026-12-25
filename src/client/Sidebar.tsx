@@ -13,6 +13,8 @@ interface Props {
   openChat?: string;
   /** Tokens that the chat on screen takes. */
   contextUsed: number;
+  /** What the model does in a chat, shown next to its title. */
+  notes: Record<string, string>;
   onView: (view: View) => void;
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
@@ -37,7 +39,7 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
 }
 
 /** Pages, recent chats, downloads, and what the context and the computer are doing. */
-export function Sidebar({ status, chats, view, openChat, contextUsed, onView, onNewChat, onOpenChat, onRemoveChat, onBinEmptied, onError }: Props) {
+export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onBinEmptied, onError }: Props) {
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
   return (
     <nav className="side">
@@ -53,7 +55,10 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, onView, on
       <div className="recents">
         {chats.map((c) => (
           <div key={c.id} className={view === 'chat' && openChat === c.id ? 'row on' : 'row'}>
-            <button title={c.title} onClick={() => onOpenChat(c.id)}>{c.title}</button>
+            <button title={c.title} onClick={() => onOpenChat(c.id)}>
+              {notes[c.id] && <span className="small note">{notes[c.id]} </span>}
+              {c.title}
+            </button>
             <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}>✕</button>
           </div>
         ))}

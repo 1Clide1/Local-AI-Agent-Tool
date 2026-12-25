@@ -60,21 +60,45 @@ export function isInside(folder: string, target: string): boolean {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-/** Like `isInside`, but follows links, and works for files that do not exist yet. */
-export async function isReallyInside(folder: string, target: string): Promise<boolean> {
-  if (target.startsWith('~')) return false; // the user's own folder in most tools
+/** Where a path really leads: follows links, and works for files that do not exist yet. */
+async function follow(folder: string, target: string): Promise<string | undefined> {
+  if (target.startsWith('~')) return undefined; // the user's own folder in most tools
   let existing = path.resolve(folder, target);
   let rest = '';
   for (;;) {
     try {
-      return isInside(await realpath(folder), path.join(await realpath(existing), rest));
+      return path.join(await realpath(existing), rest);
     } catch {
       const parent = path.dirname(existing);
-      if (parent === existing) return false;
+      if (parent === existing) return undefined;
       rest = path.join(path.basename(existing), rest);
       existing = parent;
     }
   }
+}
+
+/** Like `isInside`, but follows links. */
+export async function isReallyInside(folder: string, target: string): Promise<boolean> {
+  const real = await follow(folder, target);
+  return real !== undefined && isInside(await realpath(folder), real);
+}
+
+/** Folders of the system and of programs. Hidden files, such as .bashrc, and short names, such as PROGRA~1, count too. */
+const PROTECTED_NAME = /^(\..+|.*~\d+.*|windows|program files( \(x86\))?|programdata|appdata|(windows)?powershell|library)$/i;
+const PROTECTED_ROOT = /^\/(etc|usr|s?bin|lib\w*|boot|dev|proc|sys|run|var|opt|root|snap|system|applications|private)(\/|$)/i;
+
+/** True for places where a new or changed file could affect other programs, or could leave this computer. */
+export function isProtectedPlace(file: string): boolean {
+  return /^[\\/]{2}/.test(file) || PROTECTED_ROOT.test(file) || SECRET_FILE.test(file) || file.split(/[\\/]/).some((name) => PROTECTED_NAME.test(name));
+}
+
+/**
+ * True for a file outside the chosen folder that the user may allow for a while. Links that lead out of the folder,
+ * protected places and the app's own files are not, so those ask every time.
+ */
+export async function isOrdinaryOutside(folder: string, target: string, app: string): Promise<boolean> {
+  const real = await follow(folder, target);
+  return real !== undefined && !isInside(folder, target) && !isProtectedPlace(real) && !isInside(await realpath(app), real);
 }
 
 const SCRIPT_FILE = /[^\s"';&|=]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)\b|"[^"]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)"|'[^']+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)'/gi;

@@ -3,7 +3,7 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { judgeCommand } from '../src/server/agent/guardrails.js';
+import { judgeCommand, isOrdinaryOutside, isProtectedPlace } from '../src/server/agent/guardrails.js';
 import { askForPermission } from '../src/server/agent/permissions.js';
 import { Run } from '../src/server/agent/run.js';
 import { TimedPass } from '../src/server/agent/timedPass.js';
@@ -30,6 +30,7 @@ function setup(reply: string) {
     folder,
     switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined },
     pass: new TimedPass(() => 10),
+    outsidePass: new TimedPass(() => 10),
   });
   const use = (tool: string, input: Record<string, unknown>) =>
     check(tool, input, { signal: run.abort.signal } as Parameters<typeof check>[2]);
@@ -100,4 +101,21 @@ test('a model that ignores every refusal is stopped, and one that listens is not
   const reasonable = setup('allow');
   for (let i = 0; i < 6; i++) await reasonable.use('Bash', { command: `node try${i}.js` });
   assert.equal(reasonable.asked.length, 6);
+});
+
+test('places of the system, of programs and with secrets are protected', () => {
+  const home = 'C:\\Users\\me\\';
+  const care = ['C:\\Windows\\win.ini', 'C:\\Program Files (x86)\\a\\b.txt', 'C:\\PROGRA~1\\a.txt', `${home}AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\a.txt`,
+    `${home}.ssh\\config`, `${home}.gitconfig`, `${home}Documents\\WindowsPowerShell\\profile.ps1`, `${home}work\\.git\\hooks\\pre-commit`, '\\\\server\\share\\a.txt',
+    '/etc/hosts', '/usr/local/bin/a', '/home/me/.bashrc', '/Users/me/Library/LaunchAgents/a.plist', '/home/me/passwords.txt'];
+  for (const file of care) assert.ok(isProtectedPlace(file), file);
+  for (const file of [`${home}Documents\\notes.txt`, 'D:\\projects\\site\\index.html', '/home/me/notes.txt', '/Users/me/Desktop/a.md']) assert.ok(!isProtectedPlace(file), file);
+});
+
+test('links and the app itself are never ordinary places', async () => {
+  const other = path.join(os.homedir(), 'some-project');
+  assert.equal(await isOrdinaryOutside(folder, path.join(other, 'a.txt'), process.cwd()), true);
+  assert.equal(await isOrdinaryOutside(folder, path.join(os.homedir(), 'app', 'a.txt'), os.homedir()), false);
+  assert.equal(await isOrdinaryOutside(folder, path.join(folder, 'inside.txt'), process.cwd()), false);
+  assert.equal(await isOrdinaryOutside(folder, '~/a.txt', process.cwd()), false);
 });

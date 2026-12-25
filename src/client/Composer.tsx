@@ -30,6 +30,8 @@ export function Composer(props: Props) {
   const [isDropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const isReady = status?.model.state === 'ready';
+  /** The message has to wait for the current answer or for the model to load. */
+  const mustWait = isBusy || status?.model.state === 'starting';
 
   const onSpoken = (said: string, sendNow: boolean) => {
     const text = draft.trim() ? `${draft.trimEnd()} ${said}` : said;
@@ -104,10 +106,16 @@ export function Composer(props: Props) {
           )}
           {status?.speech && status.settings.voice && <MicButton onText={onSpoken} onError={onError} />}
           <span className="grow" />
-          {isAnswering ? (
-            <button className="outline" onClick={onStop}>Stop</button>
-          ) : (
-            <button className="primary" disabled={!draft.trim() || isBusy || !isReady} onClick={() => onSend()}>{media ? 'Create' : 'Send'}</button>
+          {isAnswering && <button className="outline" onClick={onStop}>Stop</button>}
+          {(!isAnswering || draft.trim()) && (
+            <button
+              className="primary"
+              title={mustWait ? 'Sent when the model is free' : undefined}
+              disabled={!draft.trim() || !(isReady || mustWait)}
+              onClick={() => onSend()}
+            >
+              {mustWait ? 'Queue' : media ? 'Create' : 'Send'}
+            </button>
           )}
         </div>
       </div>

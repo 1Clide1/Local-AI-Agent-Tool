@@ -3,6 +3,20 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.1.0 - 2026-12-25
+
+### New
+- Messages can wait in a queue while the model works, also for other chats, and are answered one after another. Stop pauses the
+  queue. If a picture comes first, the app switches back to the chat model by itself.
+- Creating and editing files outside the chosen folder can be allowed for a set time, separately from the other actions.
+  Replacing, deleting and protected places still ask every time.
+- The terminal style has six animations made of text.
+- The logo of the intro stays for five seconds, and its pieces fly off when the mouse touches them. Settings can play it again.
+
+### Changed
+- The button for the timed permission says "Ask again in 10 minutes", with the time from Settings.
+- The terminal style is centered and as large as the normal style.
+
 ## 1.0.0 - 2026-12-25
 
 The first version.

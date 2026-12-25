@@ -161,6 +161,11 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .mic { display: flex; align-items: center; gap: 6px; }
 .mic.recording { color: var(--bad); }
 .level { width: 90px; height: 10px; }
+.waiting { margin-bottom: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.waiting header { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.waiting ol { margin: 0; padding: 0; max-height: 132px; overflow-y: auto; list-style: none; }
+.waiting li { display: flex; align-items: center; gap: 8px; }
+.waiting .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chip { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 13px; }
 .chip button { padding: 0 4px; }
@@ -198,7 +203,7 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .composer.error { overflow-wrap: anywhere; }
 
 /* Welcome animation */
-.splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 50% 40%, #6d5bff33, transparent 60%), var(--bg); animation: splash-out .4s 2.95s forwards; }
+.splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 50% 40%, #6d5bff33, transparent 60%), var(--bg); animation: splash-out .4s 5s forwards; }
 .splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .splash b { position: absolute; inset: auto 0 12%; text-align: center; font-size: 30px; animation: splash-text .5s 1.9s backwards; }
 @keyframes splash-text { from { opacity: 0; transform: translateY(10px); } }
@@ -283,19 +288,18 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 /* Terminal style for the chat */
 .style { font-family: Consolas, Menlo, monospace; }
 .style[aria-pressed='true'], .style[aria-pressed='true']:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
-.terminal { --bg: #0c0a10; --raised: #0c0a10; --text: #d6f5dc; --muted: #7f9a88; --line: #2a3a30; --accent: #5fe08a; --on-accent: #06140b; --soft: #a8f0bf; --shine: #eafff0; color-scheme: dark; background: var(--bg); color: var(--text); font: 14px/1.5 Consolas, Menlo, 'DejaVu Sans Mono', monospace; }
+.terminal { --bg: #0c0a10; --raised: #0c0a10; --text: #d6f5dc; --muted: #7f9a88; --line: #2a3a30; --accent: #5fe08a; --on-accent: #06140b; --soft: #a8f0bf; --shine: #eafff0; color-scheme: dark; background: var(--bg); color: var(--text); font-family: Consolas, Menlo, 'DejaVu Sans Mono', monospace; }
 [data-theme='light'] .terminal { --bg: #fdfdf8; --raised: #fdfdf8; --text: #1d2b21; --muted: #5a6b60; --line: #cfd8cf; --accent: #14713a; --on-accent: #ffffff; --soft: #4b9a69; --shine: #a9dcbc; color-scheme: light; }
-.terminal .log > div, .terminal .composer { max-width: none; }
 .terminal .msg { margin-bottom: 14px; }
 .terminal .msg.user { align-items: stretch; }
 .terminal .msg.user .bubble { max-width: none; padding: 0 0 0 2ch; border-radius: 0; background: none; color: var(--accent); text-indent: -2ch; }
 .terminal .msg.user .bubble::before { content: '> '; }
-.terminal .welcome { place-content: start; text-align: left; }
-.terminal .welcome h1 { font-size: 18px; }
-.terminal :is(button, select, details, .md pre, .md code, .prompt, .prompt pre, .box, .chip, .found a, .creation img, .creation video) { border-radius: 0; }
+.terminal .sky { background: none; }
+.terminal :is(button, select, .waiting, details, .md pre, .md code, .prompt, .prompt pre, .box, .chip, .found a, .creation img, .creation video) { border-radius: 0; }
 .terminal details { border: 0; margin: 2px 0; }
 .terminal summary { padding: 2px 0; }
 .terminal .box { border-width: 1px 0 0; padding: 10px 0 0; }
-.terminal .box textarea { min-height: 24px; padding: 0 0 0 2ch; background: linear-gradient(var(--accent), var(--accent)) 0 6px / 1ch 14px no-repeat; caret-color: var(--accent); }
-.terminal .composer { padding-bottom: 10px; }
+.terminal .box textarea { padding: 0 0 0 2ch; background: linear-gradient(var(--accent), var(--accent)) 0 6px / 1ch 14px no-repeat; caret-color: var(--accent); }
 .low-ram { color: var(--warm); cursor: help; }
+.row .note { color: var(--accent); }
+.composer.queue { padding-bottom: 0; }

@@ -44,7 +44,7 @@ export function Welcome({ onSetFps, ...next }: Props) {
   return (
     <div className="log">
       <div className="welcome">
-        <Greeting isAnimated={settings?.holidayAnimations ?? false} fps={settings?.animationFps ?? 60} onSetFps={onSetFps} />
+        <Greeting isAnimated={settings?.holidayAnimations ?? false} isTerminal={settings?.terminalStyle ?? false} fps={settings?.animationFps ?? 60} onSetFps={onSetFps} />
         <NextStep {...next} />
       </div>
     </div>

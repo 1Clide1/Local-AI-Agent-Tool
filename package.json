@@ -1,6 +1,6 @@
 {
   "name": "local-ai-agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local AI Agent: a private AI chat and coding agent that runs on your own PC with llama.cpp and the Claude Agent SDK",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "build": "npm run build:client && npm run build:server",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/app.test.ts tests/args.test.ts tests/calmMotions.test.ts tests/certificate.test.ts tests/chatTemplate.test.ts tests/chats.test.ts tests/contextSpeed.test.ts tests/dots.test.ts tests/features.test.ts tests/frameRate.test.ts tests/greeting.test.ts tests/guardrails.test.ts tests/hardware.test.ts tests/hub.test.ts tests/suggest.test.ts tests/library.test.ts tests/mature.test.ts tests/media.test.ts tests/models.test.ts tests/moveModel.test.ts tests/publicProxy.test.ts tests/readAhead.test.ts tests/setup.test.ts tests/skills.test.ts tests/speech.test.ts tests/timedPass.test.ts tests/viewPage.test.ts tests/web.test.ts",
+    "test": "tsx --test tests/app.test.ts tests/args.test.ts tests/calmMotions.test.ts tests/certificate.test.ts tests/chatTemplate.test.ts tests/chats.test.ts tests/contextSpeed.test.ts tests/dots.test.ts tests/features.test.ts tests/frameRate.test.ts tests/greeting.test.ts tests/guardrails.test.ts tests/hardware.test.ts tests/hub.test.ts tests/suggest.test.ts tests/library.test.ts tests/mature.test.ts tests/media.test.ts tests/models.test.ts tests/moveModel.test.ts tests/publicProxy.test.ts tests/queue.test.ts tests/readAhead.test.ts tests/setup.test.ts tests/skills.test.ts tests/speech.test.ts tests/terminalMotions.test.ts tests/timedPass.test.ts tests/viewPage.test.ts tests/web.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check": "npm run typecheck && npm run lint && npm test",

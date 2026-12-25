@@ -4,8 +4,9 @@ import path from 'node:path';
 import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import type { PromptOption } from '../../shared/types.js';
 import { formatMinutes } from '../../shared/duration.js';
+import { ROOT } from '../config.js';
 import { featuresOf, type Switches } from './features.js';
-import { isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript } from './guardrails.js';
+import { isOrdinaryOutside, isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript } from './guardrails.js';
 import type { Run } from './run.js';
 import type { TimedPass } from './timedPass.js';
 
@@ -37,8 +38,10 @@ function describe(input: Record<string, unknown>): string {
 
 interface Question {
   title: string;
-  /** Set for anything risky. These questions are never skipped. */
+  /** Set for anything risky. These questions are never skipped, unless `isOutside` is set. */
   warning?: string;
+  /** Only a new file or a small edit in an ordinary place outside the chosen folder. This has a timed permission of its own. */
+  isOutside?: true;
 }
 
 /** An edit can swap out nearly everything in a file, which is a replacement in all but name. */
@@ -65,9 +68,14 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
   if (tool === 'Write' || tool === 'Edit') {
     const target = String(input.file_path ?? '');
     const file = path.resolve(folder, target);
-    if (!(await isReallyInside(folder, target))) return { title, warning: 'This file is outside the chosen folder.' };
-    if (tool === 'Write' && existsSync(file)) return { title: 'Replace a file?', warning: 'This replaces everything in an existing file.' };
-    if (tool === 'Edit' && (await replacesMost(file, input))) return { title, warning: 'This replaces most of the file.' };
+    const isOutside = !(await isReallyInside(folder, target));
+    const where = isOutside ? ' It is outside the chosen folder.' : '';
+    if (tool === 'Write' && existsSync(file)) return { title: 'Replace a file?', warning: `This replaces everything in an existing file.${where}` };
+    if (tool === 'Edit' && (await replacesMost(file, input))) return { title, warning: `This replaces most of the file.${where}` };
+    if (isOutside) {
+      if (await isOrdinaryOutside(folder, target, ROOT)) return { title, warning: 'This file is outside the chosen folder.', isOutside };
+      return { title, warning: 'This file is outside the chosen folder, in a place that needs care.' };
+    }
   }
   return { title };
 }
@@ -83,27 +91,35 @@ export interface Asking {
   folder: string;
   switches: Switches;
   pass: TimedPass;
+  /** For new files and small edits outside the chosen folder. */
+  outsidePass: TimedPass;
 }
 
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission({ run, folder, switches, pass }: Asking): CanUseTool {
+export function askForPermission({ run, folder, switches, pass, outsidePass }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
   let refusals = 0;
   /** Questions wait for each other, because the answer to the first may cover the rest. */
   let queue: Promise<unknown> = Promise.resolve();
 
+  const timedOption = (minutes: number, detail: string): PromptOption[] =>
+    minutes > 0 ? [{ value: 'timed', label: `Ask again in ${formatMinutes(minutes)}`, detail }] : [];
+
+  const askOutside = async (title: string, body: string, warning: string): Promise<boolean> => {
+    if (outsidePass.isValid()) return true;
+    const timed = timedOption(outsidePass.minutes(), 'Allows new files and small edits outside the chosen folder until then. Replacing, deleting and protected folders still ask.');
+    const answer = await run.ask(title, body, [...timed, ONCE, DENY], warning);
+    if (answer === 'timed') outsidePass.give();
+    return answer === 'timed' || answer === 'allow';
+  };
+
   const ask = async (title: string, body: string, isWeb: boolean): Promise<boolean> => {
     if (pass.isValid()) return true;
     if (isWeb && (webRefused || switches.read().web === 'off')) return false;
-    const minutes = pass.minutes();
-    const timed = {
-      value: 'timed',
-      label: `Allow everything for ${formatMinutes(minutes)}, then ask again`,
-      detail: 'Web, folders, files and commands. Deleting and other risky actions still ask.',
-    };
+    const timed = timedOption(pass.minutes(), 'Allows web, folders, files and commands until then. Deleting and other risky actions still ask.');
     const forWeb = [{ value: 'off', label: 'Turn web access off' }];
-    const answer = await run.ask(title, body, [...(minutes > 0 ? [timed] : []), ONCE, ...(isWeb ? forWeb : []), DENY]);
+    const answer = await run.ask(title, body, [...timed, ONCE, ...(isWeb ? forWeb : []), DENY]);
     if (answer === 'timed') pass.give();
     if (answer === 'off') switches.change({ web: 'off' });
     const allowed = answer === 'timed' || answer === 'allow';
@@ -112,10 +128,13 @@ export function askForPermission({ run, folder, switches, pass }: Asking): CanUs
   };
 
   return async (tool, input) => {
-    const { title, warning } = await questionFor(tool, input, folder);
+    const { title, warning, isOutside } = await questionFor(tool, input, folder);
     const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
     let allowed: Promise<boolean>;
-    if (warning) {
+    if (warning && isOutside) {
+      allowed = queue.then(() => askOutside(title, describe(input), warning));
+      queue = allowed.catch(() => undefined);
+    } else if (warning) {
       // Permanent rule: critical actions always ask. Never let a setting or an earlier answer skip this.
       allowed = run.ask(title, describe(input), [ONCE, DENY], warning).then((answer) => answer === 'allow');
     } else {

@@ -29,6 +29,7 @@ const savedSwitches: Switches = {
 };
 
 export const timedPass = new TimedPass(() => loadSettings().allowMinutes);
+const outsidePass = new TimedPass(() => loadSettings().allowMinutes);
 
 /**
  * Deliberately short: every token here is processed by the local GPU.
@@ -131,7 +132,7 @@ function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'messages
       // Commands written inside a skill's text would run without asking.
       disableSkillShellExecution: true,
     },
-    canUseTool: askForPermission({ run, folder: chat.folder, switches: savedSwitches, pass: timedPass }),
+    canUseTool: askForPermission({ run, folder: chat.folder, switches: savedSwitches, pass: timedPass, outsidePass }),
     hooks: {
       PreToolUse: [{ hooks: [alwaysAsk] }, { hooks: [blockTurnedOff(savedSwitches)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
       PostCompact: [

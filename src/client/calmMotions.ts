@@ -28,5 +28,5 @@ export const MOTIONS: Motion[] = [
 
 const MINUTES_EACH = 10;
 
-/** Which animation to show. A new one comes after every ten minutes of using the app. */
-export const motionAfter = (minutesUsed: number): number => Math.floor(minutesUsed / MINUTES_EACH) % MOTIONS.length;
+/** Which animation of a list to show. A new one comes after every ten minutes of using the app. */
+export const motionAfter = (minutesUsed: number, count: number): number => Math.floor(minutesUsed / MINUTES_EACH) % count;

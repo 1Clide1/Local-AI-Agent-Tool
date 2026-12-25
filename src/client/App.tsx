@@ -16,7 +16,10 @@ import { Sidebar, type View } from './Sidebar.js';
 import { Splash } from './Splash.js';
 import { applyTheme } from './theme.js';
 import { withTransition } from './transition.js';
+import { endedEarly, type Waiting } from './queue.js';
 import { useAttention } from './useAttention.js';
+import { useQueue } from './useQueue.js';
+import { WaitingList } from './WaitingList.js';
 import { Welcome } from './Welcome.js';
 
 const LibraryPage = lazy(() => import('./Pages.js').then((m) => ({ default: m.LibraryPage })));
@@ -55,6 +58,8 @@ export function App() {
   const [error, setError] = useState('');
   /** The question about the desktop comes after the first answer, when the user knows what the app does. */
   const [canOffer, setCanOffer] = useState(false);
+  /** How often the user asked to see the intro again. */
+  const [introReplays, setIntroReplays] = useState(0);
   const [showFiles, setShowFiles] = useState(true);
   /** Changes when the recycle bin is emptied, which reloads its page. */
   const [binVersion, setBinVersion] = useState(0);
@@ -64,7 +69,6 @@ export function App() {
   const lastTop = useRef(0);
   /** The chat being created, so that quick repeated actions share one. */
   const creating = useRef<Promise<Chat>>(undefined);
-  const sending = useRef(false);
   const openChat = useRef<string>(undefined);
   useEffect(() => {
     openChat.current = chat?.id;
@@ -191,6 +195,7 @@ export function App() {
   const remove = async (id: string) => {
     try {
       await api.removeChat(id);
+      queue.removeChat(id);
       if (chat?.id === id) newChat();
       await refreshChats();
     } catch (e) {
@@ -214,30 +219,38 @@ export function App() {
 
   const send = async (message = draft) => {
     const text = message.trim();
-    if (!text || busyChat || sending.current || status?.model.state !== 'ready') return;
-    sending.current = true;
-    const target = await ensureChat().catch(report);
-    if (!target) {
-      sending.current = false;
-      return;
-    }
-    const { id } = target;
+    if (!text || !status || !(busyChat || status.model.state === 'ready' || status.model.state === 'starting')) return;
     const files = attachments;
+    // Emptied at once, so that pressing Enter twice does not send it twice.
+    setDraft('');
+    setAttachments([]);
+    setError('');
+    const target = await ensureChat().catch(report);
+    if (!target) return setDraft(text);
+    queue.add({ chatId: target.id, text, files, engine: status.engine });
+    if (!chat) void refreshChats();
+  };
+
+  /** Sends a message whose turn has come, and shows the answer while it is written. */
+  const answerNext = async (message: Waiting) => {
+    const { chatId: id, text, files } = message;
     const reply: ChatMessage = { role: 'assistant', parts: [] };
     const question: ChatMessage = {
       role: 'user',
       parts: [{ type: 'text', text }],
       ...(files.length ? { attachments: files } : {}),
     };
-    setDraft('');
-    setAttachments([]);
     setError('');
     setBusyChat(id);
-    pinned.current = true;
+    if (openChat.current === id) pinned.current = true;
     setLive(reply);
     update(id, (c) => ({ ...c, messages: [...c.messages, question] }));
 
+    let isListed = false;
     const onEvent = (event: RunEvent) => {
+      // By now the server has named a new chat after its first message.
+      if (!isListed) void refreshChats();
+      isListed = true;
       if (event.type === 'prompt') return setPrompts((list) => [...list, event.prompt]);
       if (event.type === 'prompt_closed') return setPrompts((list) => list.filter((p) => p.id !== event.id));
       if (event.type === 'progress') return setProgress({ text: event.text, share: event.share });
@@ -250,16 +263,19 @@ export function App() {
     };
     try {
       await api.send(id, text, files, onEvent);
+      if (endedEarly(reply)) queue.pause();
     } catch (e) {
       report(e as Error);
+      queue.pause(reply.parts.length === 0 ? message : undefined);
     } finally {
       const saved = await api.chat(id).catch(() => undefined);
       if (saved) update(id, () => saved);
+      // The model may have switched engines, and the next message has to know.
+      await api.status().then(setStatus, () => undefined);
       setPrompts([]);
       setProgress(undefined);
       setLive(undefined);
       setBusyChat(undefined);
-      sending.current = false;
       setTimeout(() => setCanOffer(true), READING_MS);
       await refreshChats();
     }
@@ -280,8 +296,11 @@ export function App() {
   }, [theme]);
   const switchEngine = (id: EngineId) => {
     setError('');
-    api.switchEngine(id).then(() => api.status()).then(setStatus, report);
+    return api.switchEngine(id).then(() => api.status()).then(setStatus, report);
   };
+  const queue = useQueue({ status, isBusy: !!busyChat, onSend: (message) => void answerNext(message), onSwitch: switchEngine });
+  const notes: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
+  if (busyChat) notes[busyChat] = prompt ? 'Asks you ·' : 'Working ·';
   const changeSettings = useCallback((change: Partial<Settings>) => {
     api.saveSettings(change).then((settings) => setStatus((s) => s && { ...s, settings }), report);
   }, [report]);
@@ -296,15 +315,16 @@ export function App() {
 
   return (
     <BrowserLinks value={browserLinks}>
-    <Splash isSetUp={status && status.chatInstalled && status.models.length > 0} />
+    <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
     {canOffer && status && !status.settings.desktopAsked && !busyChat && !draft && <DesktopOffer onAnswered={changeSettings} onError={report} />}
     <div className="shell">
       <Sidebar
         status={status}
-        chats={chats}
+        chats={chats.map((c) => (c.title === 'New chat' ? { ...c, title: queue.waiting.find((m) => m.chatId === c.id)?.text ?? c.title } : c))}
         view={view}
         openChat={chat?.id}
         contextUsed={chat?.contextUsed ?? 0}
+        notes={notes}
         onView={(next) => withTransition(() => setView(next))}
         onNewChat={newChat}
         onOpenChat={(id) => void open(id)}
@@ -374,7 +394,7 @@ export function App() {
         <Suspense fallback={null}>
           {view === 'library' && <LibraryPage onError={report} />}
           {view === 'recycle' && <RecycleBinPage key={binVersion} onError={report} onRestored={() => void refreshChats()} />}
-          {view === 'settings' && status && <SettingsPage status={status} onError={report} />}
+          {view === 'settings' && status && <SettingsPage status={status} onPlayIntro={() => setIntroReplays((n) => n + 1)} onError={report} />}
         </Suspense>
         {view === 'chat' && !chat?.messages.length && (
           <Welcome
@@ -424,6 +444,18 @@ export function App() {
         )}
         {(error || model?.state === 'error') && (
           <p className="composer error" role="alert">{error || model?.detail}</p>
+        )}
+        {view === 'chat' && queue.waiting.length > 0 && (busyChat || queue.isPaused || model?.state !== 'ready') && (
+          <div className="composer queue">
+            <WaitingList
+              waiting={queue.waiting}
+              isPaused={queue.isPaused}
+              openChat={chat?.id}
+              onOpen={(id) => void open(id)}
+              onRemove={queue.remove}
+              onResume={queue.resume}
+            />
+          </div>
         )}
         {view === 'chat' && (
           <Composer

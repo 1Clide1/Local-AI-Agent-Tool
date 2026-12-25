@@ -18,7 +18,7 @@ function setup(reply: string, start: Partial<Settings['features']> = {}) {
       asked.push(event.prompt);
       queueMicrotask(() => run.answer(event.prompt.id, [reply]));
     });
-    const check = askForPermission({ run, folder: process.cwd(), switches, pass: new TimedPass(() => 0) });
+    const check = askForPermission({ run, folder: process.cwd(), switches, pass: new TimedPass(() => 0), outsidePass: new TimedPass(() => 0) });
     return async (tool: string) =>
       (await check(tool, { query: 'x' }, { signal: run.abort.signal } as Parameters<typeof check>[2]))?.behavior;
   };

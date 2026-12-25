@@ -22,7 +22,7 @@ const FEATURES: { id: Feature; label: string; detail: string }[] = [
 ];
 
 /** All settings. A change is saved at once and undone on the page if saving fails. */
-export function SettingsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
+export function SettingsPage({ status, onPlayIntro, onError }: { status: Status; onPlayIntro: () => void; onError: (e: Error) => void }) {
   const [settings, setSettings] = useState(status.settings);
   const model = status.models.find((m) => m.id === ((status.engine === 'chat' && status.model.id) || settings.lastModel)) ?? status.models[0];
   const monitor = useRefreshRate();
@@ -59,12 +59,19 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
         </span>
         <input type="checkbox" checked={settings.terminalStyle} onChange={(e) => save({ terminalStyle: e.target.checked })} />
       </label>
+      <div className="field">
+        <span>
+          Intro
+          <p className="small muted">The logo at the first start. Move the mouse through it.</p>
+        </span>
+        <button className="outline" onClick={onPlayIntro}>Play again</button>
+      </div>
       <label className="field">
         <span>
           Welcome animations
           <p className="small muted">
             Holidays have their own greeting and moving pictures. On other days, ten quiet animations take turns, and a new one
-            comes after ten minutes of use. They pause while the window is hidden.
+            comes after ten minutes of use. The terminal style has its own, made of text. They pause while the window is hidden.
           </p>
         </span>
         <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />

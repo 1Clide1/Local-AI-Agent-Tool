@@ -53,10 +53,12 @@ deletes the original.
 - Voice recordings are turned into text on this PC and deleted right after. The text goes in the message box, so you can
   check it before sending. Press Enter while recording to send it right away. The last 200 texts, without sound, are kept in `.harness/voice-log.json`.
 - The app asks before every action: reading, searching, writing, running commands and using the web.
-- "Allow everything for 10 minutes, then ask again" covers reading, the web, new files, edits and ordinary commands in every
+- "Ask again in 10 minutes" covers reading, the web, new files, edits and ordinary commands in every
   chat. Settings has a slider from 1 minute to 24 hours, or off to be asked for every action. Commands with a warning,
-  replacing files, changing files outside the chosen folder, and files whose names suggest passwords or keys still ask.
-  These critical actions always ask, and no setting can turn that off. Scripts are checked for code that deletes files
+  replacing files, and files whose names suggest passwords or keys still ask.
+- Creating and editing files outside the chosen folder has its own "Ask again in 10 minutes". Folders of the system and of
+  programs, hidden settings files, network folders, links that lead elsewhere and the app's own files ask every time.
+- These critical actions always ask, and no setting can turn that off. Scripts are checked for code that deletes files
   before they run, but a script can hide what it does, so look at scripts you do not trust.
 - Web access, file changes and commands can each be turned off in Settings or by telling the model. If you later ask for
   something that needs them, it asks whether to turn them back on.

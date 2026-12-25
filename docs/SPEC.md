@@ -128,6 +128,13 @@ What the owner asked for, in the order it was asked. Later items override earlie
 85. After a video with sound, a button makes the same video without sound.
 86. If a prompt for a picture or video seems 18+ or mature, the app asks whether to blur the preview until a click. Sexual content
     with anyone who may be under 18, or with real people, is never made.
-87. The chat can look like a classic terminal. A button above the chat and a setting turn this on and off.
+87. The chat can look like a classic terminal. A button above the chat and a setting turn this on and off. Everything stays
+    centered and as large as in the normal style. The start screen has six animations made of text, also on holidays.
 88. An interrupted download goes on where it stopped.
 89. If other programs use much of the RAM, the app reads the model ahead so that the first answer is not slow, and shows a note.
+90. The button for the timed permission says "Ask again in 10 minutes", with the time from Settings.
+91. New files and small edits outside the chosen folder can be allowed for the same time, with a button of their own. Replacing,
+    deleting, and protected places still ask every time (item 35).
+92. While the model works, more messages can be sent, also in other chats. They wait in a queue and are answered one after another,
+    so that the model keeps working. A stop or an error pauses the queue. Each message can be removed.
+93. The intro shows the logo for about 5 seconds. Parts that the mouse touches fly off the screen. Settings can play it again.

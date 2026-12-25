@@ -98,8 +98,8 @@ from then on, in its own window and without a terminal. If the app already runs,
 
 ![The app asks before it creates a file](docs/media/permission.webp)
 
-Reading, writing, commands and the web all ask first. One yes can cover the next 10 minutes, and Settings changes that from
-"every time" to 24 hours. Deleting, overwriting and other risky actions always ask, and no setting turns that off.
+Reading, writing, commands and the web all ask first. "Ask again in 10 minutes" lets it work until then, and Settings
+changes that time from "every time" to 24 hours. Deleting, overwriting and other risky actions always ask, and no setting turns that off.
 
 ### Links
 
@@ -142,6 +142,17 @@ The bar in the sidebar shows how full it is. At the mark, 98,000 tokens with the
 The model keeps your own messages, a list of the work done and the important details, and it can look up the rest in the saved
 chat. Click the notice in the chat to see what it remembers.
 
+### Queue
+
+You do not have to wait for an answer. Send the next message while the model works, in the same chat or another one. The list above the
+message box shows what comes next, and each message can be removed. **Stop** pauses the list until you click **Continue**.
+
+### Terminal style
+
+![The start screen in terminal style](docs/media/terminal.webp)
+
+The `>_` button above the chat shows it like a classic terminal, with animations made of text.
+
 ### An app of its own
 
 ![The start page while the app is off](docs/media/start.webp)
@@ -154,7 +165,7 @@ chat. Click the notice in the chat to see what it remembers.
   A download finishes first.
 - **Without internet:** chat, code, voice, pictures and video keep working. Only web features and downloads need a connection.
 - **Turn off:** in Settings, for when you use a browser tab.
-- The first start shows a short 3D animation. The welcome screen tells the time and follows holidays. On other days, ten quiet
+- The first start shows the logo for five seconds. Move the mouse through it, and its pieces fly off. The welcome screen tells the time and follows holidays. On other days, ten quiet
   animations take turns, and a new one comes after ten minutes of use. Animations run at 60 pictures
   per second at most, and the app offers 30 if they are slow. Settings turns them off.
 
@@ -168,6 +179,7 @@ chat. Click the notice in the chat to see what it remembers.
 | **Save websites** | Asks whether to keep text, snapshots, pictures, video or a mix, and on which drive. Can search them later |
 | **Make pictures** | 1024 × 1024, wide or tall, in about 15 seconds |
 | **Make videos** | 3 to 5 seconds, with or without sound, in about 2 to 3 minutes |
+| **Work through a queue** | Send more messages while it works, also in other chats. It answers them one after another |
 | **Read your files** | Text, code, PDF and Word |
 | **Listen** | Turns your voice into text on the PC. Press Enter while speaking to send it |
 | **Remember** | Searches earlier chats. Long ones are summarised when they get full, and important details are kept |

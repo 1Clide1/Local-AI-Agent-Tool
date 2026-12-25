@@ -14,6 +14,7 @@ import type { UserPrompt } from '../src/shared/types.js';
 function setup() {
   const clock = { minutes: 10, now: 1_000_000 };
   const pass = new TimedPass(() => clock.minutes, () => clock.now);
+  const outsidePass = new TimedPass(() => clock.minutes, () => clock.now);
   const switches: Switches = { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined };
   const asked: UserPrompt[] = [];
   /** Takes the timed option whenever it is offered, and refuses otherwise. */
@@ -24,7 +25,7 @@ function setup() {
       const timed = event.prompt.options.some((o) => o.value === 'timed');
       setTimeout(() => run.answer(event.prompt.id, [timed ? 'timed' : 'deny']), 5);
     });
-    const check = askForPermission({ run, folder: process.cwd(), switches, pass });
+    const check = askForPermission({ run, folder: process.cwd(), switches, pass, outsidePass });
     return async (tool: string, input: Record<string, unknown>) =>
       (await check(tool, input, { signal: run.abort.signal } as Parameters<typeof check>[2]))?.behavior;
   };
@@ -37,7 +38,7 @@ test('one yes covers every feature in every chat until the time is up', async ()
   const { clock, asked, newReply } = setup();
   const use = newReply();
   assert.equal(await use('Bash', LIST), 'allow');
-  assert.match(asked[0]!.options.find((o) => o.value === 'timed')!.label, /10 minutes/);
+  assert.equal(asked[0]!.options.find((o) => o.value === 'timed')!.label, 'Ask again in 10 minutes');
   clock.now += 9 * 60_000;
   assert.equal(await use('Bash', { command: 'cd /d/other && git log --oneline -20' }), 'allow');
   assert.equal(await newReply()('Read', { file_path: 'D:/somewhere/else.txt' }), 'allow');
@@ -67,13 +68,47 @@ test('risky actions, secrets and files elsewhere still ask', async () => {
     ['Bash', { command: 'echo x > a.txt' }],
     ['Bash', { command: 'cat ~/.ssh/id_ed25519' }],
     ['Read', { file_path: 'D:/project/.env' }],
-    ['Write', { file_path: path.join(os.homedir(), 'elsewhere.txt') }],
+    ['Write', { file_path: path.join(os.homedir(), '.bashrc-test') }],
+    ['Write', { file_path: '~/new.txt' }],
   ];
   for (const [tool, input] of risky) {
     assert.equal(await newReply()(tool, input), 'deny', JSON.stringify(input));
     assert.ok(!asked.at(-1)!.options.some((o) => o.value === 'timed'));
   }
   assert.equal(asked.length, 1 + risky.length);
+});
+
+test('files outside the folder have a timed permission of their own', async () => {
+  const { clock, asked, newReply } = setup();
+  const outside = (name: string) => ({ file_path: path.join(os.homedir(), name) });
+  assert.equal(await newReply()('Bash', LIST), 'allow');
+  const both = newReply();
+  assert.deepEqual(await Promise.all([both('Write', outside('new-a.txt')), both('Write', outside('new-b.txt'))]), ['allow', 'allow']);
+  assert.equal(asked.length, 2); // the first permission did not cover it, and the two files shared one question
+  assert.match(asked[1]!.warning!, /outside the chosen folder/);
+  assert.equal(asked[1]!.options[0]!.label, 'Ask again in 10 minutes');
+  assert.equal(await newReply()('Write', outside('.profile-test')), 'deny');
+  assert.equal(await newReply()('Bash', { command: 'rm ~/new-a.txt' }), 'deny');
+  assert.equal(asked.length, 4);
+  clock.now += 10 * 60_000;
+  assert.equal(await newReply()('Write', outside('new-c.txt')), 'allow');
+  assert.equal(asked.length, 5);
+  clock.minutes = 0;
+  assert.equal(await newReply()('Write', outside('new-d.txt')), 'deny');
+  assert.ok(!asked.at(-1)!.options.some((o) => o.value === 'timed'));
+});
+
+test('replacing a file elsewhere always asks', async () => {
+  const { asked, newReply } = setup();
+  assert.equal(await newReply()('Write', { file_path: path.join(os.homedir(), 'new.txt') }), 'allow');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'elsewhere-'));
+  try {
+    await writeFile(path.join(dir, 'old.txt'), 'old');
+    assert.equal(await newReply()('Write', { file_path: path.join(dir, 'old.txt') }), 'deny');
+    assert.match(asked.at(-1)!.warning!, /replaces everything.*outside the chosen folder/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('the web question can also give the full permission', async () => {

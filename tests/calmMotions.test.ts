@@ -5,7 +5,7 @@ import { MOTIONS, motionAfter } from '../src/client/calmMotions.js';
 test('ten animations take turns as the app is used', () => {
   assert.equal(MOTIONS.length, 10);
   assert.equal(new Set(MOTIONS.map((m) => m.name)).size, 10);
-  assert.deepEqual([0, 9, 10, 95, 99, 100, 1005].map(motionAfter), [0, 0, 1, 9, 9, 0, 0]);
+  assert.deepEqual([0, 9, 10, 95, 99, 100, 1005].map((minutes) => motionAfter(minutes, 10)), [0, 0, 1, 9, 9, 0, 0]);
 });
 
 test('dots move slowly and stay near the screen for hours', () => {

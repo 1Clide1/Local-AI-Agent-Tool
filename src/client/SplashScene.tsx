@@ -1,11 +1,15 @@
 import { useEffect, useRef } from 'react';
-import { AmbientLight, BoxGeometry, Color, DirectionalLight, InstancedMesh, MeshLambertMaterial, Object3D } from 'three';
+import { AmbientLight, BoxGeometry, Color, DirectionalLight, InstancedMesh, MeshLambertMaterial, Object3D, Vector3 } from 'three';
+import { knock, passes, type Flight, type Point } from './knock.js';
 import { createStage } from './stage.js';
 
 const SIZE = 25;
 const FLY_SECONDS = 1.1;
 /** The last cube starts this much later than the first. */
 const SPREAD_SECONDS = 1;
+
+/** How close the mouse has to come to a cube, in cube sizes. */
+const REACH = 1.1;
 
 /** Slows down towards the end. */
 const settle = (share: number) => 1 - (1 - share) ** 3;
@@ -20,7 +24,7 @@ async function readPixels(): Promise<{ x: number; y: number; color: string }[]> 
   }));
 }
 
-/** The logo's pixels fly in as cubes and build the logo. */
+/** The logo's pixels fly in as cubes and build the logo. Cubes that the mouse touches fly off the screen. */
 export default function SplashScene({ onProblem }: { onProblem: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -37,13 +41,40 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
       const starts = pixels.map(() => ({ x: (Math.random() - 0.5) * 50, y: (Math.random() - 0.5) * 36, z: 10 + Math.random() * 20, spin: (Math.random() - 0.5) * 12 }));
       pixels.forEach(({ color }, i) => cubes.setColorAt(i, new Color(color)));
       const place = new Object3D();
+      const hits: (Flight & { at: number })[] = [];
+      /** Where the mouse went since the last picture, in pixels. */
+      let trail: Point[] = [];
+      const follow = (e: PointerEvent) => void trail.push({ x: e.clientX, y: e.clientY });
+      window.addEventListener('pointermove', follow);
+      const spot = new Vector3();
+      let lastDraw = 0;
+      const hitCubes = (seconds: number) => {
+        const { width, height, left, top } = canvas.current!.getBoundingClientRect();
+        // Pixels per cube size in the middle of the scene.
+        const scale = (stage.camera.projectionMatrix.elements[5] * height) / 2 / stage.camera.position.z;
+        cubes.updateMatrixWorld();
+        const passed = seconds - lastDraw;
+        const way = trail.map(({ x, y }) => ({ x: (x - left - width / 2) / scale, y: (height / 2 - (y - top)) / scale }));
+        for (let i = 0; i < pixels.length; i++) {
+          if (hits[i]) continue;
+          cubes.getMatrixAt(i, place.matrix);
+          spot.setFromMatrixPosition(place.matrix).applyMatrix4(cubes.matrixWorld).project(stage.camera);
+          const at = { x: (spot.x * width) / 2 / scale, y: (spot.y * height) / 2 / scale };
+          const n = way.findIndex((to, step) => step > 0 && passes(at, way[step - 1]!, to, REACH));
+          if (n > 0) hits[i] = { ...knock(way[n - 1]!, way[n]!, passed / (way.length - 1), Math.random()), at: seconds };
+        }
+        trail = trail.slice(-1); // the next way starts where this one ended
+      };
       end = () => {
+        window.removeEventListener('pointermove', follow);
         cubes.geometry.dispose();
         cubes.material.dispose();
         cubes.dispose();
         stage.dispose();
       };
       stage.play(60, (seconds) => {
+        if (trail.length > 1) hitCubes(seconds);
+        lastDraw = seconds;
         pixels.forEach(({ x, y }, i) => {
           const delay = ((x - y + SIZE) / (2 * SIZE)) * SPREAD_SECONDS;
           const share = settle(Math.min(1, Math.max(0, (seconds - delay) / FLY_SECONDS)));
@@ -51,6 +82,14 @@ export default function SplashScene({ onProblem }: { onProblem: () => void }) {
           place.position.set(from.x + (x - from.x) * share, from.y + (y - from.y) * share, from.z * (1 - share));
           place.rotation.set(from.spin * (1 - share), from.spin * (1 - share), 0);
           place.scale.setScalar(share || 0.0001);
+          const hit = hits[i];
+          if (hit) {
+            const flown = seconds - hit.at;
+            place.position.x += hit.x * flown;
+            place.position.y += hit.y * flown;
+            place.position.z += hit.z * flown;
+            place.rotation.set(hit.spin * flown, hit.spin * 0.7 * flown, 0);
+          }
           place.updateMatrix();
           cubes.setMatrixAt(i, place.matrix);
         });
