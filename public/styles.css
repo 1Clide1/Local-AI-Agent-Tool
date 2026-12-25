@@ -111,7 +111,7 @@ button.outline { border: 1px solid var(--line); }
 .folder { max-width: 320px; min-width: 60px; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log { flex: 1; overflow-y: auto; padding: 24px 16px; }
 .log > div, .composer, .page { max-width: 780px; margin: 0 auto; width: 100%; }
-.welcome { height: 100%; display: grid; place-content: center; text-align: center; }
+.welcome { min-height: 100%; display: grid; place-content: center; text-align: center; }
 .welcome h1 { font-size: 28px; font-weight: 600; margin: 0 0 6px; }
 .msg { margin-bottom: 22px; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .msg.user { display: flex; flex-direction: column; align-items: flex-end; }

@@ -114,12 +114,14 @@ export class LlamaServer {
     const promptCache = path.join(DATA_DIR, 'prompt-cache', model.id);
     const savedState = path.join(DATA_DIR, 'saved-state', model.id);
     for (const dir of [promptCache, savedState]) mkdirSync(dir, { recursive: true });
+    // Measured before the start, because the engine soon uses some of it.
+    const freeGb = os.freemem() / GB;
     const args = launchArgs({
       promptCache,
       savedState,
       model: model.path,
       template: correctedTemplate(model.id, model.path),
-      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), os.freemem() / GB),
+      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb),
       vision: model.vision,
       memory: MEMORY_MODES[attempt]!,
       fitsGpu: model.fitsGpu,
@@ -152,7 +154,7 @@ export class LlamaServer {
         isMeasured = true;
         rememberHostWeights(model.id, hostGb);
         if (!SHORT_OF_MEMORY.test(tail)) return;
-        if (attempt === 0 && shouldPin(hostGb, os.freemem() / GB)) {
+        if (attempt === 0 && shouldPin(hostGb, freeGb)) {
           // Only the first time with a model, because the next start knows its size.
           launch.startsAgain = true;
           child.kill();
