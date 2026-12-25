@@ -1,10 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath } from '../config.js';
 import { launchArgs, type MemoryMode } from './args.js';
+import { correctedTemplate } from './chatTemplate.js';
+import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
+import { readAhead } from './readAhead.js';
 import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
@@ -18,6 +22,7 @@ const START_TIMEOUT_MS = 5 * 60_000;
  */
 const MEMORY_MODES: MemoryMode[] = ['fast', 'fast', 'light'];
 const RETRY_DELAY_MS = 3000;
+const GB = 1024 ** 3;
 const STATE_FILE = 'last-conversation';
 const STATE_TIMEOUT_MS = 20_000;
 
@@ -26,7 +31,20 @@ interface Launch {
   child: ChildProcess;
   closed: Promise<void>;
   failure?: string;
+  /** Ended on purpose, to start again with the model locked in RAM. */
+  startsAgain?: boolean;
 }
+
+/** Says how to add a library that small Linux systems do not have. Only the user can do this, because it needs their password. */
+export function missingLibrary(failure = ''): string | undefined {
+  const library = /error while loading shared libraries: (\S+?):/.exec(failure)?.[1];
+  if (!library) return undefined;
+  if (!library.startsWith('libgomp')) return `This Linux system does not have ${library}, which the engine needs. Install the package that contains it, then start the model again.`;
+  return 'This Linux system does not have a library that the engine needs. Run "sudo apt install libgomp1" (Fedora: "sudo dnf install libgomp") in a terminal, then start the model again.';
+}
+
+/** The engine says this when it cannot keep the model in RAM next to the other programs. */
+const SHORT_OF_MEMORY = /--load-mode\s*: auto \(the host weights/;
 
 /** Owns the llama-server process. */
 export class LlamaServer {
@@ -37,6 +55,8 @@ export class LlamaServer {
   detail?: string;
   model?: Model;
   contextTokens?: number;
+  /** Other programs use so much RAM that the model is slower than it could be. */
+  isShortOfMemory = false;
   /** Runs once the server answers and before it counts as ready. */
   warmUp?: () => Promise<void>;
   private current?: Launch;
@@ -52,6 +72,7 @@ export class LlamaServer {
   /** Starts the engine. Each attempt after a failure uses less memory. */
   private launch(model: Model, contextTokens: number, attempt: number): void {
     this.detail = undefined;
+    this.isShortOfMemory = false;
     try {
       this.current = this.spawnServer(model, contextTokens, attempt);
     } catch (error) {
@@ -63,8 +84,9 @@ export class LlamaServer {
 
   /** Called when the process ended by itself. */
   private async recover(launch: Launch, model: Model, contextTokens: number, attempt: number): Promise<void> {
+    if (launch.startsAgain) return this.launch(model, contextTokens, attempt);
     const canRetry = this.state === 'starting' && !model.fitsGpu && attempt + 1 < MEMORY_MODES.length;
-    if (!canRetry) return this.fail(`The model server stopped: ${launch.failure}`);
+    if (!canRetry) return this.fail(missingLibrary(launch.failure) ?? `The model server stopped: ${launch.failure}`);
     console.warn(`Loading ${model.id} failed, trying again (${MEMORY_MODES[attempt + 1]} memory mode): ${launch.failure}`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     // The user may have stopped it or picked another model meanwhile.
@@ -96,6 +118,8 @@ export class LlamaServer {
       promptCache,
       savedState,
       model: model.path,
+      template: correctedTemplate(model.id, model.path),
+      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), os.freemem() / GB),
       vision: model.vision,
       memory: MEMORY_MODES[attempt]!,
       fitsGpu: model.fitsGpu,
@@ -116,10 +140,27 @@ export class LlamaServer {
     rememberEngine('llama-server', child.pid);
     const log = createWriteStream(path.join(DATA_DIR, 'llama-server.log'));
     let tail = '';
+    const ended = new AbortController();
+    let isMeasured = false;
     for (const stream of [child.stdout, child.stderr]) {
       stream.on('data', (data: Buffer) => {
         log.write(data);
         tail = (tail + data.toString()).slice(-4000);
+        if (this.current !== launch || this.state !== 'starting') return;
+        const hostGb = hostWeightsIn(tail);
+        if (hostGb === undefined || isMeasured) return;
+        isMeasured = true;
+        rememberHostWeights(model.id, hostGb);
+        if (!SHORT_OF_MEMORY.test(tail)) return;
+        if (attempt === 0 && shouldPin(hostGb, os.freemem() / GB)) {
+          // Only the first time with a model, because the next start knows its size.
+          launch.startsAgain = true;
+          child.kill();
+          return;
+        }
+        this.isShortOfMemory = true;
+        // It only makes the first answer faster, so a failure is not a reason to stop.
+        readAhead(model.parts, os.freemem(), ended.signal).catch(() => undefined);
       });
     }
     const launch: Launch = {
@@ -131,6 +172,7 @@ export class LlamaServer {
         });
         // Unlike 'exit', 'close' fires after all output has been read.
         child.once('close', (code) => {
+          ended.abort();
           const errors = tail.split('\n').filter((line) => /error|failed/i.test(line));
           launch.failure ??= errors.slice(-2).join('\n') || `exit code ${code}`;
           log.end();

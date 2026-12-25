@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ListedModel, ModelKind, ModelList } from '../shared/types.js';
 import { MEDIA_FOLDER, type Model } from './llama/models.js';
 import { writableDrives } from './library/drives.js';
+import { SYSTEM } from './platform.js';
 import { MODEL_NAMES, modelFiles, type MediaModel } from './media/mediaModels.js';
 import { modelDirs, modelsDirOn } from './modelFolders.js';
 import { SPEECH_FOLDER, findSpeechModel } from './speech/whisper.js';
@@ -57,7 +58,8 @@ export async function listAllModels(chatModels: ChatModel[]): Promise<ModelList>
     const disk = await statfs(root);
     return { root, freeGb: (disk.bavail * disk.bsize) / GB };
   }));
-  return { models, drives, targets: writable.map(({ root, freeGb }) => ({ root, freeGb: (freeGb * 1e9) / GB })) };
+  // Only Windows has separate drives to choose from.
+  return { models, drives, targets: SYSTEM !== 'windows' ? [] : writable.map(({ root, freeGb }) => ({ root, freeGb: (freeGb * 1e9) / GB })) };
 }
 
 export interface FileMove {

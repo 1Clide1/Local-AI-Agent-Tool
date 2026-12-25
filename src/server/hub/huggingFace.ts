@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { download } from '../web/fetcher.js';
+import { downloadReliably } from '../web/fetcher.js';
 
 const SITE = 'https://huggingface.co';
 /** Names from the site become file and folder names here, so only plain ones are accepted. */
@@ -52,7 +52,7 @@ export function checkRepo(repo: string): string {
 export async function searchRepos(query: string, limit: number, signal?: AbortSignal): Promise<z.infer<typeof repoSchema>[]> {
   const find = async (filters: Record<string, string>) => {
     const parameters = new URLSearchParams({ search: query, filter: 'gguf', sort: 'downloads', limit: String(limit), ...filters });
-    const { body } = await download(`${SITE}/api/models?${parameters}`, signal);
+    const { body } = await downloadReliably(`${SITE}/api/models?${parameters}`, signal);
     return z.array(repoSchema).parse(JSON.parse(body)).filter((r) => REPO.test(r.id));
   };
   // Asked for separately, because a less popular preferred model would miss the general list.
@@ -64,7 +64,7 @@ export async function searchRepos(query: string, limit: number, signal?: AbortSi
 export async function topModels(filters: Record<string, string>, signal?: AbortSignal): Promise<HubModel[]> {
   const parameters = new URLSearchParams({ ...filters, filter: 'gguf', sort: 'downloads', limit: '10' });
   for (const field of ['gguf', 'downloads', 'createdAt']) parameters.append('expand[]', field);
-  const { body } = await download(`${SITE}/api/models?${parameters}`, signal);
+  const { body } = await downloadReliably(`${SITE}/api/models?${parameters}`, signal);
   return z.array(modelSchema).parse(JSON.parse(body)).filter((m) => REPO.test(m.id)).map(({ gguf, ...model }) => ({
     ...model,
     architecture: gguf?.architecture,
@@ -74,14 +74,14 @@ export async function topModels(filters: Record<string, string>, signal?: AbortS
 
 /** Model files of a repository. Files without a checksum are left out, because they could not be verified. */
 export async function listFiles(repo: string, signal?: AbortSignal): Promise<HubFile[]> {
-  const { body } = await download(`${SITE}/api/models/${checkRepo(repo)}/tree/main?recursive=true`, signal);
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/main?recursive=true`, signal);
   return parseFiles(repo, JSON.parse(body));
 }
 
 /** One file of any type, for the models that this app names itself. */
 export async function lookUpFile(repo: string, path: string, signal?: AbortSignal): Promise<HubFile> {
   const folder = path.includes('/') ? `/${path.slice(0, path.lastIndexOf('/'))}` : '';
-  const { body } = await download(`${SITE}/api/models/${checkRepo(repo)}/tree/main${folder}`, signal);
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/main${folder}`, signal);
   const found = z.array(fileSchema).parse(JSON.parse(body)).find((f) => f.path === path);
   if (!found?.lfs) throw new Error(`${path} is no longer in ${repo}`);
   return { path, bytes: found.size, sha256: found.lfs.oid, url: `${SITE}/${repo}/resolve/main/${path}` };

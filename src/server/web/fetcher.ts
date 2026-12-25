@@ -9,7 +9,7 @@ const CACHE_MS = 15 * 60_000;
 const USER_AGENT = 'local-ai-agent/0.1';
 
 /** An error for pages that answer with a failure, such as 404. */
-class HttpStatusError extends Error {
+export class HttpStatusError extends Error {
   constructor(
     readonly status: number,
     url: string,
@@ -31,14 +31,14 @@ export function explain(error: Error, host: string): Error {
 }
 
 /** Opens a public address, checking every redirect. The caller must read or cancel the body. */
-export async function openPublic(raw: string, timeoutMs: number, signal?: AbortSignal) {
+export async function openPublic(raw: string, timeoutMs: number, signal?: AbortSignal, extraHeaders: Record<string, string> = {}) {
   const timeout = AbortSignal.timeout(timeoutMs);
   let url = assertPublicUrl(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetch(url, {
       dispatcher,
       redirect: 'manual',
-      headers: { 'user-agent': USER_AGENT, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
+      headers: { 'user-agent': USER_AGENT, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...extraHeaders },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }).catch((error: Error) => {
       throw explain(error, url.hostname);
@@ -56,6 +56,14 @@ export async function openPublic(raw: string, timeoutMs: number, signal?: AbortS
     return { url: url.href, response };
   }
   throw new Error('Too many redirects');
+}
+
+/** Like `download`, but tries a second time if the connection fails. For services that are nearly always there. */
+export async function downloadReliably(url: string, signal?: AbortSignal): ReturnType<typeof download> {
+  return download(url, signal).catch((error: unknown) => {
+    if (signal?.aborted || error instanceof HttpStatusError) throw error;
+    return download(url, signal);
+  });
 }
 
 /** Downloads text, up to 5 MB. */

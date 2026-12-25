@@ -75,6 +75,9 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
 const DENIED =
   'The user did not allow this. Do not try another way to do it. Continue without it if you can, otherwise ask them what they want instead.';
 
+/** Small models sometimes ask for the same thing forever. After this many refusals in a row, the answer is stopped. */
+const MAX_REFUSALS = 4;
+
 export interface Asking {
   run: Run;
   folder: string;
@@ -86,6 +89,7 @@ export interface Asking {
 export function askForPermission({ run, folder, switches, pass }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
+  let refusals = 0;
   /** Questions wait for each other, because the answer to the first may cover the rest. */
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -118,7 +122,15 @@ export function askForPermission({ run, folder, switches, pass }: Asking): CanUs
       allowed = queue.then(() => ask(isWeb ? 'Use the web to help with this?' : title, describe(input), isWeb));
       queue = allowed.catch(() => undefined);
     }
-    return (await allowed) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: DENIED };
+    if (await allowed) {
+      refusals = 0;
+      return { behavior: 'allow', updatedInput: input };
+    }
+    if (++refusals === MAX_REFUSALS && !run.abort.signal.aborted) {
+      run.emit({ type: 'notice', text: `The model kept asking after ${MAX_REFUSALS} refusals, so the app stopped it. Tell it what you want instead.` });
+      run.abort.abort();
+    }
+    return { behavior: 'deny', message: DENIED };
   };
 }
 

@@ -128,3 +128,6 @@ What the owner asked for, in the order it was asked. Later items override earlie
 85. After a video with sound, a button makes the same video without sound.
 86. If a prompt for a picture or video seems 18+ or mature, the app asks whether to blur the preview until a click. Sexual content
     with anyone who may be under 18, or with real people, is never made.
+87. The chat can look like a classic terminal. A button above the chat and a setting turn this on and off.
+88. An interrupted download goes on where it stopped.
+89. If other programs use much of the RAM, the app reads the model ahead so that the first answer is not slow, and shows a note.

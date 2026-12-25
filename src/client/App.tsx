@@ -32,6 +32,9 @@ const OFF_AFTER = 2;
 
 const STATE_LABEL = { ready: 'Ready', starting: 'Loading', stopped: '', error: '' };
 
+/** Time to read the first answer before the question about the desktop covers it. */
+const READING_MS = 6_000;
+
 /** The whole window: sidebar, top bar, and a chat or another page. Holds what all of them share, such as the open chat. */
 export function App() {
   const [status, setStatus] = useState<Status>();
@@ -257,7 +260,7 @@ export function App() {
       setLive(undefined);
       setBusyChat(undefined);
       sending.current = false;
-      setCanOffer(true);
+      setTimeout(() => setCanOffer(true), READING_MS);
       await refreshChats();
     }
   };
@@ -294,7 +297,7 @@ export function App() {
   return (
     <BrowserLinks value={browserLinks}>
     <Splash isSetUp={status && status.chatInstalled && status.models.length > 0} />
-    {canOffer && status && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />}
+    {canOffer && status && !status.settings.desktopAsked && !busyChat && !draft && <DesktopOffer onAnswered={changeSettings} onError={report} />}
     <div className="shell">
       <Sidebar
         status={status}
@@ -310,7 +313,7 @@ export function App() {
         onError={report}
       />
 
-      <main className="main">
+      <main className={view === 'chat' && status?.settings.terminalStyle ? 'main terminal' : 'main'}>
         <header className="top">
           <div className="model">
             <span className={`dot ${model?.state ?? 'error'}`} />
@@ -332,11 +335,27 @@ export function App() {
             )}
           </div>
           <span className="small muted">{running && model && STATE_LABEL[model.state]}</span>
+          {running && model?.isShortOfMemory && (
+            <span className="small low-ram" title="Other programs used much of the RAM when the model started. For full speed, close some of them, such as browser tabs, then stop and start the model.">
+              Slower: little free RAM
+            </span>
+          )}
           {running && (
             <button className="small outline" onClick={() => void api.stopModel().catch(report)}>Stop model</button>
           )}
           {status && <EngineSwitch status={status} disabled={!!busyChat} onPick={switchEngine} />}
           <span className="grow" />
+          {view === 'chat' && status && (
+            <button
+              className="small outline style"
+              title="Terminal style"
+              aria-label="Terminal style"
+              aria-pressed={status.settings.terminalStyle}
+              onClick={() => changeSettings({ terminalStyle: !status.settings.terminalStyle })}
+            >
+              &gt;_
+            </button>
+          )}
           {view === 'chat' && !media && (
             <button
               className="small outline folder"

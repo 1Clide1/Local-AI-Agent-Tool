@@ -12,7 +12,7 @@ import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
 import { bestVersion, suggestModels, type Machine } from '../hub/suggest.js';
 import { SYSTEM, SYSTEM_NAMES, programName } from '../platform.js';
 import { readGraphics, readRam } from '../llama/hardware.js';
-import { download } from '../web/fetcher.js';
+import { downloadReliably } from '../web/fetcher.js';
 import { ENGINES, PACKS, llamaArchives, type Archive, type Engine, type ModelFile, type Pack } from './packs.js';
 
 const run = promisify(execFile);
@@ -51,9 +51,20 @@ export async function readComputer(): Promise<Computer> {
 
 const hasNvidia = ({ gpu, isShared }: Computer) => !!gpu && !isShared;
 
+/** The ready-made engines are built on Ubuntu 24.04 and need its system library or a later one. */
+const GLIBC = [2, 38] as const;
+
+/** Whether a Linux system is too old for the ready-made engines. Other systems have no version here. */
+export function isTooOld(version = (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime): boolean {
+  if (!version) return false;
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  return major < GLIBC[0] || (major === GLIBC[0] && minor < GLIBC[1]);
+}
+
 /** Why a feature cannot be downloaded on this computer, if so. */
 function blockedPack({ engines, systems }: Pack, computer: Computer): SetupPack['blocked'] {
   if (systems && !systems.includes(SYSTEM)) return { reason: `Only on Windows so far`, url: ENGINES[engines[0]!].help };
+  if (SYSTEM === 'linux' && isTooOld()) return { reason: 'The ready-made engine needs a newer Linux, such as Ubuntu 24.04. You can build it yourself', url: ENGINES[engines[0]!].help };
   const missing = engines.find((e) => !(e === 'llama' ? llamaArchives(hasNvidia(computer)) : (ENGINES[e] as Engine).archives));
   return missing && { reason: `${ENGINES[missing].name} has no ready-made version for ${computer.system} on this processor`, url: ENGINES[missing].help };
 }
@@ -110,7 +121,7 @@ async function archivesOf(engine: Engine, signal: AbortSignal): Promise<Archive[
   const archives = engine === ENGINES.llama ? llamaArchives(hasNvidia(await readComputer())) : engine.archives;
   if (!archives) throw new Error(`There is no ready-made ${name} for this computer. See ${help}`);
   if (Array.isArray(archives)) return archives;
-  const { body } = await download(`https://api.github.com/repos/${archives.repo}/releases/tags/${archives.tag}`, signal);
+  const { body } = await downloadReliably(`https://api.github.com/repos/${archives.repo}/releases/tags/${archives.tag}`, signal);
   const asset = releaseSchema.parse(JSON.parse(body)).assets.find((a) => a.name === archives.file);
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1];
   if (!asset || !sha256) throw new Error(`Could not find ${name} on GitHub`);
@@ -129,10 +140,11 @@ export async function unpackEngine({ folder, program, onlyProgram }: Pick<Engine
       await mkdir(unpacked, { recursive: true });
       await run(TAR, ['-xf', zip, '-C', unpacked], { windowsHide: true });
       const entries = (await readdir(unpacked, { recursive: true, withFileTypes: true })).filter((e) => e.isFile() || e.isSymbolicLink());
-      // An archive without the program holds libraries for it.
-      const home = entries.find((e) => e.name === program)?.parentPath ?? unpacked;
+      // An archive without the program only holds libraries for it, in any folder.
+      const home = entries.find((e) => e.name === program)?.parentPath;
       for (const entry of entries) {
-        if (entry.parentPath === home && (!onlyProgram || entry.name === program)) await rename(path.join(home, entry.name), path.join(unfinished, entry.name));
+        if (home && (entry.parentPath !== home || (onlyProgram && entry.name !== program))) continue;
+        await rename(path.join(entry.parentPath, entry.name), path.join(unfinished, entry.name));
       }
     }
     if (!existsSync(path.join(unfinished, program))) throw new Error(`${program} is not in the download`);

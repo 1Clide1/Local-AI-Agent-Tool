@@ -61,17 +61,16 @@ test('questions that arrive together need only one answer', async () => {
 
 test('risky actions, secrets and files elsewhere still ask', async () => {
   const { asked, newReply } = setup();
-  const use = newReply();
-  await use('Bash', LIST);
+  await newReply()('Bash', LIST);
   const risky: [string, Record<string, unknown>][] = [
     ['Bash', { command: 'rm notes.txt' }],
     ['Bash', { command: 'echo x > a.txt' }],
     ['Bash', { command: 'cat ~/.ssh/id_ed25519' }],
     ['Read', { file_path: 'D:/project/.env' }],
-    ['Write', { file_path: 'D:/new.txt' }],
+    ['Write', { file_path: path.join(os.homedir(), 'elsewhere.txt') }],
   ];
   for (const [tool, input] of risky) {
-    assert.equal(await use(tool, input), 'deny', JSON.stringify(input));
+    assert.equal(await newReply()(tool, input), 'deny', JSON.stringify(input));
     assert.ok(!asked.at(-1)!.options.some((o) => o.value === 'timed'));
   }
   assert.equal(asked.length, 1 + risky.length);

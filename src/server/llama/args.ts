@@ -21,6 +21,10 @@ export interface LaunchOptions {
   promptCache: string;
   /** Folder where the app saves the open conversation before the model stops. */
   savedState: string;
+  /** Locks the model in RAM, also if less than 4 GB stay free. */
+  pin?: boolean;
+  /** File that replaces the model's own template for messages. */
+  template?: string;
 }
 
 const MAX_THREADS = 6;
@@ -31,7 +35,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramGb, predictsAhead, alias, port, contextTokens, promptCache, savedState }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramGb, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, template }: LaunchOptions): string[] {
   return [
     '--model', model,
     '--alias', alias,
@@ -56,6 +60,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramG
     // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
     // needs 18 GB less of the memory that Windows can promise to programs.
     ...(!fitsGpu && memory === 'light' ? ['--load-mode', 'auto'] : []),
+    ...(!fitsGpu && memory === 'fast' && pin ? ['--load-mode', 'dio'] : []),
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
@@ -67,6 +72,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramG
     // Closer reuse points let new chats share the instructions that every chat starts with.
     '--checkpoint-min-step', '1024',
     '--jinja',
+    ...(template ? ['--chat-template-file', template] : []),
     '--no-ui',
     // The module guesses 3 tokens and the model checks them in one go: same text, about 40% faster.
     ...(predictsAhead ? ['--spec-type', 'draft-mtp', '--spec-draft-n-max', '3'] : []),

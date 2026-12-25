@@ -64,6 +64,7 @@ export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
+  terminalStyle: false,
   desktopAsked: false,
   holidayAnimations: true,
   animationFps: 60,

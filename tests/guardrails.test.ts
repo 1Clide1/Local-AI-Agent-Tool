@@ -92,3 +92,12 @@ test('system folders of Linux and Mac are protected', () => {
   for (const command of ['rm -rf /etc', 'sudo rm -rf /usr/*', 'rm -r "/Applications"', 'rm -rf /System/']) assert.equal(judgeCommand(command).kind, 'blocked', command);
   for (const command of ['rm -rf /tmp/work', 'rm etc/notes.txt', 'rm -rf ./usr']) assert.notEqual(judgeCommand(command).kind, 'blocked', command);
 });
+
+test('a model that ignores every refusal is stopped, and one that listens is not', async () => {
+  const stubborn = setup('deny');
+  for (let i = 0; i < 6; i++) await stubborn.use('Bash', { command: `node try${i}.js` });
+  assert.equal(stubborn.asked.length, 4);
+  const reasonable = setup('allow');
+  for (let i = 0; i < 6; i++) await reasonable.use('Bash', { command: `node try${i}.js` });
+  assert.equal(reasonable.asked.length, 6);
+});

@@ -7,9 +7,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { OpenPages } from '../src/server/openPages.js';
 import { ENGINES, PACKS, llamaArchives, type Engine } from '../src/server/setup/packs.js';
-import { unpackEngine } from '../src/server/setup/setup.js';
+import { isTooOld, unpackEngine } from '../src/server/setup/setup.js';
 
-const TAR = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe');
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar';
 
 test('unpacks a program with the libraries it needs', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'setup-'));
@@ -23,7 +23,7 @@ test('unpacks a program with the libraries it needs', async () => {
       execFileSync(TAR, ['-a', '-cf', path.join(dir, `${name}.zip`), '-C', source, '.']);
       return path.join(dir, `${name}.zip`);
     };
-    const libraries = await zip('libraries', ['cuda.dll']);
+    const libraries = await zip('libraries', ['cuda-13/cuda.dll']);
     const program = await zip('program', ['build-1/bin/run.exe', 'build-1/bin/base.dll', 'build-1/readme.txt']);
     const folder = path.join(dir, 'engine/bin');
     await unpackEngine({ folder, program: 'run.exe' }, [libraries, program]);
@@ -87,4 +87,8 @@ test('every system gets its own build of the chat engine', () => {
   assert.match(names(true, 'linux-x64'), /ubuntu-cuda/);
   assert.match(names(false, 'mac-arm64'), /macos-arm64/);
   assert.equal(names(false, 'mac-x64'), 'none', 'older Macs get a link to the instructions');
+});
+
+test('an old Linux is recognised before anything is downloaded', () => {
+  assert.deepEqual(['2.35', '2.38', '2.41', '3.0', undefined].map((v) => isTooOld(v ?? '')), [true, false, false, false, false]);
 });

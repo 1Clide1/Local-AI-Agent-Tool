@@ -1,24 +1,36 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { Readable, Transform, addAbortSignal } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout } from 'node:timers/promises';
 import type { DownloadStatus } from '../../shared/types.js';
-import { openPublic } from '../web/fetcher.js';
+import { HttpStatusError, openPublic } from '../web/fetcher.js';
 import type { FileMove } from '../modelList.js';
 import type { HubFile } from './huggingFace.js';
 
 const COPY_CHUNK = 4 * 1024 * 1024;
 const TIMEOUT_MS = 24 * 60 * 60_000;
 
-type Open = (url: string, signal: AbortSignal) => Promise<Readable>;
+/** How often to try again when nothing arrived in between, and how long to wait before each try. */
+const RETRY_PAUSES_MS = [1_000, 5_000, 15_000, 30_000, 60_000];
 
-const openUrl: Open = async (url, signal) => {
-  const { response } = await openPublic(url, TIMEOUT_MS, signal);
+/** Opens a file at a position, which is not 0 when an interrupted download goes on. */
+type Open = (url: string, signal: AbortSignal, from: number) => Promise<Readable>;
+
+const openUrl: Open = async (url, signal, from) => {
+  const { response } = await openPublic(url, TIMEOUT_MS, signal, from ? { range: `bytes=${from}-` } : {});
   if (!response.body) throw new Error('The site sent nothing');
+  if (from && response.status !== 206) {
+    await response.body.cancel();
+    throw new Error('The site cannot continue an interrupted download');
+  }
   return Readable.fromWeb(response.body);
 };
+
+/** Trying again would not help. */
+class DamagedError extends Error {}
 
 /** Reads a file, optionally copying it, and returns its fingerprint. */
 async function readThrough(file: string, status: DownloadStatus, signal: AbortSignal, copyTo?: string): Promise<string> {
@@ -42,7 +54,7 @@ export class ModelDownloads {
   status?: DownloadStatus;
   private abort?: AbortController;
 
-  constructor(private readonly open: Open = openUrl) {}
+  constructor(private readonly open: Open = openUrl, private readonly pauses = RETRY_PAUSES_MS) {}
 
   get isBusy(): boolean {
     return this.status?.state === 'running';
@@ -104,24 +116,51 @@ export class ModelDownloads {
     this.abort?.abort();
   }
 
-  /** Downloads one file under a temporary name and only keeps it if its fingerprint is right. */
+  /**
+   * Downloads one file under a temporary name and only keeps it if its fingerprint is right.
+   * If the connection breaks, it goes on where it stopped.
+   */
   async fetchFile(file: HubFile, target: string, status: Pick<DownloadStatus, 'receivedBytes'>, signal: AbortSignal): Promise<void> {
     if (existsSync(target)) throw new Error(`${path.basename(target)} is already in the models folder`);
     // The model list ignores this name, so an unfinished file is never offered.
     const partial = `${target}.part`;
     const hash = createHash('sha256');
     let size = 0;
-    const check = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        size += chunk.length;
-        status.receivedBytes += chunk.length;
-        if (size > file.bytes) return done(new Error('The file is larger than announced'));
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    });
+    /** Writes what arrives, and returns once the file is complete or the connection ended. */
+    const receive = async () => {
+      const source = addAbortSignal(signal, await this.open(file.url, signal, size));
+      const output = await open(partial, size ? 'a' : 'w');
+      try {
+        for await (const chunk of source as AsyncIterable<Buffer>) {
+          signal.throwIfAborted();
+          if (size + chunk.length > file.bytes) throw new DamagedError('The file is larger than announced');
+          await output.writeFile(chunk);
+          // Only counted once it is written, so that a new try starts exactly here.
+          hash.update(chunk);
+          size += chunk.length;
+          status.receivedBytes += chunk.length;
+        }
+      } finally {
+        source.destroy();
+        await output.close();
+      }
+      if (size < file.bytes) throw new Error('The connection ended early');
+    };
     try {
-      await pipeline(await this.open(file.url, signal), check, createWriteStream(partial), { signal });
+      for (let failures = 0; ;) {
+        const before = size;
+        try {
+          await receive();
+          break;
+        } catch (error) {
+          if (size > before) failures = 0;
+          const pause = this.pauses[failures++];
+          const isHopeless = error instanceof DamagedError || (error instanceof HttpStatusError && error.status < 500);
+          if (signal.aborted || isHopeless || pause === undefined) throw error;
+          console.warn(`${path.basename(target)} was interrupted at ${size} bytes, going on: ${error instanceof Error ? error.message : String(error)}`);
+          await setTimeout(pause, undefined, { signal });
+        }
+      }
       if (hash.digest('hex') !== file.sha256) throw new Error('The file arrived damaged and was removed. Try again.');
       await rename(partial, target);
     } catch (error) {

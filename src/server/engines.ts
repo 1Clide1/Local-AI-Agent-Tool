@@ -6,7 +6,7 @@ import type { Model } from './llama/models.js';
 import { MODEL_NAMES, isModelInstalled, type MediaModel } from './media/mediaModels.js';
 import type { MediaServer, Progress } from './media/mediaServer.js';
 
-type Chat = Pick<LlamaServer, 'state' | 'detail' | 'model' | 'contextTokens' | 'start' | 'stop'>;
+type Chat = Pick<LlamaServer, 'state' | 'detail' | 'model' | 'contextTokens' | 'start' | 'stop'> & Partial<Pick<LlamaServer, 'isShortOfMemory'>>;
 type Media = Pick<MediaServer, 'state' | 'detail' | 'model' | 'start' | 'stop' | 'create'>;
 
 /**
@@ -32,7 +32,7 @@ export class Engines {
   status(): Status['model'] {
     const detail = this.current.detail ? { detail: this.current.detail } : {};
     if (this.active !== 'chat') return { state: this.media.state, id: this.media.model && MODEL_NAMES[this.media.model], ...detail };
-    return { state: this.chat.state, id: this.chat.model?.id, contextTokens: this.chat.contextTokens, ...detail };
+    return { state: this.chat.state, id: this.chat.model?.id, contextTokens: this.chat.contextTokens, ...(this.chat.isShortOfMemory ? { isShortOfMemory: true } : {}), ...detail };
   }
 
   /** Turns off whatever runs and starts a chat model. */

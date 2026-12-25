@@ -7,6 +7,8 @@ export type Feature = 'web' | 'files' | 'commands';
 
 export interface Settings {
   theme: 'dark' | 'light';
+  /** Shows the chat as plain lines, like a classic terminal. */
+  terminalStyle: boolean;
   /** Greeting and moving pictures on the welcome screen on holidays. */
   /** The app asked whether to put it on the desktop. */
   desktopAsked: boolean;
@@ -184,7 +186,7 @@ export interface Status {
   chatInstalled: boolean;
   mediaInstalled: Record<MediaKind, boolean>;
   /** `id` is the model that is loaded or loading. */
-  model: { state: ModelState; id?: string; contextTokens?: number; detail?: string };
+  model: { state: ModelState; id?: string; contextTokens?: number; detail?: string; isShortOfMemory?: true };
   models: ModelInfo[];
   /** Where the user can put more models. */
   modelsFolder: string;

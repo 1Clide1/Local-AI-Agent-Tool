@@ -64,6 +64,7 @@ const settingsSchema = z.object({
   contexts: z.record(z.string(), z.number().min(CONTEXT.min).max(CONTEXT.max).multipleOf(CONTEXT.step)),
   lastModel: z.string().optional(),
   theme: z.enum(['dark', 'light']),
+  terminalStyle: z.boolean(),
   desktopAsked: z.boolean(),
   holidayAnimations: z.boolean(),
   animationFps: z.union([z.literal(0), z.literal(30), z.literal(60)]),

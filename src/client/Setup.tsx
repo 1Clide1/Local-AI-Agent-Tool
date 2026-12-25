@@ -158,6 +158,7 @@ export function SetupField({ status, onError }: { status: Status; onError: (e: E
             <span>{p.name} <span className="small muted">{p.detail}</span></span>
             {p.isInstalled
               ? <span className="small muted">Installed</span>
+              : p.blocked ? <a className="small" href={p.blocked.url} target="_blank" rel="noreferrer" title={p.blocked.reason}>Instructions</a>
               : <button className="outline small" disabled={status.download?.state === 'running' || !!obstacle(info.computer, p)} title={obstacle(info.computer, p)} onClick={() => add(p)}>Download {p.sizeGb} GB</button>}
           </li>
         ))}

@@ -54,6 +54,13 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
       </label>
       <label className="field">
         <span>
+          Terminal style
+          <p className="small muted">Shows the chat like a classic terminal. The &gt;_ button above the chat does the same.</p>
+        </span>
+        <input type="checkbox" checked={settings.terminalStyle} onChange={(e) => save({ terminalStyle: e.target.checked })} />
+      </label>
+      <label className="field">
+        <span>
           Welcome animations
           <p className="small muted">
             Holidays have their own greeting and moving pictures. On other days, ten quiet animations take turns, and a new one

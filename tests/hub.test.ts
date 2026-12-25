@@ -55,3 +55,31 @@ test('keeps a verified download and removes damaged or cancelled ones', async (t
   assert.equal(downloads.status?.state, 'cancelled');
   assert.deepEqual(await readdir(dir), ['good.gguf']);
 });
+
+test('an interrupted download goes on where it stopped', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'resume-'));
+  try {
+    const data = Buffer.from('0123456789');
+    const starts: number[] = [];
+    /** Breaks after 4 more bytes each time. */
+    const broken = async (_url: string, _signal: AbortSignal, from: number) => {
+      starts.push(from);
+      return Readable.from((async function* () {
+        yield data.subarray(from, from + 4);
+        if (from + 4 < data.length) throw new Error('connection lost');
+      })());
+    };
+    const file = { path: 'm.gguf', url: 'm', bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+    const downloads = new ModelDownloads(broken, [1]);
+    await downloads.start('resumed', [file], dir);
+    assert.deepEqual([downloads.status?.state, downloads.status?.receivedBytes, starts], ['done', 10, [0, 4, 8]]);
+    assert.equal(await readFile(path.join(dir, 'm.gguf'), 'utf8'), '0123456789');
+
+    const dead = new ModelDownloads(async () => { throw new Error('no connection'); }, [1, 1]);
+    await dead.start('dead', [{ ...file, path: 'dead.gguf' }], dir);
+    assert.match(dead.status!.error!, /no connection/);
+    assert.deepEqual(await readdir(dir), ['m.gguf'], 'nothing unfinished stays');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
