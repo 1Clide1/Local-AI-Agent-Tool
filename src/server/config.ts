@@ -6,6 +6,8 @@ import type { Settings } from '../shared/types.js';
 export const ROOT = process.cwd();
 export const DATA_DIR = path.join(ROOT, '.harness');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+/** Working folder for chats where the user has not chosen one. */
+export const WORKSPACE_DIR = path.join(DATA_DIR, 'workspace');
 export const CHATS_DIR = path.join(DATA_DIR, 'chats');
 /** Keeps the agent's sessions apart from the user's own Claude Code setup. */
 export const AGENT_CONFIG_DIR = path.join(DATA_DIR, 'agent');
@@ -14,7 +16,7 @@ export const APP_PORT = Number(process.env.PORT ?? 4317);
 export const LLAMA_PORT = Number(process.env.LLAMA_PORT ?? 4318);
 export const MODEL_ALIAS = 'qwen4';
 
-for (const dir of [UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
+for (const dir of [WORKSPACE_DIR, UPLOADS_DIR, CHATS_DIR, AGENT_CONFIG_DIR]) mkdirSync(dir, { recursive: true });
 
 export function llamaServerPath(): string {
   if (process.env.LLAMA_SERVER) return process.env.LLAMA_SERVER;

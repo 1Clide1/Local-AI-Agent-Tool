@@ -8,7 +8,7 @@ import { answer, promptText } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
-import { CONTEXT_CHOICES, ROOT, loadSettings, modelPath, saveSettings } from './config.js';
+import { CONTEXT_CHOICES, ROOT, WORKSPACE_DIR, loadSettings, modelPath, saveSettings } from './config.js';
 import { listFolder, pickFolder, previewFile } from './files.js';
 import type { Library } from './library/library.js';
 import { readGpu, readRam } from './llama/hardware.js';
@@ -118,7 +118,7 @@ export function createApp({ chats, library, llama, answer: respond = answer }: S
 
   app.get('/api/chats', async (_req, res) => void res.json(await chats.list()));
   app.post('/api/chats', async (req, res) => {
-    const { folder } = z.object({ folder: z.string() }).parse(req.body);
+    const { folder } = z.object({ folder: z.string().default(WORKSPACE_DIR) }).parse(req.body);
     res.status(201).json(await chats.create(await checkFolder(folder)));
   });
   app.get('/api/chats/:id', async (req, res) => void res.json(await findChat(req.params.id)));

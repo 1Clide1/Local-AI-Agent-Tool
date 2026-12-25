@@ -4,7 +4,6 @@ import type { Attachment, Chat, ChatMessage, ChatSummary, RunEvent, Status, User
 import { api } from './api.js';
 import { Files } from './Files.js';
 import { Message } from './Message.js';
-import { Orb } from './Orb.js';
 import { LibraryPage, SettingsPage } from './Pages.js';
 
 type View = 'chat' | 'library' | 'settings';
@@ -28,6 +27,8 @@ export function App() {
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [chat, setChat] = useState<Chat>();
   const [view, setView] = useState<View>('chat');
+  /** Folder picked before the first message of a new chat. */
+  const [nextFolder, setNextFolder] = useState<string>();
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busyChat, setBusyChat] = useState<string>();
@@ -72,23 +73,27 @@ export function App() {
     }
   };
 
-  const newChat = async () => {
-    try {
-      const { folder } = await api.pickFolder();
-      if (!folder) return;
-      const created = await api.createChat(folder);
-      await refreshChats();
-      await open(created.id);
-    } catch (e) {
-      report(e as Error);
-    }
+  const newChat = () => {
+    setChat(undefined);
+    setNextFolder(undefined);
+    setAttachments([]);
+    setError('');
+    setView('chat');
+  };
+
+  /** Chats are created on first use, so opening the app leaves no empty ones behind. */
+  const ensureChat = async (): Promise<Chat> => {
+    if (chat) return chat;
+    const created = await api.createChat(nextFolder);
+    setChat(created);
+    return created;
   };
 
   const changeFolder = async () => {
-    if (!chat) return;
     try {
       const { folder } = await api.pickFolder();
       if (!folder) return;
+      if (!chat) return setNextFolder(folder);
       setChat(await api.moveChat(chat.id, folder));
       setFilesVersion((v) => v + 1);
     } catch (e) {
@@ -100,18 +105,19 @@ export function App() {
     if (!confirm('Delete this chat? This cannot be undone.')) return;
     try {
       await api.removeChat(id);
-      if (chat?.id === id) setChat(undefined);
+      if (chat?.id === id) newChat();
       await refreshChats();
     } catch (e) {
       report(e as Error);
     }
   };
 
-  const upload = async (files: Iterable<File>) => {
-    if (!chat) return;
+  const upload = async (files: File[]) => {
+    const target = await ensureChat().catch(report);
+    if (!target) return;
     for (const file of files) {
       try {
-        const saved = await api.upload(chat.id, file);
+        const saved = await api.upload(target.id, file);
         setAttachments((list) => [...list.filter((a) => a.path !== saved.path), saved]);
       } catch (e) {
         setError(`${file.name}: ${(e as Error).message}`);
@@ -121,8 +127,10 @@ export function App() {
 
   const send = async () => {
     const text = draft.trim();
-    if (!chat || !text || busyChat || status?.model.state !== 'ready') return;
-    const { id } = chat;
+    if (!text || busyChat || status?.model.state !== 'ready') return;
+    const target = await ensureChat().catch(report);
+    if (!target) return;
+    const { id } = target;
     const files = attachments;
     const reply: ChatMessage = { role: 'assistant', parts: [] };
     const question: ChatMessage = {
@@ -168,11 +176,12 @@ export function App() {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDropping(false);
-    void upload(e.dataTransfer.files);
+    void upload([...e.dataTransfer.files]);
   };
 
   const model = status?.model;
   const running = model?.state === 'ready' || model?.state === 'starting';
+  const folder = chat?.folder ?? nextFolder;
   const contextSize = status?.settings.contextTokens ?? 1;
   const contextPercent = Math.round(((chat?.contextUsed ?? 0) / contextSize) * 100);
 
@@ -224,34 +233,32 @@ export function App() {
             </button>
           )}
           <span className="grow" />
+          {view === 'chat' && (
+            <button
+              className="small outline folder"
+              title="Choose the folder the model works in"
+              disabled={!!chat && busyChat === chat.id}
+              onClick={() => void changeFolder()}
+            >
+              {folder && !folder.endsWith('\\.harness\\workspace') ? folder : 'Choose folder'}
+            </button>
+          )}
           {view === 'chat' && chat && (
-            <>
-              <button
-                className="small outline folder"
-                title={`${chat.folder}\nClick to change`}
-                disabled={busyChat === chat.id}
-                onClick={changeFolder}
-              >
-                {chat.folder}
-              </button>
-              <button className="small outline" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>Files</button>
-            </>
+            <button className="small outline" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>Files</button>
           )}
         </header>
 
         {view === 'library' && <LibraryPage onError={report} />}
         {view === 'settings' && status && <SettingsPage status={status} onError={report} />}
-        {view === 'chat' && !chat && (
-          <div className="welcome">
-            <Orb state={model?.state ?? 'stopped'} />
-            <h1>Hi, what are we working on?</h1>
-            <p className="muted">Choose a folder the model can read and write in.</p>
-            <div>
-              <button className="primary" onClick={newChat}>Choose a folder</button>
+        {view === 'chat' && !chat?.messages.length && (
+          <div className="log">
+            <div className="welcome">
+              <h1>Welcome</h1>
+              <p className="muted">Ask a question, attach files, or choose a folder to work in.</p>
             </div>
           </div>
         )}
-        {view === 'chat' && chat && (
+        {view === 'chat' && chat && chat.messages.length > 0 && (
           <div
             className="log"
             ref={log}
@@ -289,7 +296,7 @@ export function App() {
         {(error || model?.state === 'error') && (
           <p className="composer error" role="alert">{error || model?.detail}</p>
         )}
-        {view === 'chat' && chat && (
+        {view === 'chat' && (
           <div className="composer">
             <div
               className={dropping ? 'box drop' : 'box'}
@@ -336,7 +343,7 @@ export function App() {
                 <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
                 <span className="grow" style={{ flex: 1 }} />
                 <span className="small muted">{contextPercent}% of context used</span>
-                {busyChat === chat.id ? (
+                {chat && busyChat === chat.id ? (
                   <button className="outline" onClick={() => void api.stop(chat.id).catch(report)}>Stop</button>
                 ) : (
                   <button
