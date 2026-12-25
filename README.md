@@ -101,7 +101,17 @@ messages stay as you wrote them.
 
 Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 2667 MHz:
 
-@@SPEED@@
+| Context size | Writes | Reads | Compared with the fastest |
+| --- | --- | --- | --- |
+| 32K | 56 tokens per second | 1,460 per second | |
+| 64K | 55 | 1,480 | 2% slower |
+| **128K (default)** | **48** | **1,250** | **13% slower, four times the memory of 32K** |
+| 160K | 44 | 1,290 | 22% slower |
+| 192K | 38 | 570 | 33% slower |
+| 256K | 19 | 130 | 67% slower |
+
+Every size gave the right answer to all test questions. After 128K, speed drops faster than memory grows, so that is the default
+for long coding sessions.
 
 **What makes it fast**
 

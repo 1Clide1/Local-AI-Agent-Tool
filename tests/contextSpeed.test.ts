@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { contextFacts } from '../src/shared/contextSpeed.js';
+
+const QWEN = 'Qwen4-35B-A3B-UD-IQ4_XS';
+
+test('explains what a context size costs and gives', () => {
+  const small = contextFacts(QWEN, 32768);
+  const standard = contextFacts(QWEN, 131072);
+  const large = contextFacts(QWEN, 262144);
+  assert.deepEqual([small.slower, standard.slower, large.slower], [0, 13, 67]);
+  assert.equal(standard.speed, 48);
+  assert.ok(small.room < standard.room && standard.room < large.room);
+  assert.ok(standard.linesOfCode > 1000);
+});
+
+test('estimates sizes between the measured ones', () => {
+  const { speed } = contextFacts(QWEN, 98304);
+  assert.ok(speed! > 48 && speed! < 55);
+  assert.equal(contextFacts(QWEN, 16384).speed, 56);
+  assert.equal(contextFacts(QWEN, 524288).speed, 19);
+});
+
+test('does not claim speeds for models that were not measured', () => {
+  assert.equal(contextFacts('google_gemma-4-E4B-it-Q4_K_M', 32768).speed, undefined);
+});

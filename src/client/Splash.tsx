@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react';
 const SEEN = 'welcomed';
 const SHOWN_MS = 2300;
 
-/** The welcome animation: the logo builds itself from its pixels. Plays once each time the app is opened. */
+/** The welcome animation: the logo builds itself from its pixels. Plays only the very first time the app is opened. */
 export function Splash() {
   const [logo, setLogo] = useState('');
-  const [isDone, setDone] = useState(() => sessionStorage.getItem(SEEN) !== null || matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [isDone, setDone] = useState(() => localStorage.getItem(SEEN) !== null || matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     if (isDone) return;
     const finish = () => {
-      sessionStorage.setItem(SEEN, 'yes');
+      localStorage.setItem(SEEN, 'yes');
       setDone(true);
     };
     const timer = setTimeout(finish, SHOWN_MS);

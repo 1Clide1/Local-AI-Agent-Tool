@@ -5,15 +5,21 @@ import { rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { MODELS_DIR, whisperPath } from '../config.js';
+import { whisperPath } from '../config.js';
+import { modelDirs } from '../modelFolders.js';
 
 const run = promisify(execFile);
 const TIMEOUT_MS = 5 * 60_000;
 
+export const SPEECH_FOLDER = 'whisper';
+
 export function findSpeechModel(): string | undefined {
-  const dir = path.join(MODELS_DIR, 'whisper');
-  const file = existsSync(dir) ? readdirSync(dir).find((name) => name.endsWith('.bin')) : undefined;
-  return file && path.join(dir, file);
+  for (const models of modelDirs()) {
+    const dir = path.join(models, SPEECH_FOLDER);
+    const file = existsSync(dir) ? readdirSync(dir).find((name) => name.endsWith('.bin')) : undefined;
+    if (file) return path.join(dir, file);
+  }
+  return undefined;
 }
 
 export function speechAvailable(): boolean {

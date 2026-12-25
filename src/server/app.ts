@@ -5,7 +5,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import { VIDEO_SECONDS } from '../shared/media.js';
 import { wavSeconds } from '../shared/wav.js';
-import { CONTEXT, contextFor } from '../shared/types.js';
+import { CONTEXT, contextFor, isInUse } from '../shared/types.js';
 import { applyEvent } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, RecycleBin, RunEvent, Settings, SkillSource, Status } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
@@ -21,11 +21,12 @@ import { modelDownloads } from './hub/modelDownloads.js';
 import type { Library } from './library/library.js';
 import { readCpu, readGpu, readRam } from './llama/hardware.js';
 import { createMedia, madeMeanwhile, type MediaOrder } from './media/createMedia.js';
-import { deleteModel, installedModels, markUsed, type Model } from './llama/models.js';
+import { installedModels, markUsed, type Model } from './llama/models.js';
 import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { saveCreation } from './media/creations.js';
-import { listAllModels } from './modelList.js';
+import { deleteFiles, listAllModels, planMove, storedModels, type StoredModel } from './modelList.js';
+import { MOVED_FOLDER } from './modelFolders.js';
 import { isInstalled } from './media/mediaModels.js';
 import { addToDesktop, isOnDesktop, removeFromDesktop } from './desktop.js';
 import { openFolder } from './openWith.js';
@@ -193,14 +194,38 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
   /** For Settings only, because it reads the size of many files. */
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
 
+  const findStored = async (id: string): Promise<StoredModel> => {
+    const model = storedModels(await listModels()).find((m) => m.id === id);
+    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    if (isInUse(model, { engine: engines.active, model: engines.status() })) throw new HttpError(409, 'Stop the model first');
+    return model;
+  };
   /** The window asks the user before it calls this. */
   app.delete('/api/models/:id', async (req, res) => {
-    const model = (await listModels()).find((m) => m.id === req.params.id);
-    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
-    if (llama.model?.id === model.id && llama.state !== 'stopped') throw new HttpError(409, 'Stop the model before deleting it');
-    await deleteModel(model);
+    await deleteFiles((await findStored(req.params.id)).files);
     modelScan = undefined;
     res.status(204).end();
+  });
+  /** Runs in the background. The status reports the progress, and the original goes last. */
+  app.post('/api/models/:id/move', async (req, res) => {
+    const { root } = z.object({ root: z.string() }).parse(req.body);
+    const model = await findStored(req.params.id);
+    if (modelDownloads.isBusy) throw new HttpError(409, 'Another model is still being downloaded or moved');
+    const moves = await planMove(model, root).catch((error: Error) => {
+      throw new HttpError(400, error.message);
+    });
+    void modelDownloads.move(model.name, moves, async () => {
+      const settings = loadSettings();
+      const drive = path.parse(moves[0]!.to).root;
+      if (moves[0]!.to.includes(`${path.sep}${MOVED_FOLDER}${path.sep}`) && !settings.modelDrives.includes(drive)) {
+        saveSettings({ ...settings, modelDrives: [...settings.modelDrives, drive] });
+      }
+      modelScan = undefined;
+      if (isInUse(model, { engine: engines.active, model: engines.status() })) throw new Error('The model was started during the move. It is on both drives now.');
+      await deleteFiles(model.files);
+      modelScan = undefined;
+    });
+    res.status(202).end();
   });
 
   app.get('/api/skills', (_req, res) => void res.json(skillSources().map(({ id, name, url, skills }): SkillSource => ({ id, name, url, skills }))));
@@ -398,6 +423,8 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
       chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(attachments.length ? { attachments } : {}) });
       chat.updatedAt = Date.now();
       await chats.save(chat);
+      // Added now and filled while it is written, so that a summary in the middle of a long task knows what was done.
+      chat.messages.push(reply);
       await run.untilStopped(async () => {
         // Set here, or by the chat model when the user agreed to switch engines.
         let order: MediaOrder | undefined = engines.active === 'chat' ? undefined : { kind: engines.active, prompt: text };
@@ -409,7 +436,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
       if (run.abort.signal.aborted) run.emit({ type: 'notice', text: 'Stopped.' });
       else run.emit({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     } finally {
-      chat.messages.push(reply);
+      if (!chat.messages.includes(reply)) chat.messages.push(reply);
       chat.updatedAt = Date.now();
       try {
         await chats.save(chat);

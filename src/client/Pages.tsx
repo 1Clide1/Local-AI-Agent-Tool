@@ -51,7 +51,7 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
       <label className="field">
         <span>
           Holiday animations
-          <p className="small muted">On holidays, the welcome screen has its own greeting and moving pictures. They use almost no power.</p>
+          <p className="small muted">On holidays, the welcome screen has its own greeting and moving pictures. They only move, so they need very little power.</p>
         </span>
         <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
       </label>

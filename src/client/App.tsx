@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type
 import { applyEvent } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Status, UserPrompt } from '../shared/types.js';
 import { api } from './api.js';
+import { ContextMeter } from './ContextMeter.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { EngineSwitch } from './EngineSwitch.js';
 import { MediaOptions } from './MediaOptions.js';
@@ -28,6 +29,7 @@ const RecycleBinPage = lazy(() => import('./RecycleBinPage.js').then((m) => ({ d
 
 type View = 'chat' | 'library' | 'recycle' | 'settings';
 
+const CHARS_PER_TOKEN = 4;
 /** Failed status checks in a row before the app counts as turned off. */
 const OFF_AFTER = 2;
 
@@ -230,6 +232,8 @@ export function App() {
       if (event.type === 'progress') return setProgress({ text: event.text, share: event.share });
       if (event.type === 'usage') return update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
       if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
+      // An estimate until the model reports the exact number after each step.
+      if (event.type === 'text' || event.type === 'thinking') update(id, (c) => ({ ...c, contextUsed: (c.contextUsed ?? 0) + event.text.length / CHARS_PER_TOKEN }));
       applyEvent(reply, event);
       setLive(structuredClone(reply));
     };
@@ -279,7 +283,6 @@ export function App() {
   const prompt = prompts[0];
   useAttention(!!prompt, !!busyChat);
   const folder = chat?.folder ?? nextFolder;
-  const contextSize = model?.contextTokens ?? 1;
   const startModel = (id: string) => {
     api.startModel(id).then(() => api.status()).then(setStatus, report);
   };
@@ -295,7 +298,6 @@ export function App() {
   const saveMedia = (next: MediaSettings) => {
     api.saveSettings({ media: next }).then((settings) => setStatus((s) => s && { ...s, settings }), report);
   };
-  const contextPercent = Math.round(((chat?.contextUsed ?? 0) / contextSize) * 100);
 
   const browserLinks = useMemo(
     () => ({
@@ -337,6 +339,7 @@ export function App() {
         {status?.download && <DownloadProgress download={status.download} onError={report} />}
         {status && (
           <div className="meters">
+            {!media && model?.contextTokens && <ContextMeter used={chat?.contextUsed ?? 0} size={model.contextTokens} />}
             {status.gpu && (
               <Meter
                 label="GPU memory"
@@ -523,7 +526,6 @@ export function App() {
                   <MicButton onText={onSpoken} onError={report} />
                 )}
                 <span className="grow" style={{ flex: 1 }} />
-                {!media && <span className="small muted">{contextPercent}% of context used</span>}
                 {chat && busyChat === chat.id ? (
                   <button className="outline" onClick={() => void api.stop(chat.id).catch(report)}>Stop</button>
                 ) : (

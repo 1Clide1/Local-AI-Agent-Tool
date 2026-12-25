@@ -1,9 +1,9 @@
-import { readdir, realpath, rm, rmdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModelInfo, Settings } from '../../shared/types.js';
 import { CONTEXT } from '../../shared/types.js';
-import { MODELS_DIR } from '../config.js';
+import { modelDirs } from '../modelFolders.js';
 import { readModelFacts } from './gguf.js';
 import { readGpu } from './hardware.js';
 
@@ -42,7 +42,8 @@ function defaultContext(fitsGpu: boolean, maxContext: number): number {
 }
 
 /** Models in the project's folder and in the Hugging Face download cache, fastest first. */
-export async function findModels(gpuGb: number, dirs = [MODELS_DIR, HUGGING_FACE]): Promise<Model[]> {
+export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_FACE]): Promise<Model[]> {
+  const own = modelDirs();
   const isMediaFile = (file: string) => dirs.some((d) => path.relative(d, file).split(path.sep)[0] === MEDIA_FOLDER);
   const files = (await Promise.all(dirs.map((d) => findFiles(d, 4)))).flat().filter((f) => !isMediaFile(f));
   const isModel = (file: string) => {
@@ -73,7 +74,7 @@ export async function findModels(gpuGb: number, dirs = [MODELS_DIR, HUGGING_FACE
         id: path.basename(prefix, '.gguf'),
         path: file,
         parts,
-        isShared: path.relative(MODELS_DIR, file).startsWith('..') || path.isAbsolute(path.relative(MODELS_DIR, file)),
+        isShared: !own.some((dir) => !/^\.\.|:/.test(path.relative(dir, file))),
         predictsAhead: facts.predictsAhead,
         vision: findVision(file),
         sizeGb,
@@ -90,19 +91,6 @@ export async function findModels(gpuGb: number, dirs = [MODELS_DIR, HUGGING_FACE
 export async function installedModels(): Promise<Model[]> {
   const gpu = await readGpu();
   return findModels((gpu?.totalMb ?? 0) / 1024);
-}
-
-/** Deletes a model's files for good. The caller must have asked the user. */
-export async function deleteModel({ parts, vision }: Pick<Model, 'parts' | 'vision'>): Promise<void> {
-  for (const file of vision ? [...parts, vision] : parts) {
-    // Hugging Face's folder holds links, and the data is elsewhere.
-    const data = await realpath(file);
-    await rm(data);
-    if (data !== file) await rm(file, { force: true });
-  }
-  const folder = path.dirname(parts[0]!);
-  // Only succeeds if nothing else is in it.
-  if (path.resolve(folder) !== path.resolve(MODELS_DIR)) await rmdir(folder).catch(() => undefined);
 }
 
 /** Moves a model to the front of the recently used ones. */

@@ -150,7 +150,7 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .models { display: grid; gap: 8px; margin-top: 14px; text-align: left; }
-.models button { display: grid; padding: 12px 16px; text-align: left; }
+.models button { background: var(--bg); display: grid; padding: 12px 16px; text-align: left; }
 .top select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-width: 0; max-width: 100%; }
 .composer { padding: 0 16px 16px; }
 .box { border: 1px solid var(--line); border-radius: 16px; background: var(--raised); padding: 10px; }
@@ -248,3 +248,14 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .presets .chip.on { border-color: var(--accent); }
 .context-facts { display: grid; grid-template-columns: auto 90px 1fr; align-items: center; gap: 6px 12px; }
 .context-facts progress { width: 90px; accent-color: var(--accent); }
+
+/* How full the context is */
+.context-meter .bar { display: block; position: relative; }
+.context-meter .mark { position: absolute; top: -2px; width: 2px; height: 9px; background: var(--text); opacity: .7; }
+.context-meter progress.near { accent-color: var(--warn, #d97706); }
+.context-meter p { margin: 2px 0 0; }
+
+/* Model list */
+.model-table .actions { text-align: right; }
+.model-table .actions button + button { margin-left: 6px; }
+.move-to { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

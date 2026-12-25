@@ -18,6 +18,11 @@ function readJson(file: string): Record<string, unknown> {
   }
 }
 
+function unquote(value: string): string {
+  if (/^'.*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'");
+  return /^".*"$/.test(value) ? value.slice(1, -1).replace(/\\(["\\])/g, '$1') : value;
+}
+
 /** Reads the values at the top of a SKILL.md file: plain, quoted, or spread over indented lines. */
 export function readHeader(text: string): Record<string, string> {
   const block = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
@@ -27,7 +32,7 @@ export function readHeader(text: string): Record<string, string> {
     const start = /^([\w-]+):\s*(.*)$/.exec(line);
     if (start) {
       key = start[1]!;
-      values[key] = /^[>|][+-]?$/.test(start[2]!) ? '' : start[2]!.replace(/^(["'])(.*)\1$/, '$2');
+      values[key] = /^[>|][+-]?$/.test(start[2]!) ? '' : unquote(start[2]!);
     } else if (key && /^\s+\S/.test(line)) {
       values[key] = `${values[key]} ${line.trim()}`.trim();
     }

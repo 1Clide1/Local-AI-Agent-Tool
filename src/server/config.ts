@@ -57,6 +57,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
   holidayAnimations: true,
+  modelDrives: [],
   browserLinks: 'ask',
   media: DEFAULT_MEDIA,
   contexts: {},

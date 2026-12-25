@@ -90,7 +90,17 @@ function Part({ part, chatId, onSave }: { part: MessagePart; chatId: string; onS
     case 'media':
       return <Creation part={part} chatId={chatId} onSave={onSave} />;
     case 'notice':
-      return <p className={part.isError ? 'notice error' : 'notice'}>{part.text}</p>;
+      return (
+        <>
+          <p className={part.isError ? 'notice error' : 'notice'}>{part.text}</p>
+          {part.details && (
+            <details>
+              <summary>What the model remembers</summary>
+              <pre>{part.details}</pre>
+            </details>
+          )}
+        </>
+      );
   }
 }
 

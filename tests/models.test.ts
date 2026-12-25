@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { deleteModel, findModels, markUsed } from '../src/server/llama/models.js';
+import { findModels, markUsed } from '../src/server/llama/models.js';
+import { deleteFiles } from '../src/server/modelList.js';
 
 const text = (s: string) => {
   const length = Buffer.alloc(8);
@@ -64,7 +65,10 @@ test('deletes only the files of the chosen model', async () => {
   await writeFile(path.join(dir, 'big-00001-of-00002.gguf'), gguf(65536));
   await writeFile(path.join(dir, 'big-00002-of-00002.gguf'), 'x');
   await writeFile(path.join(dir, 'other.gguf'), gguf(65536));
-  for (const id of ['small', 'big']) await deleteModel((await findModels(8, [dir])).find((m) => m.id === id)!);
+  for (const id of ['small', 'big']) {
+    const { parts, vision } = (await findModels(8, [dir])).find((m) => m.id === id)!;
+    await deleteFiles(vision ? [...parts, vision] : parts);
+  }
   assert.deepEqual(await readdir(dir), ['other.gguf']);
   await rm(dir, { recursive: true });
 });

@@ -24,7 +24,7 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
       message.parts.push({ ...event });
       break;
     case 'notice':
-      message.parts.push({ type: 'notice', text: event.text });
+      message.parts.push({ type: 'notice', text: event.text, ...(event.details ? { details: event.details } : {}) });
       break;
     case 'error':
       message.parts.push({ type: 'notice', text: event.message, isError: true });

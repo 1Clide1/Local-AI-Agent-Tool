@@ -37,6 +37,7 @@ export const api = {
   shutDown: () => request('POST', '/api/shut-down'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),
   deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
+  moveModel: (id: string, root: string) => request('POST', `/api/models/${encodeURIComponent(id)}/move`, { root }),
   cancelDownload: () => request('POST', '/api/models/cancel-download'),
   stopModel: () => request('POST', '/api/model/stop'),
   saveSettings: (settings: Partial<Settings>) => json<Settings>('PUT', '/api/settings', settings),

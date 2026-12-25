@@ -22,6 +22,5 @@ setInterval(async () => {
   } catch {
     return;
   }
-  sessionStorage.removeItem('welcomed'); // a fresh start gets the welcome animation again
   location.replace('/');
 }, LOOK_AGAIN_MS);

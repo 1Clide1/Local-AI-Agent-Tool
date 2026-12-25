@@ -2,11 +2,12 @@ import { compactAtPercent } from './types.js';
 
 /** Tokens per second that Qwen 4 writes at each context size. Measured on an RTX 3070 (8 GB) with 32 GB of RAM. */
 const MEASURED: [contextTokens: number, speed: number][] = [
-  [32768, 0],
+  [32768, 55.9],
   [65536, 54.9],
   [131072, 48.4],
-  [196608, 0],
-  [262144, 0],
+  [163840, 43.8],
+  [196608, 37.7],
+  [262144, 18.5],
 ];
 const MEASURED_MODEL = /^Qwen4-35B-A3B/i;
 /** An average line of code. */

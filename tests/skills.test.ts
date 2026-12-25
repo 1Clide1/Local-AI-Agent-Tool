@@ -37,6 +37,10 @@ test('tells repositories with the same name apart', () => {
 
 test('reads the header of a skill', () => {
   assert.deepEqual(readHeader('---\r\nname: "a: b"\r\ndescription: >\r\n  two\r\n  lines\r\n---\r\nname: not this'), { name: 'a: b', description: 'two lines' });
+  assert.deepEqual(readHeader(String.raw`---
+name: 'it''s'
+description: "say \"hi\""
+---`), { name: "it's", description: 'say "hi"' });
   assert.deepEqual(readHeader('no header'), {});
 });
 

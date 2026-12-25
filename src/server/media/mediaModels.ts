@@ -1,13 +1,18 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { MediaKind, MediaSettings, Shape } from '../../shared/media.js';
-import { MODELS_DIR, ffmpegPath, mediaServerPath } from '../config.js';
+import { ffmpegPath, mediaServerPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
+import { modelDirs } from '../modelFolders.js';
 
 /** Video has two models: a quick one, and one that makes the sound together with the picture. */
 export type MediaModel = 'image' | 'silentVideo' | 'soundVideo';
 
-const FOLDER = path.join(MODELS_DIR, MEDIA_FOLDER);
+/** A file can be on any drive that the user moved models to. */
+function locate(file: string): string {
+  const places = modelDirs().map((dir) => path.join(dir, MEDIA_FOLDER, file));
+  return places.find((place) => existsSync(place)) ?? places[0]!;
+}
 
 /** Command line options and the file each one needs. */
 const FILES: Record<MediaModel, Record<string, string>> = {
@@ -34,11 +39,11 @@ export const MODEL_NAMES: Record<MediaModel, string> = { image: 'Z-Image Turbo',
 
 /** The files of a model that are on this computer. */
 export function modelFiles(model: MediaModel): string[] {
-  return Object.values(FILES[model]).map((file) => path.join(FOLDER, file)).filter((file) => existsSync(file));
+  return Object.values(FILES[model]).map(locate).filter((file) => existsSync(file));
 }
 
 export function modelArgs(model: MediaModel): string[] {
-  const files = Object.entries(FILES[model]).flatMap(([option, file]) => [option, path.join(FOLDER, file)]);
+  const files = Object.entries(FILES[model]).flatMap(([option, file]) => [option, locate(file)]);
   // Keeps the parts that are not in use in RAM. All parts together do not fit on an 8 GB card.
   const memory = ['--offload-to-cpu'];
   // This model is so large that its text reader has to stay on the disk until it is needed.
@@ -49,7 +54,7 @@ export function modelArgs(model: MediaModel): string[] {
 export function isModelInstalled(model: MediaModel): boolean {
   // FFmpeg turns the engine's videos into files that browsers can play.
   if (model !== 'image' && !existsSync(ffmpegPath())) return false;
-  return existsSync(mediaServerPath()) && Object.values(FILES[model]).every((file) => existsSync(path.join(FOLDER, file)));
+  return existsSync(mediaServerPath()) && Object.values(FILES[model]).every((file) => existsSync(locate(file)));
 }
 
 export function isInstalled(kind: MediaKind): boolean {

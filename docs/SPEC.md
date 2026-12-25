@@ -78,3 +78,28 @@ What the owner asked for, in the order it was asked. Later items override earlie
     on it offers to save or download it, also after answering no.
 56. Settings has a "Model list" with every installed model, its use, its size and the drive it is on.
 57. The README lists every program, engine and model to download on a new computer.
+58. The app can be installed as a web app. It offers this the first time it is opened. Browsers require one click.
+59. Settings can save the app to the desktop. The shortcut starts it without a terminal.
+60. While the app is off, the installed app shows a "Start the harness" button that starts it and loads the last model.
+    The button never shows while the app is running.
+61. A welcome animation plays the very first time the app is opened, and not after that.
+62. The welcome screen follows the time of day. On holidays it has its own greeting and a light background animation,
+    which Settings can turn off.
+63. Skills can be added by pasting a GitHub link. Each skill, and skills as a whole, can be turned on and off.
+64. Qwen 4 uses the settings that measured fastest on this computer without losing quality. The default context size is the
+    best balance of speed and room for long coding sessions.
+65. The context slider explains what a size costs in speed (as a percentage) and what it gives in memory.
+66. The sidebar shows how full the context is, next to the GPU memory. When it is full, the model keeps a summary, the user's
+    own messages, the files it changed and its latest commands, and it can look up the rest of the chat. This may not
+    noticeably slow the computer down.
+67. Every model in the model list can be deleted or moved to another drive. The original is deleted only after the copy has
+    been checked.
+68. `npm start` opens the app in the browser.
+69. `.gitignore` covers engines, models and other files that are too big for GitHub.
+70. The README explains the models, what the app can and cannot do, and how each feature works, with small compressed pictures.
+71. Music and sounds get their own model, which only runs when it is needed. For a video with music, the app uses the most
+    efficient order that the hardware allows. Waits for the owner's choice of model.
+72. Closing the installed app's window with X also stops the local server and the model.
+73. After cloning the repository, the app offers to download what Git does not hold (engines and models) with one click.
+    It reads the computer's hardware, remembers it, and recommends models from Hugging Face that fit. If models are already
+    installed, it does not ask for one.

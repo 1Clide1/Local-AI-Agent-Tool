@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { PromptOption } from '../../shared/types.js';
+import type { ChatMessage, PromptOption } from '../../shared/types.js';
 import { searchChats } from '../chats/chatSearch.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import { MODELS_DIR } from '../config.js';
@@ -17,7 +17,8 @@ import { writableDrives } from '../library/drives.js';
 import { LIBRARY_FOLDER, type Library } from '../library/library.js';
 import { readGpu } from '../llama/hardware.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
-import { deleteModel, installedModels } from '../llama/models.js';
+import { installedModels } from '../llama/models.js';
+import { deleteFiles } from '../modelList.js';
 import { fetchPage } from '../web/fetcher.js';
 import { scrape, type Content } from '../web/scrape.js';
 import { usedEngines } from '../../shared/searchEngines.js';
@@ -94,10 +95,12 @@ interface ToolContext {
   chats: ChatStore;
   /** The current chat, which the model can already see. */
   chatId: string;
+  /** Its messages, including the answer that is being written. */
+  messages: ChatMessage[];
   switches: Switches;
 }
 
-export function createTools({ run, library, chats, chatId, switches, llama, orderMedia }: ToolContext) {
+export function createTools({ run, library, chats, chatId, messages, switches, llama, orderMedia }: ToolContext) {
   const { signal } = run.abort;
   return createSdkMcpServer({
     name: 'harness',
@@ -308,7 +311,7 @@ export function createTools({ run, library, chats, chatId, switches, llama, orde
               { value: 'no', label: 'Cancel' },
             ], `This cannot be undone.${shared}`);
             if (answer !== 'yes') return ok('The user cancelled. Nothing was deleted.');
-            await deleteModel(model);
+            await deleteFiles(model.vision ? [...model.parts, model.vision] : model.parts);
             return ok(`Deleted ${model.id}.`);
           } catch (error) {
             return fail(error);
@@ -318,12 +321,12 @@ export function createTools({ run, library, chats, chatId, switches, llama, orde
       ),
       tool(
         'chat_search',
-        "Search the user's other chats, including recently deleted ones, for something said before. Use a few key words.",
-        { query: z.string().min(1), limit: z.number().int().min(1).max(10).default(5) },
-        async ({ query, limit }) => {
-          const others = (await chats.all()).filter((c) => c.id !== chatId);
-          const found = searchChats(others, query, limit);
-          if (found.length === 0) return ok('Nothing found in other chats.');
+        "Search the user's other chats, including recently deleted ones, for something said before. Set this_chat to search the older part of this chat, with its tool results. Use a few key words.",
+        { query: z.string().min(1), this_chat: z.boolean().default(false), limit: z.number().int().min(1).max(10).default(5) },
+        async ({ query, this_chat, limit }) => {
+          const searched = this_chat ? [{ title: 'this chat', updatedAt: Date.now(), messages }] : (await chats.all()).filter((c) => c.id !== chatId);
+          const found = searchChats(searched, query, limit, this_chat);
+          if (found.length === 0) return ok(`Nothing found in ${this_chat ? 'this chat' : 'other chats'}.`);
           return ok(found.map((p) => `Chat "${p.title}" (${p.date}), ${p.role} said:\n${p.text}`).join('\n\n'));
         },
         { alwaysLoad: true },

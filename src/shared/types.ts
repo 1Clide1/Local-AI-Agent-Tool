@@ -9,6 +9,8 @@ export interface Settings {
   theme: 'dark' | 'light';
   /** Greeting and moving pictures on the welcome screen on holidays. */
   holidayAnimations: boolean;
+  /** Drives that the user moved models to, such as "D:\\". */
+  modelDrives: string[];
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Shape and length of pictures and videos. */
@@ -63,6 +65,8 @@ export function contextFor(model: ModelInfo, settings: Settings): number {
 }
 
 export interface DownloadStatus {
+  /** A move copies the files and then checks them, so it counts every byte twice. */
+  action: 'download' | 'move';
   name: string;
   state: 'running' | 'done' | 'cancelled' | 'error';
   receivedBytes: number;
@@ -87,9 +91,15 @@ export interface SkillSource {
 }
 
 /** One model in the list in Settings. */
+export type ModelKind = 'chat' | 'image' | 'video' | 'voice';
+
 export interface ListedModel {
+  id: string;
   name: string;
   use: string;
+  kind: ModelKind;
+  /** Outside the app's own folders, so other programs may use it too. */
+  isShared: boolean;
   sizeGb: number;
   /** Such as "C:\\". */
   drive: string;
@@ -98,6 +108,13 @@ export interface ListedModel {
 export interface ModelList {
   models: ListedModel[];
   drives: { root: string; freeGb: number }[];
+  /** Drives that a model can move to. */
+  targets: { root: string; freeGb: number }[];
+}
+
+/** Whether a model is loaded or loading, so that its files cannot move or go away. */
+export function isInUse({ kind, name }: Pick<ListedModel, 'kind' | 'name'>, { engine, model }: Pick<Status, 'engine' | 'model'>): boolean {
+  return engine === kind && model.state !== 'stopped' && (kind !== 'chat' || model.id === name);
 }
 
 export interface Status {
@@ -143,7 +160,7 @@ export type MessagePart =
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; saved?: boolean }
-  | { type: 'notice'; text: string; isError?: boolean };
+  | { type: 'notice'; text: string; details?: string; isError?: boolean };
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -209,7 +226,7 @@ export type RunEvent =
   | { type: 'tool_result'; id: string; result: string; isError: boolean }
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
-  | { type: 'notice'; text: string }
+  | { type: 'notice'; text: string; details?: string }
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean }
   /** What is happening right now. Not kept in the chat. */
   | { type: 'progress'; text: string; share?: number }

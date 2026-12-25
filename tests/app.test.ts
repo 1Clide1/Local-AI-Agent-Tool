@@ -10,7 +10,7 @@ import { createApp } from '../src/server/app.js';
 import { agentEnv } from '../src/server/agent/agent.js';
 import { planContext } from '../src/server/agent/contextPlan.js';
 import { startArguments } from '../src/server/openWith.js';
-import { userMessages } from '../src/server/agent/recall.js';
+import { afterSummary, userMessages, workDone } from '../src/server/agent/recall.js';
 import { textPart } from '../src/server/agent/tools.js';
 import { CREATIONS_DIR, loadSettings } from '../src/server/config.js';
 import { Engines } from '../src/server/engines.js';
@@ -174,6 +174,18 @@ test('compression keeps the newest user messages word for word', () => {
   assert.doesNotMatch(userMessages(chat, 12), /PELICAN/);
 });
 
+test('after compression the model knows what it did', () => {
+  const call = (name: string, input: unknown, isError = false) => ({ type: 'tool' as const, call: { id: '1', name, input, result: '', isError } });
+  const chat = [{ role: 'assistant' as const, parts: [
+    call('Write', { file_path: 'a.ts' }), call('Edit', { file_path: 'b.ts' }), call('Edit', { file_path: 'a.ts' }), call('Edit', { file_path: 'c.ts' }, true),
+    call('Bash', { command: 'npm test' }, true), call('Bash', { command: 'npm test' }), call('Bash', { command: 'npm run lint' }, true),
+    { type: 'tool' as const, call: { id: '2', name: 'Write', input: { file_path: 'unfinished.ts' } } },
+  ] }];
+  assert.equal(workDone(chat), '\n\nFiles you changed in this chat, newest last:\n- b.ts (edited)\n- a.ts (written)\n\nLatest commands:\n- npm test (worked)\n- npm run lint (failed)');
+  assert.equal(workDone([]), '');
+  assert.match(afterSummary(chat, 1000), /this_chat/);
+});
+
 test('opens the default browser unless a known one is named', () => {
   const url = 'http://127.0.0.1:4317';
   assert.deepEqual(startArguments(url), ['/c', 'start', '', url]);
@@ -228,9 +240,9 @@ test('saves a picture only when the user agrees, and remembers the answer', asyn
 test('lists models with their size and drive', async () => {
   const file = path.join(folder, 'model.gguf');
   await writeFile(file, Buffer.alloc(1024));
-  const { models, drives } = await listAllModels([{ id: 'model', parts: [file] }]);
+  const { models, drives } = await listAllModels([{ id: 'model', parts: [file], isShared: false }]);
   const listed = models.find((m) => m.name === 'model')!;
-  assert.deepEqual(listed, { name: 'model', use: 'Chat', sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root });
+  assert.deepEqual(listed, { id: 'chat:model', name: 'model', use: 'Chat', kind: 'chat', isShared: false, sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root });
   assert.ok(drives.find((d) => d.root === listed.drive)!.freeGb > 0);
 });
 

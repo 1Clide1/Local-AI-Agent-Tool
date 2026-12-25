@@ -41,4 +41,9 @@ test('finds what was said in other chats, best match first', () => {
   const chats = [chat('a', 'My dog is called Biscuit'), chat('b', 'The dog park is closed'), chat('c', 'What is the plan')];
   assert.deepEqual(searchChats(chats, 'what is my dog called?', 5).map((p) => p.title), ['a', 'b']);
   assert.deepEqual(searchChats(chats, 'what is the', 5), []);
+
+  const call = (name: string, result: string) => ({ type: 'tool' as const, call: { id: name, name, input: {}, result } });
+  const working = [{ ...chat('now', ''), messages: [{ role: 'assistant' as const, parts: [call('Bash', 'Error: port 5000 is busy'), call('mcp__harness__chat_search', 'busy port')] }] }];
+  assert.deepEqual(searchChats(working, 'busy port', 5), []);
+  assert.match(searchChats(working, 'busy port', 5, true).map((p) => p.text).join('|'), /^Bash \{\}\nError: port 5000 is busy$/);
 });
