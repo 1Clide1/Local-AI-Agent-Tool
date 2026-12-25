@@ -171,6 +171,7 @@ export function SettingsPage({ status, onError }: { status: Status; onError: (e:
           </select>
         </label>
       ))}
+      <p className="small muted">Local AI Agent, version {status.version}</p>
     </section>
   );
 }

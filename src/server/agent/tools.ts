@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { ChatMessage, PromptOption } from '../../shared/types.js';
 import { searchChats } from '../chats/chatSearch.js';
 import type { ChatStore } from '../chats/chatStore.js';
-import { MODELS_DIR, PREVIEWS_DIR } from '../config.js';
+import { MODELS_DIR, PREVIEWS_DIR, VERSION } from '../config.js';
 import { creationName } from '../media/creations.js';
 import { checkRepo, listFiles, partsOf, searchRepos, type HubFile } from '../hub/huggingFace.js';
 import { modelDownloads } from '../hub/modelDownloads.js';
@@ -109,7 +109,7 @@ export function createTools({ run, library, chats, chatId, messages, switches, l
   const { signal } = run.abort;
   return createSdkMcpServer({
     name: 'harness',
-    version: '0.1.0',
+    version: VERSION,
     tools: [
       tool(
         'web_search',

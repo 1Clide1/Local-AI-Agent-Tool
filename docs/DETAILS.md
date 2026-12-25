@@ -195,6 +195,14 @@ to fake other websites. `npm run untrust` goes back to HTTP.
 | `npm run check` | Type check, lint and test |
 | `npm run lint:fix` | Fix lint problems |
 
+### Versions
+
+The version is in `package.json`, and Settings shows it. Every version has a tag, such as `v1.0.0`, and a part in [CHANGELOG.md](../CHANGELOG.md).
+`npm version minor --no-git-tag-version` sets the next one: `patch` for fixes, `minor` for new features, `major` for changes that
+need action from the user.
+
+### Folders
+
 ```
 src/server/llama     starts and watches llama.cpp
 src/server/agent     agent, tools and permission questions

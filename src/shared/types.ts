@@ -188,6 +188,8 @@ export interface Status {
   /** `id` is the model that is loaded or loading. */
   model: { state: ModelState; id?: string; contextTokens?: number; detail?: string; isShortOfMemory?: true };
   models: ModelInfo[];
+  /** Version of the app, such as 1.0.0. */
+  version: string;
   /** Where the user can put more models. */
   modelsFolder: string;
   settings: Settings;

@@ -6,6 +6,8 @@ import { programName } from './platform.js';
 
 /** Both `npm run dev` and `npm start` run from the project root. */
 export const ROOT = process.cwd();
+/** The only place with the version is package.json. */
+export const VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
 export const DATA_DIR = path.join(ROOT, '.harness');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 /** Working folder for chats where the user has not chosen one. */

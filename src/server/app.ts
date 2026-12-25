@@ -12,7 +12,7 @@ import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
-import { CREATIONS_DIR, MODELS_DIR, PREVIEWS_DIR, ROOT, VOICE_LOG, WORKSPACE_DIR, llamaServerPath, loadSettings, saveSettings } from './config.js';
+import { CREATIONS_DIR, MODELS_DIR, PREVIEWS_DIR, ROOT, VERSION, VOICE_LOG, WORKSPACE_DIR, llamaServerPath, loadSettings, saveSettings } from './config.js';
 import { listFolder, pickFolder, previewFile } from './files.js';
 import { modelDownloads } from './hub/modelDownloads.js';
 import type { Library } from './library/library.js';
@@ -171,6 +171,7 @@ export function createApp({ chats, library, llama, engines, shutDown, answer: re
         defaultContext,
         isShared,
       })),
+      version: VERSION,
       modelsFolder: MODELS_DIR,
       download: modelDownloads.status,
       engine: engines.active,

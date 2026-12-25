@@ -236,4 +236,6 @@ To use another browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge` bef
 
 ## Technical details
 
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 Measured speeds, disk space, all safety rules, building the engines by hand and development are in [docs/DETAILS.md](docs/DETAILS.md).
