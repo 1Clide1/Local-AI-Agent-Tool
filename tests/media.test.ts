@@ -10,9 +10,9 @@ import type { Model } from '../src/server/llama/models.js';
 import { Engines } from '../src/server/engines.js';
 import { madeMeanwhile } from '../src/server/media/createMedia.js';
 import { creationName } from '../src/server/media/creations.js';
-import { mediaRequest, type MediaModel } from '../src/server/media/mediaModels.js';
+import { firstPictureSize, mediaRequest, startSeconds, type MediaModel } from '../src/server/media/mediaModels.js';
 import { describeProgress } from '../src/server/media/mediaServer.js';
-import { copyWithoutSound, writeWebm } from '../src/server/media/video.js';
+import { copyWithoutSound, gainFor, writeWebm } from '../src/server/media/video.js';
 import { ffmpegPath } from '../src/server/config.js';
 import { loadSettings } from '../src/server/config.js';
 import { DEFAULT_MEDIA } from '../src/shared/media.js';
@@ -154,4 +154,16 @@ test('makes a lossless video with its length and sound, and a silent copy', { sk
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('a video from a photo gets a little longer, because its still beginning is cut off', () => {
+  const frames = (model: MediaModel, references: Buffer[]) => mediaRequest(model, 'x', { ...DEFAULT_MEDIA, video: { shape: 'wide', seconds: 5 } }, references).video_frames;
+  assert.deepEqual([frames('silentVideo', []), frames('silentVideo', [Buffer.from('x')])], [81, 97]);
+  assert.deepEqual([frames('soundVideo', []), frames('soundVideo', [Buffer.from('x')])], [121, 145]);
+  assert.deepEqual([startSeconds('silentVideo'), firstPictureSize('silentVideo', 'wide'), firstPictureSize('soundVideo', 'tall')], [1, [1248, 720], [768, 1152]]);
+});
+
+test('makes quiet videos louder as a whole, and never so much that they are distorted', () => {
+  const measured = (mean: number, peak: number) => `mean_volume: ${mean} dB\nmax_volume: ${peak} dB`;
+  assert.deepEqual([gainFor(measured(-32, -19)), gainFor(measured(-32, -8)), gainFor(measured(-15, -1)), gainFor('no sound')], [12, 6, 0, 0]);
 });

@@ -1,7 +1,8 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { MediaKind, MediaSettings } from '../shared/media.js';
-import type { Attachment, Status } from '../shared/types.js';
-import { Icon } from './ui/Icon.js';
+import type { Attachment, Settings, Status } from '../shared/types.js';
+import { AttachButtons, AttachedFiles } from './AttachBar.js';
+import { SkillPicker } from './SkillPicker.js';
 import { Button, TextArea } from './ui/index.js';
 import { canSend } from './canSend.js';
 import { MediaOptions } from './MediaOptions.js';
@@ -20,6 +21,7 @@ interface Props {
   onDraft: (text: string) => void;
   onAttachments: (attachments: Attachment[]) => void;
   onUpload: (files: File[]) => void;
+  onSkills: (skills: Settings['skills']) => void;
   onSend: (text?: string, isSpoken?: boolean) => void;
   onStop: () => void;
   onMediaSettings: (settings: MediaSettings) => void;
@@ -28,9 +30,8 @@ interface Props {
 
 /** The message box: typing, dropping and pasting files, speaking, and the picture and video options. */
 export function Composer(props: Props) {
-  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onMediaSettings, onError } = props;
+  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onMediaSettings, onSkills, onError } = props;
   const [isDropping, setDropping] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
   const isReady = canSend(status, isBusy);
   /** The message has to wait for the current answer or for the model to load. */
   const mustWait = isBusy || status?.model.state === 'starting';
@@ -66,16 +67,7 @@ export function Composer(props: Props) {
   return (
     <div className="composer">
       <div className={isDropping ? 'box drop' : 'box'} onDragOver={onDragOver} onDragLeave={() => setDropping(false)} onDrop={onDrop}>
-        {attachments.length > 0 && (
-          <div className="chips">
-            {attachments.map((a) => (
-              <span className="chip" key={a.path}>
-                {a.name}
-                <Button aria-label={`Remove ${a.name}`} onClick={() => onAttachments(attachments.filter((x) => x !== a))}><Icon name="close" /></Button>
-              </span>
-            ))}
-          </div>
-        )}
+        <AttachedFiles files={attachments} onChange={onAttachments} />
         <TextArea
           aria-label="Message"
           placeholder={status && (status.mediaInstalled.image || status.mediaInstalled.video) ? 'Ask anything, or describe a picture or video' : 'Ask anything, or drop files here'}
@@ -85,17 +77,8 @@ export function Composer(props: Props) {
           onPaste={onPaste}
         />
         <div className="bar">
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              onUpload([...(e.target.files ?? [])]);
-              e.target.value = '';
-            }}
-          />
-          <Button className="small" onClick={() => picker.current?.click()}><Icon name="attach" /> Attach files</Button>
+          <AttachButtons onFiles={onUpload} />
+          {status && (media !== undefined || status.engine === 'chat') && <SkillPicker skills={status.settings.skills} kinds={[media ?? 'text']} onChange={onSkills} onError={onError} />}
           {media && status && <MediaOptions kind={media} settings={status.settings.media} onChange={onMediaSettings} />}
           {status?.speech && status.settings.voice && <MicButton onText={onSpoken} onError={onError} />}
           <span className="grow" />

@@ -1,5 +1,4 @@
 import { mkdir } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -12,10 +11,9 @@ import { checkRepo } from '../hub/huggingFace.js';
 import { downloadModel, freeBytes, hasRoom, roomNeeded } from '../hub/downloadModel.js';
 import { modelLinks } from '../hub/modelLinks.js';
 import { modelDownloads } from '../hub/modelDownloads.js';
-import { findModels, whyNothing } from '../hub/suggest.js';
+import { findModels, tooLarge, whyNothing } from '../hub/suggest.js';
 import { installPacks, readMachine } from '../setup/setup.js';
 import { findSpeaker } from '../speech/speaker.js';
-import { MEDIA_NAMES } from '../../shared/media.js';
 import type { MediaOrder } from '../media/createMedia.js';
 import { isInstalled } from '../media/mediaModels.js';
 import { writableDrives } from '../library/drives.js';
@@ -24,8 +22,14 @@ import { LIBRARY_FOLDER, type Library } from '../library/library.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import { installedModels } from '../llama/models.js';
 import { errorText } from '../../shared/errors.js';
+import { downloadMediaModel, findMedia, mediaAt, whyNoMedia } from '../hub/findMedia.js';
+import { MATURE_WARNING } from '../../shared/media.js';
+import { searchAny } from '../hub/searchAny.js';
+import { allStored, listOf, named } from './storedByName.js';
+import { mediaKindIn } from './mediaKindIn.js';
+import { meantPath } from './namedPath.js';
 import { modelsDirAt } from '../modelFolders.js';
-import { deleteFiles, recycleFiles, storedModels } from '../modelList.js';
+import { deleteFiles, recycleFiles } from '../modelList.js';
 import { moveModel } from '../moveModel.js';
 import { scrape, type Content } from '../web/scrape.js';
 import { usedEngines } from '../../shared/searchEngines.js';
@@ -68,6 +72,8 @@ const BLOCKED_SITE =
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
 const SPEED_LABELS: Record<Speed, string> = { fast: 'Fast', medium: 'Quick enough to read along', slow: 'Too slow here, advise the user not to download it' };
 const STARTED = 'The download has started. Its progress is in the sidebar, and the model appears in the model list when it is done.';
+const YES_NO = [{ value: 'yes', label: 'Download' }, { value: 'no', label: 'Cancel' }];
+const STARTED_MEDIA = 'The download runs in the background, and its progress is shown at the side. Afterwards the model is in the menu at the top, under Pictures or Videos. Do not say that it is finished.';
 
 /** One line about a model, with who made the smaller version. */
 const describeModel = (m: FoundModel): string =>
@@ -254,20 +260,35 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
     ),
     define(
       'model_search',
-      'Find quantized AI models on Hugging Face that run on this computer, and let the user pick one to download. Describe what it should be good at in a few words, such as "math" or "small coder", or give a name or link. Afterwards tell the user which models fit and who quantized them.',
+      'Find quantized AI models on Hugging Face that run on this computer, and let the user pick one to download. Describe what it should be good at in a few words, such as "math" or "small coder", or give a name or link. For a model that makes pictures or videos, set kind to "images" or "video". Afterwards tell the user which models fit and who quantized them.',
       { description: z.string().min(1).max(200), kind: z.enum(['chat', 'images', 'video']).default('chat') },
       async ({ description, kind }) => {
         const machine = await readMachine();
         const computer = `${machine.gpu ?? 'No NVIDIA graphics card'} (${machine.gpuGb} GB), ${machine.ramGb} GB RAM, ${machine.cpu}`;
-        if (kind !== 'chat') {
-          return ok(`The app already makes pictures with ${MEDIA_NAMES.image} and videos with FastWan 2.2, or LTX-2.3 when they need sound. They need an NVIDIA card with 8 GB. This computer: ${computer}. Other models for this cannot be installed yet.`);
-        }
         const free = await freeBytes();
+        const wanted = kind === 'chat' ? mediaKindIn(description, messages) : kind === 'images' ? 'image' : 'video';
+        if (wanted) {
+          const problem = whyNoMedia(machine);
+          if (problem) return ok(problem);
+          const media = (await findMedia(wanted, description, machine, signal)).filter((m) => hasRoom(m.bytes, free));
+          if (media.length === 0) return ok(`Hugging Face has no other model for ${wanted === 'image' ? 'pictures' : 'videos'} with that name that runs in this app and fits. Types that run: Z-Image, FLUX.2 klein 4B and Stable Diffusion XL for pictures, FastWan and Wan 2.2 TI2V 5B Turbo for videos.`);
+          const facts = media.map((m) => ({ ...m, text: `${m.detail} ${gb(m.bytes)} GB to download, from ${m.quantizedBy}${m.license ? `, licence ${m.license}` : ''}.${m.isMature ? ' 18+, made for sexual content.' : ''}` }));
+          const report = `Found on Hugging Face for ${computer}:\n${facts.map((m) => `${m.repo} | ${m.text}`).join('\n')}`;
+          if (modelDownloads.isBusy) return ok(`${report}\nAnother model is still being downloaded, so the user was not asked to pick one.`);
+          const answer = await run.ask(`Which model for ${wanted === 'image' ? 'pictures' : 'videos'} do you want to download?`, `From huggingface.co to ${MODELS_DIR}, with everything it needs.`, [...facts.map((m) => ({ value: m.repo, label: m.repo.split('/')[1] ?? m.repo, detail: m.text })), { value: 'none', label: 'None' }]);
+          const chosen = media.find((m) => m.repo === answer);
+          if (!chosen) return ok(`${report}\nThe user picked none. Nothing was downloaded.`);
+          if (chosen.isMature && (await run.ask('Download a model for sexual content?', chosen.repo, YES_NO, MATURE_WARNING)) !== 'yes') return ok('The user cancelled. Nothing was downloaded.');
+          await downloadMediaModel(chosen.repo, machine, signal);
+          run.emit({ type: 'notice', text: `Downloading ${chosen.repo}.` });
+          return ok(`The user picked ${chosen.repo}. ${STARTED_MEDIA}`);
+        }
         const found = await findModels(description, machine, signal);
         const models = found.filter((m) => hasRoom(m.bytes, free)).slice(0, direct ? LIGHT.models : undefined);
         if (found[0] && models.length === 0) return ok(`${roomNeeded(Math.min(...found.map((m) => m.bytes)))}, but only ${gb(free)} GB is free. Tell the user to make room first.`);
         if (models.length === 0) {
-          return ok(`${await whyNothing(description, machine, signal)} This computer: ${computer}. Search with other words, or use web_search to find the name of a fitting model and search for that name.`);
+          const others = await searchAny(description, [], signal).catch(() => []);
+          return ok(`${await whyNothing(description, machine, signal)}${others.length > 0 ? `\nOn Hugging Face, but not usable here:\n${others.map((o) => `${o.repo} | ${o.purpose} | ${o.reason}`).join('\n')}\n` : ''} This computer: ${computer}. Search with other words, or use web_search to find the name of a fitting model and search for that name.`);
         }
         const list = models.map((m) => `${m.repo} | ${m.file} | ${describeModel(m)}`).join('\n');
         const report = `Found on Hugging Face for ${computer}. Links and fingerprints were checked. All can use tools. Speeds are estimates.\n${list}`;
@@ -278,7 +299,7 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
         ]);
         const picked = models.find((m) => m.repo === answer);
         if (!picked) return ok(`${report}\nThe user picked none. Nothing was downloaded.`);
-        await downloadModel(picked.repo, picked.file, signal);
+        await downloadModel(picked.repo, picked.file, machine, signal);
         run.emit({ type: 'notice', text: `Downloading ${picked.repo.split('/')[1] ?? picked.repo}, quantized by ${picked.quantizedBy}.` });
         return ok(`${report}\nThe user picked ${picked.repo}, quantized by ${picked.quantizedBy}. ${STARTED}`);
       },
@@ -302,16 +323,28 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
       { repo: z.string(), file: z.string() },
       async ({ repo, file }) => {
         if (modelDownloads.isBusy) return ok('Another model is still being downloaded.');
+        const machine = await readMachine();
+        const media = await mediaAt(checkRepo(repo), machine, signal).catch(() => undefined);
+        if (media) {
+          const free = await freeBytes();
+          if (!hasRoom(media.bytes, free)) return ok(`${roomNeeded(media.bytes)}, but only ${gb(free)} GB is free.`);
+          const answer = await run.ask('Download this model?', `${media.detail}\nFrom: huggingface.co/${repo}\nSize: ${gb(media.bytes)} GB with everything it needs\nTo: ${MODELS_DIR}`, YES_NO, media.isMature ? MATURE_WARNING : undefined);
+          if (answer !== 'yes') return ok('The user cancelled. Nothing was downloaded.');
+          await downloadMediaModel(repo, machine, signal);
+          run.emit({ type: 'notice', text: `Downloading ${repo}.` });
+          return ok(STARTED_MEDIA);
+        }
         const parts = await modelLinks.resolve(checkRepo(repo), file, { signal });
         const bytes = parts.reduce((sum, p) => sum + p.bytes, 0);
         const free = await freeBytes();
         if (!hasRoom(bytes, free)) return ok(`${roomNeeded(bytes)}, but only ${gb(free)} GB is free.`);
-        const isTooBig = bytes > os.totalmem();
+        const problem = tooLarge(bytes, machine);
+        if (problem) return ok(`${problem} It was not downloaded. Use model_search to find one that fits.`);
         const body = `${file}\nQuantized by: ${repo.split('/')[0] ?? repo}\nFrom: huggingface.co/${repo}\nSize: ${gb(bytes)} GB (${gb(free - bytes)} GB stays free)\nTo: ${MODELS_DIR}`;
         const options = [{ value: 'yes', label: 'Download' }, { value: 'no', label: 'Cancel' }];
-        const answer = await run.ask('Download this model?', body, options, isTooBig ? 'This model is larger than your memory and may not run.' : undefined);
+        const answer = await run.ask('Download this model?', body, options);
         if (answer !== 'yes') return ok('The user cancelled. Nothing was downloaded.');
-        await downloadModel(repo, file, signal);
+        await downloadModel(repo, file, machine, signal);
         run.emit({ type: 'notice', text: `Downloading ${file}, quantized by ${repo.split('/')[0] ?? repo}.` });
         return ok(STARTED);
       },
@@ -320,18 +353,17 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
       'model_move',
       'Move an AI model to another drive or folder. "to" is a drive such as D:\\ (then it goes into the folder Models there) or the whole path of any folder. The app always asks the user first. Leave name empty to list the installed models and where they are.',
       { name: z.string().default(''), to: z.string().max(400).default('') },
-      async ({ name, to }) => {
-        const models = await installedModels();
-        const model = models.find((m) => m.id.toLowerCase() === name.toLowerCase());
-        if (!model || !to) return ok(`${model ? 'Ask the user where it should go.' : 'Installed models:'}\n${models.map((m) => `${m.id} (${m.sizeGb.toFixed(1)} GB) in ${path.dirname(m.path)}`).join('\n')}`);
-        if (model.id === llama.model?.id) return ok('That is the model running now. The user has to switch to another model first.');
-        const stored = storedModels([model]).find(({ kind }) => kind === 'chat');
-        if (!stored) return ok('This model cannot be moved.');
+      async ({ name, to: given }) => {
+        const to = given && meantPath(given, messages);
+        const models = await allStored(await installedModels());
+        const model = named(models, name);
+        if (!model || !to) return ok(`${model ? 'Ask the user where it should go.' : 'Installed models:'}\n${listOf(models)}`);
+        if (model.name === llama.model?.id) return ok('That is the model running now. The user has to switch to another model first.');
         if (modelDownloads.isBusy) return ok('Another model is still being downloaded or moved. Try again when it is done.');
         const target = modelsDirAt(to);
-        if ((await run.ask('Move this model?', `${model.id} (${model.sizeGb.toFixed(1)} GB)\nFrom: ${path.dirname(model.path)}\nTo: ${target}\n\nThe original is deleted once the copy has been checked.`, [{ value: 'yes', label: 'Move' }, { value: 'no', label: 'Cancel' }])) !== 'yes') return ok('The user cancelled. Nothing was moved.');
+        if ((await run.ask('Move this model?', `${model.name} (${model.sizeGb.toFixed(1)} GB)\nFrom: ${model.place}\nTo: ${target}\n\nThe original is deleted once the copy has been checked.`, [{ value: 'yes', label: 'Move' }, { value: 'no', label: 'Cancel' }])) !== 'yes') return ok('The user cancelled. Nothing was moved.');
         try {
-          return ok(`It is being moved to ${await moveModel(stored, to)} now. The user sees the progress at the left.`);
+          return ok(`It is being moved to ${await moveModel(model, to)} now. The user sees the progress at the left.`);
         } catch (error) {
           return ok(`It was not moved: ${errorText(error)}`);
         }
@@ -342,24 +374,24 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
       'Delete an AI model from this computer. The app always asks the user first. Leave name empty to list the installed models.',
       { name: z.string().default('') },
       async ({ name }) => {
-        const models = await installedModels();
-        const model = models.find((m) => m.id.toLowerCase() === name.toLowerCase());
-        if (!model) return ok(`Installed models:\n${models.map((m) => `${m.id} (${m.sizeGb.toFixed(1)} GB)`).join('\n')}`);
-        if (model.id === llama.model?.id) return ok('That is the model running now. The user has to switch to another model first.');
+        const models = await allStored(await installedModels());
+        const model = named(models, name);
+        if (!model) return ok(`Installed models:\n${listOf(models)}`);
+        if (model.name === llama.model?.id) return ok('That is the model running now. The user has to switch to another model first.');
         const shared = model.isShared ? ' Other programs may use it too.' : '';
         // Never covered by the timed permission.
-        const answer = await run.ask('Delete this model?', `${model.id}\nSize: ${model.sizeGb.toFixed(1)} GB\nIn: ${path.dirname(model.path)}`, [
+        const answer = await run.ask('Delete this model?', `${model.name}\nSize: ${model.sizeGb.toFixed(1)} GB\nIn: ${model.place}`, [
           { value: 'yes', label: 'Delete' },
           { value: 'no', label: 'Cancel' },
         ], `It goes to the recycle bin of this computer and has to be downloaded again once that is emptied.${shared}`);
         if (answer !== 'yes') return ok('The user cancelled. Nothing was deleted.');
-        const files = model.vision ? [...model.parts, model.vision] : model.parts;
+        const { files } = model;
         const result = await recycleFiles(files);
-        if (result.isDone) return ok(`${model.id} is in the recycle bin of the computer now.`);
-        const isSure = await run.ask('Delete it for good?', `${model.id}\n${result.reason}`, [{ value: 'yes', label: 'Delete for good' }, { value: 'no', label: 'Keep it' }], 'This cannot be undone.');
+        if (result.isDone) return ok(`${model.name} is in the recycle bin of the computer now.`);
+        const isSure = await run.ask('Delete it for good?', `${model.name}\n${result.reason}`, [{ value: 'yes', label: 'Delete for good' }, { value: 'no', label: 'Keep it' }], 'This cannot be undone.');
         if (isSure !== 'yes') return ok('The recycle bin cannot take it, and the user keeps it. Nothing was deleted.');
         await deleteFiles(files);
-        return ok(`${model.id} was deleted for good.`);
+        return ok(`${model.name} was deleted for good.`);
       },
     ),
     define(

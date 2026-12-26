@@ -62,15 +62,24 @@ test('critical actions ask even if everything is allowed for good', async () => 
   const critical = [
     command('rm -r src'), command('git push'), command('git reset --hard'), command('npm install left-pad'), command('npm --prefix app ci'), command('pip install requests'),
     command('npx some-new-tool'), command('type nul > old.txt'), command('cat .env'), command('setx PATH x'),
-    ['Write', { file_path: 'old.txt', content: '' }], ['Write', { file_path: '../outside.txt', content: '' }], ['Read', { file_path: '.env' }],
+    ['Write', { file_path: 'old.txt', content: '' }], ['Read', { file_path: '.env' }],
   ] as const;
   for (const [tool, input] of critical) assert.equal(await tries(tool, input), 'asks', JSON.stringify(input));
+});
+
+test('outside of the chosen folder, agents are corrected first, and then the user decides', async () => {
+  const { tries, asked } = agent();
+  const outside = [['Write', { file_path: '../outside.txt', content: '' }], command('cd .. && echo hi > brand-new.txt'), command('echo hi > ../../../x.txt')] as const;
+  // Nothing of this is ever done without a yes.
+  for (const [tool, input] of [...outside, ...outside]) assert.equal(await tries(tool, input), 'off', JSON.stringify(input));
+  assert.equal(asked.length, 0);
+  for (const [tool, input] of outside) assert.equal(await tries(tool, input), 'asks', JSON.stringify(input));
 });
 
 test('creating a file with a command is not the same as replacing one', async () => {
   const { tries } = agent();
   for (const text of ['echo hi > brand-new.txt', 'node a.js > "out put.txt" 2>&1', "cat > src/x.js << 'EOF'\nhi\nEOF"]) assert.equal(await tries(...command(text)), 'yes', text);
-  for (const text of ['echo hi > old.txt', 'echo a > n1.txt && echo b > n1.txt', 'cd .. && echo hi > brand-new.txt', 'echo hi > ../../../x.txt', 'echo hi > ~/x.txt', 'echo hi > $FILE', 'echo hi > .env', 'cp a.txt b.txt > new.log']) assert.equal(await tries(...command(text)), 'asks', text);
+  for (const text of ['echo hi > old.txt', 'echo a > n1.txt && echo b > n1.txt', 'echo hi > ~/x.txt', 'echo hi > $FILE', 'echo hi > .env', 'cp a.txt b.txt > new.log']) assert.equal(await tries(...command(text)), 'asks', text);
 });
 
 test('off means off, and handing out work needs no question', async () => {

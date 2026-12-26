@@ -1,19 +1,20 @@
 import { mkdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { helperLimit, type Mission } from '../../shared/agents.js';
 import { errorText } from '../../shared/errors.js';
 import { noteTradingRisk } from '../agent/riskNote.js';
 import { hasBrowser } from '../platform.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
+import { tooWeakFor } from '../../shared/requirements.js';
 import { textOf } from '../../shared/textOf.js';
 import { applyEvent } from '../../shared/transcript.js';
-import type { Chat, ChatMessage, MissionEvent, RunEvent, UserPrompt } from '../../shared/types.js';
+import type { Attachment, Chat, ChatMessage, MissionEvent, RunEvent, UserPrompt } from '../../shared/types.js';
 import type { ActionLog } from '../actionLog.js';
-import { knownAbout, agentEnv, agentOptions, relay, type Dependencies } from '../agent/agent.js';
+import { agentEnv, agentOptions, ask, type Dependencies, knownAbout, relay } from '../agent/agent.js';
 import { judgeCommand } from '../agent/guardrails.js';
+import { LOW_SPEC_AGENT } from '../agent/lowSpecPrompts.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { toolHint } from '../agent/toolHint.js';
 import { Run } from '../agent/run.js';
@@ -28,11 +29,15 @@ import { COIN_SOURCE, lookUpCoins } from './coins.js';
 import { isWorkplace } from './goTo.js';
 import { namedFolders } from './namedFolders.js';
 import { AgentBrowser } from './browser.js';
+import { attachedText, picturesOf } from './attached.js';
 import { TeamLead, sharesOf } from './helpers.js';
 import { LEAD, TeamBoard } from './teamBoard.js';
 import { usableKinds } from '../media/mediaModels.js';
 import { activeSkills } from '../agent/skills.js';
-import { filesNow } from './filesNow.js';
+import { knowHowFor } from './knowHow.js';
+import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
+import { needsRealData, useRealData } from './madeUp.js';
+import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
 import { mayHaveParts, planParts } from './plan.js';
 import { judge, proofOf, runCheck, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
@@ -40,7 +45,7 @@ import { firstRound, mainPrompt, nextRound } from './prompts.js';
 import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
 import { programsHere } from './programs.js';
 import { UndoPoints } from './undo.js';
-import { tryItFirst, untriedCode } from './tried.js';
+import { hardlyTried, tidyFirst, tryItFirst, untriedCode } from './tried.js';
 import { givesOrders, wrapOutside } from './untrusted.js';
 
 /** Rounds in a row in which the agent only talked, or failed. */
@@ -201,6 +206,11 @@ interface Current {
 
 type Listener = (event: MissionEvent) => void;
 
+const MOST_INVENTED = 2;
+/** How often the agents may repair a page that does not work, before the user hears about it. */
+const MOST_REPAIRS = 4;
+/** How often to ask again whether another model could take over. */
+const ASK_AGAIN_MS = 60_000;
 export interface Desk {
   deps: () => Dependencies;
   save: (chat: Chat) => Promise<void>;
@@ -221,6 +231,8 @@ export interface Desk {
   /** Something needs the user: a question, or the end of the work. */
   onCall: (reason: 'asks' | 'needs-you' | 'done' | 'paused', isStillOpen?: () => boolean) => void;
   extraTools?: (run: Run, chat: Chat) => Tool[];
+  /** Looks at pictures and videos and says what is on them. Undefined if no model here can see. */
+  look?: (files: Attachment[], run: Run) => Promise<string | undefined>;
 }
 
 /** Runs the missions of agents mode, one at a time. They go on when no page is open. */
@@ -307,7 +319,7 @@ export class Missions {
       }
     });
     const isFirst = chat.messages.length === 0;
-    chat.messages.push({ role: 'user', parts: [{ type: 'text', text }] }, reply);
+    chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(mission.attached?.length ? { attachments: mission.attached } : {}) }, reply);
     const board = new TeamBoard(chat.folder);
     board.join(LEAD, 'Main agent', 'Works on the goal');
     const current: Current = { chat, run, reply, prompts, board, breather: new Breather(), place: chat.folder, signAt: Date.now(), running: new Set() };
@@ -348,9 +360,8 @@ export class Missions {
       (chart) => run.emit({ type: 'market', chart }),
     );
     // With a more reliable model in reserve, there is no point in trying forever.
-    const hasReserve = await this.desk.hasStronger(chat).catch(() => false);
     const silence = isLowSpec(deps.settings) ? LIGHT_SILENCE_MS : SILENCE_MS;
-    const time = { worked: 0, isUp: false };
+    const time = { worked: 0, isUp: false, askAt: PATIENCE_MS };
     const clock = setInterval(() => {
       if (current.prompts.size > 0 || !current.round) {
         // The user thinks, or nothing has started.
@@ -358,9 +369,14 @@ export class Missions {
         return;
       }
       time.worked += LOOK_MS;
-      if (hasReserve && time.worked > PATIENCE_MS && !time.isUp) {
-        time.isUp = true;
-        current.round.abort.abort();
+      if (time.worked > time.askAt && !time.isUp) {
+        // Asked only now, because the other model needs room for everything that was said so far.
+        time.askAt = time.worked + ASK_AGAIN_MS;
+        void this.desk.hasStronger(chat).catch(() => false).then((hasReserve) => {
+          if (!hasReserve || current.prompts.size > 0 || !current.round) return;
+          time.isUp = true;
+          current.round.abort.abort();
+        });
       }
       if (current.running.size === 0 && Date.now() - current.signAt > silence) {
         current.signAt = Date.now();
@@ -373,6 +389,9 @@ export class Missions {
     const outcome: { end: 'ended' | 'stuck' | 'moved' } = { end: 'ended' };
     let start: string | undefined;
     let hasReminded = false;
+    let hasTidied = false;
+    let inventions = 0;
+    let repairs = 0;
     try {
       const setUp = this.mainAgent(chat, run, deps, policy, browser);
       const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -385,14 +404,29 @@ export class Missions {
           Object.assign(mission, { state: 'needs-you', note: `I did not start yet. Your goal speaks of something that is there already, but this folder is empty: ${chat.folder}. Tell me the right one, such as "go to the folder my-app" or its whole path, or write "start from nothing".` });
           return;
         }
+        // Said at once on a weak computer, instead of trying what can never work there.
+        const tooWeak = isStart || message === mission.goal ? tooWeakFor(mission.goal, deps.settings) : undefined;
+        if (tooWeak) {
+          run.emit({ type: 'answer', text: tooWeak });
+          Object.assign(mission, { state: 'needs-you', note: 'This computer is not powerful enough for that. Give me another goal, and I start right away.' });
+          return;
+        }
+        const files = mission.attached ?? [];
+        mission.attached = undefined;
+        const pictures = picturesOf(files);
+        const seen = pictures.length > 0 ? await this.desk.look?.(pictures, run) : undefined;
+        if (seen) run.emit({ type: 'notice', text: `I looked at what you attached: ${pictures.map(({ name }) => name).join(', ')}.`, details: seen });
+        const know = isStart || message === mission.goal ? knowHowFor(mission.goal) : { titles: [], text: '' };
+        if (know.titles.length > 0) run.emit({ type: 'notice', text: `I use what I know about: ${know.titles.join(', ')}.`, details: know.text.trim() });
+        const attached = attachedText(files, seen);
         // The user hears first what the agent understood, and where it works.
-        const facts = { goal: mission.goal, folder: chat.folder, messages: chat.messages };
+        const facts = { goal: `${mission.goal}${attached}`, folder: chat.folder, messages: chat.messages };
         const isNew = isStart || message === mission.goal;
         const answer = isNew ? await opening(deps.llama, { ...facts, messages: chat.messages.slice(0, -2) }, run.abort.signal) : await answerMeanwhile(deps.llama, message, facts, run.abort.signal);
         run.emit({ type: 'answer', text: answer });
         if (isNew) mission.understood = answer;
-        const parts = isNew ? await this.handOut(mission.goal, chat.folder, run, deps) : '';
-        outcome.end = await pursue(mission, isNew ? `${first}\n\nYou told the user how you understood it: ${answer}\nStay with that until the goal is reached.${parts}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}` : first, {
+        const parts = isNew ? await this.handOut(`${mission.goal}${attached}${know.text}`, chat.folder, run, deps) : '';
+        outcome.end = await pursue(mission, isNew ? `${first}\n\nYou told the user how you understood it: ${answer}\nStay with that until the goal is reached.${attached}${know.text}${parts}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}` : `${first}${attached}`, {
         round: async (prompt) => {
           if (current.moved !== undefined) return { usedTools: false, hasMoved: true };
           const isSaved = await undo.save(`Before round ${mission.round}`).catch(() => false);
@@ -402,15 +436,39 @@ export class Missions {
           return setUp(prompt);
         },
         verify: async (summary) => {
-          const untried = hasReminded ? [] : untriedCode(chat.messages.slice(-1));
+          const own = chat.messages.slice(-1);
+          const untried = hasReminded ? [] : [...new Set([...untriedCode(own), ...hardlyTried(own)])];
           if (untried.length > 0) {
             hasReminded = true;
-            run.emit({ type: 'notice', text: `The code was not run yet, so I try it first: ${untried.join(', ')}.` });
+            run.emit({ type: 'notice', text: `I try the code with unusual input before I finish: ${untried.join(', ')}.` });
             return { reached: false, missing: tryItFirst(untried), isReminder: true };
           }
           const isKept = await undo.save(`After round ${mission.round}`).catch(() => false);
           const names = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
-          return this.verify(mission, chat, run, deps, summary, names ?? filesOf(chat.messages.slice(-1), chat.folder));
+          const changed = names ?? filesOf(own, chat.folder);
+          const invented = needsRealData(mission.goal) ? await withMadeUp(chat.folder, changed) : [];
+          if (invented.length > 0 && inventions < MOST_INVENTED) {
+            inventions++;
+            run.emit({ type: 'notice', text: `There is still made-up data in ${invented.map(({ file }) => file).join(', ')}. I replace it with real data before I finish.` });
+            return { reached: false, missing: useRealData(invented), isReminder: true };
+          }
+          if (invented.length > 0) return { reached: false, missing: useRealData(invented) };
+          const page = pageOf(mission.goal);
+          if (page && hasBrowser()) {
+            run.emit({ type: 'progress', text: `Looking at ${page}` });
+            const wrong = await wrongWithPage(mission.goal, run.abort.signal);
+            if (wrong.length > 0) {
+              run.emit({ type: 'notice', text: `I opened ${page} and it does not work yet: ${wrong.join('; ')}.` });
+              return { reached: false, missing: fixPage(page, wrong), isReminder: repairs++ < MOST_REPAIRS };
+            }
+          }
+          const untidy = hasTidied ? [] : await withTrialsLeft(chat.folder, changed);
+          if (untidy.length > 0) {
+            hasTidied = true;
+            run.emit({ type: 'notice', text: `I remove my trial lines before I finish: ${untidy.join(', ')}.` });
+            return { reached: false, missing: tidyFirst(untidy), isReminder: true };
+          }
+          return this.verify(mission, chat, run, deps, summary, changed);
         },
         takeNews: () => current.moved ?? (current.board.hasOrders(LEAD) ? current.board.newsFor(LEAD) : undefined),
         maxRounds: () => loadSettings().agents.maxRounds,
@@ -597,7 +655,7 @@ export class Missions {
     // Every tool costs a weak computer time at the start, so it only gets what it needs.
     const board = this.current?.board ?? new TeamBoard(chat.folder);
     const breather = this.current?.breather ?? new Breather();
-    const team = limit > 0 ? new TeamLead({ breather, chatId: chat.id, folder: chat.folder, run, deps, policy, limit, onOutside, onDecided, ...(canBrowse ? { browse: (who: Run) => {
+    const team = limit > 0 ? new TeamLead({ breather, chatId: chat.id, folder: chat.folder, run, deps, policy, limit, mainTokens: () => chat.contextUsed ?? 0, onOutside, onDecided, ...(canBrowse ? { browse: (who: Run) => {
       const tab = browser.tab((title, body, options, warning) => who.ask(title, body, options, warning));
       return { tools: [browserTool(tab), coinTool], close: () => tab.close() };
     } } : {}) }, undefined, board) : undefined;
@@ -608,7 +666,7 @@ export class Missions {
       switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined },
       only: ['web_search', 'web_fetch', ...(isLight ? [] : ['chat_search', 'remember', 'model_search', 'model_download', 'model_move', 'model_delete'])], ...(isLight ? { direct: [] } : {}),
     });
-    const role = { systemPrompt: mainPrompt(limit, canBrowse, isLight), tools: ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash', ...(skills?.ids.length ? ['Skill'] : [])], server, policy, isKept: true, breathe: breather.hook(run.abort.signal), onStuck: () => {
+    const role = { systemPrompt: isLight ? LOW_SPEC_AGENT : mainPrompt(limit, canBrowse), tools: ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash', ...(skills?.ids.length ? ['Skill'] : [])], server, policy, isKept: true, breathe: breather.hook(run.abort.signal), onStuck: () => {
         result.isCircling = true;
         this.current?.round?.abort.abort();
       }, ...(skills ? { skills } : {}),
@@ -633,7 +691,7 @@ export class Missions {
       });
       if (this.current) this.current.round = round;
       try {
-        await relay(query({ prompt, options: agentOptions(chat, round, deps, role) }), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined);
+        await relay(ask(prompt, agentOptions(chat, round, deps, role)), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined);
       } catch (error) {
         // Ended on purpose, because it failed too often or took too long.
         if (run.abort.signal.aborted || !round.abort.signal.aborted) throw error;

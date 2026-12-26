@@ -1,7 +1,8 @@
 import { flushSync } from 'react-dom';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MissionState } from '../shared/agents.js';
-import { MEDIA_NAMES, type EngineId } from '../shared/media.js';
+import { canRunAgent, type MissionState } from '../shared/agents.js';
+import { Abilities } from './abilities.js';
+import { MEDIA_NAMES, MEDIA_WORDS, type EngineId } from '../shared/media.js';
 import { applyEvent, snapshot } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { Icon } from './ui/Icon.js';
@@ -17,6 +18,7 @@ import { PhoneOffer } from './PhoneOffer.js';
 import { ModelMenu } from './ModelMenu.js';
 import { agentGroups, chatEntry, chatGroups, mediaOf, modelOfAgents } from './agentModels.js';
 import { SilentHint } from './SilentHint.js';
+import { ModeScene, modeAloud, type Mode } from './ModeScene.js';
 import { TurnLine } from './TurnLine.js';
 import { SpeedChip } from './SpeedChip.js';
 import { WhatsNew } from './WhatsNew.js';
@@ -306,6 +308,13 @@ export function App() {
     if (!chat) void refreshChats();
   };
 
+  /** Who listens instead of reading also has to hear that the chat makes something else now. */
+  const tellMode = (mode: Mode) => {
+    if (!hasSpoken || !status?.settings.speaker.isOn) return;
+    chooseVoice(status.settings.speaker.voice);
+    speakAside(modeAloud(mode), report);
+  };
+
   /** Sends a message whose turn has come, and shows the answer while it is written. */
   const answerNext = async (message: Waiting) => {
     const { chatId: id, text, files, isSpoken } = message;
@@ -364,6 +373,7 @@ export function App() {
         speakAnswer(said, false, report);
       }
       if (isReadAloud && event.type === 'answer') said += `\n${event.text}`;
+      if (isReadAloud && event.type === 'media') speakAside(`Your ${MEDIA_WORDS[event.kind]} is ready. Is this what you wanted?`, report);
       if (isReadAloud && event.type === 'tool' && said && !/\s$/.test(said)) said += '\n';
     };
     try {
@@ -412,6 +422,10 @@ export function App() {
     api.startModel(id).then(() => api.status()).then(setStatus, report);
   };
   const isLight = !!status && isLowSpec(status.settings);
+  // Work that already runs stays visible.
+  const hasAgents = !status || !!status.mission || canRunAgent(status.models, status.settings);
+  const can = useMemo(() => ({ agents: hasAgents, media: !isLight }), [hasAgents, isLight]);
+  if (!hasAgents && view === 'agents') setView('chat');
   const isModelWorking = !!busyChat || !!status?.mission || status?.model.state === 'starting';
   useEffect(() => setEffects(isLight, isModelWorking), [isLight, isModelWorking]);
   const media = status && status.engine !== 'chat' ? status.engine : undefined;
@@ -487,6 +501,7 @@ export function App() {
   );
 
   return (
+    <Abilities value={can}>
     <BrowserLinks value={browserLinks}>
     <CursorTrail isOn={status?.settings.cursorEffects ?? false} />
     <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
@@ -531,7 +546,8 @@ export function App() {
         onError={report}
       />
 
-      <main className="main">
+      <main className="main" data-mode={view === 'chat' ? media : undefined}>
+        {view === 'chat' && status && <ModeScene mode={media ?? 'text'} onChange={tellMode} />}
         {status && <AppWindowHint onError={report} />}
         <header className="top">
           <Button className="menu-button" aria-label="Menu" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}><Icon name="menu" /></Button>
@@ -556,7 +572,7 @@ export function App() {
           {running && (
             <Button variant="outline" className="small" onClick={() => void api.stopModel().catch(report)}>Stop model</Button>
           )}
-          {status && <SectionSwitch status={status} section={view === 'chat' || view === 'agents' ? view : undefined} onPick={pickSection} />}
+          {status && can.agents && <SectionSwitch status={status} section={view === 'chat' || view === 'agents' ? view : undefined} onPick={pickSection} />}
           <span className="grow" />
           {status && (view === 'chat' || view === 'agents') && <SpeedChip status={status} onOpen={() => openSettings('models')} />}
           {view === 'chat' && !media && (
@@ -589,9 +605,10 @@ export function App() {
               onChanged={missionChanged}
               onUsage={setMissionUsage}
               onSettings={(agents) => changeSettings({ agents })}
+              onSkills={(skills) => changeSettings({ skills })}
               onOpenSettings={() => openSettings('agents')}
               onSpoken={() => setSpoken(true)}
-              onSetFps={(animationFps) => changeSettings({ animationFps })}
+              onAppSettings={changeSettings}
               onError={report}
             />
           )}
@@ -604,7 +621,7 @@ export function App() {
             status={status}
             media={media}
             onPickModel={startModel}
-            onSetFps={(animationFps) => changeSettings({ animationFps })}
+            onSettings={changeSettings}
             onExample={setDraft}
             onError={report}
           />
@@ -624,7 +641,7 @@ export function App() {
           >
             <div ref={followEnd}>
               {chat.messages.map((m, i) => (
-                <Message key={i} message={m} chatId={chat.id} onSave={saveCreation} onMute={copyWithoutSound} />
+                <Message key={i} message={m} chatId={chat.id} isDone onSave={saveCreation} onMute={copyWithoutSound} />
               ))}
               {busyChat === chat.id && live && <Message message={live} chatId={chat.id} />}
               {isWatching && <Loader words={WORKING_WORDS} label="Working for another device" />}
@@ -662,7 +679,7 @@ export function App() {
           </div>
         )}
         {view === 'chat' && status && <SilentHint isReadAloud={status.settings.speaker.isOn} />}
-        {view === 'chat' && chat && <TurnLine status={status} id={chat.id} />}
+        {view === 'chat' && chat && <TurnLine status={status} id={chat.id} isWorking={busyChat === chat.id} />}
         {view === 'chat' && (
           <Composer
             status={status}
@@ -673,6 +690,7 @@ export function App() {
             isBusy={!!busyChat || !!status?.mission}
             onDraft={setDraft}
             onAttachments={setAttachments}
+            onSkills={(skills) => changeSettings({ skills })}
             onUpload={(files) => void upload(files)}
             onSend={(text, isSpoken) => void send(text, isSpoken)}
             onStop={() => {
@@ -688,5 +706,6 @@ export function App() {
       {view === 'chat' && chat && showFiles && <Files key={chat.id + chat.folder} chatId={chat.id} version={filesVersion} />}
     </div>
     </BrowserLinks>
+    </Abilities>
   );
 }

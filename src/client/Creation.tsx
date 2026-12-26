@@ -7,6 +7,8 @@ import { api } from './api.js';
 interface Props {
   part: Extract<MessagePart, { type: 'media' }>;
   chatId: string;
+  /** Ask whether it is what the user wanted. Not while the answer is still being made. */
+  canRate: boolean;
   /** Missing while the answer is still being made. */
   onSave?: (name: string, save: boolean) => void;
   /** Makes the same video without sound. Missing if there is one already. */
@@ -14,11 +16,18 @@ interface Props {
 }
 
 /** A picture or video in the chat. Shows the original file, asks whether to save it, and offers that on a right click too. */
-export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurred, saved }, chatId, onSave, onMute }: Props) {
+export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurred, saved, isGood }, chatId, canRate, onSave, onMute }: Props) {
   const url = `/previews/${chatId}/${encodeURIComponent(name)}`;
   const word = source ? 'screenshot' : MEDIA_WORDS[kind];
   const [isHidden, setHidden] = useState(!!isBlurred);
   const [isMuting, setMuting] = useState(false);
+  const [liked, setLiked] = useState(isGood);
+  const rate = (next: boolean) => {
+    const before = liked;
+    setLiked(next);
+    api.likeCreation(chatId, name, next).catch(() => setLiked(before));
+    if (!next) document.querySelector<HTMLElement>('.composer textarea, .composer input')?.focus();
+  };
   const menu = useRef<HTMLDivElement>(null);
   const openMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -50,6 +59,19 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
           <Button variant="outline" className="small" disabled={isMuting} onClick={() => { setMuting(true); void onMute(name).finally(() => setMuting(false)); }}>
             Also without sound
           </Button>
+        )}
+        {!source && canRate && liked === undefined && (
+          <>
+            <span>Is this what you wanted?</span>
+            <Button variant="outline" className="small" title="The app remembers how it described this and does it the same way for similar wishes" onClick={() => rate(true)}>Yes, like that</Button>
+            <Button variant="outline" className="small" onClick={() => rate(false)}>Not quite</Button>
+          </>
+        )}
+        {!source && canRate && liked !== undefined && (
+          <>
+            <span role="status">{liked ? 'Remembered for similar wishes.' : 'Write below what should be different. It is made again and remembered.'}</span>
+            <Button variant="outline" className="small" onClick={() => rate(!liked)}>{liked ? 'Not quite' : 'It is good after all'}</Button>
+          </>
         )}
         {saved === undefined && onSave && (
           <>

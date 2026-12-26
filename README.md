@@ -4,13 +4,18 @@
 
 - **A conversation that goes on:** Chat and Agents understand unclear prompts, answer, look whether something is missing, and then ask in their own words what comes next.
 - **Agents go where you say:** "go to the coding folder" is enough. They go there, prove it with what is in it, and wait for your next request.
-- **Agents work as a team:** with a model that fits on the graphics card, a main agent hands out parts to up to 5 sub-agents. You see, read and hear what everybody does.
-- **The most reliable model first:** agents start with the model that did what was asked most often. If one gets stuck, it gets a hint, and then a more reliable one goes on.
+- **Agents work as a team:** the app splits a goal into parts, and sub-agents build them at the same time. The main agent checks everything.
+- **Models with ratings:** the menus show with colours how accurate and quick each model is, how many sub-agents it can lead and how much RAM it takes. Models that are too weak cannot be chosen for agents.
+- **Pictures and videos in the menu:** choose their models in the Chat, next to those for text. The chat then changes into a photo or video mode.
+- **Your photos as help:** attach photos, videos or a folder. The app looks at them and uses them for the new picture or video.
+- **Your models, your drives:** search every kind of model on Hugging Face, download those for text, pictures and videos that run on your computer, move them to any drive or folder, and delete them into the recycle bin. Settings does it, and so do Chat and Agents when you ask.
+- **Room for your browser:** by itself, the app only takes models that leave 5 GB of 32 GB RAM free.
 - **Clear warnings:** deleting or replacing files always asks, with a warning of its own that says what could happen. It can be read aloud, and a sound plays when you are in another tab.
 - **Whose turn it is:** both sections show whether the model loads, answers, checks, waits for you or has finished.
 - **Faster browsing and graphs:** agents need about half the time on websites, follow live numbers, and hand logins to you.
 - **Skills, memory and speed:** both sections share skills from GitHub, notes about your projects and rules that you set, and show the tokens per second.
 - **On your phone:** after your first request, the app offers a QR code. Scan it and you are in, with or without a password.
+- **A greeting that knows the sky:** snow to play with on holidays, and the weather outside, if you like.
 - **A look for every device:** bold neobrutalism or Y2K on computers, as you like, glass on an iPhone or iPad, and the style of a Galaxy phone on Android.
 
 [Everything that changed](CHANGELOG.md)
@@ -161,14 +166,11 @@ The **Agents** tab works on a goal by itself, for as long as it takes. A main ag
 - **It is a conversation.** Say "go to the coding folder", and they go there, show it and ask what comes next. They say what they understood, show their steps, end
   with the result, and ask for your next request in words that fit.
 - **Critical actions always ask,** whatever you chose, with a warning of its own that says what could happen: deleting or replacing files, installing, publishing, and buttons on websites that send or buy something.
-- **How many sub-agents** work at once depends on the model. It has to fit on the graphics card completely, such as Qwen 3.5 4B with 8 GB. Then up to
-  5 work at the same time, and 2 is the default: measured on an RTX 3070, each of 4 agents writes 46 tokens per second, and each of 6 writes 35.
-  More than 2 need a larger context, because every agent needs room for its own conversation.
-  A larger model such as Qwen 4 could only take turns, so its main agent works alone.
+- **How many sub-agents** work at once depends on the model. It has to fit on the graphics card, such as Qwen 3.5 4B with 8 GB, which can lead up to 3. You set the most on the page
+  for agents. They share one model, so they hardly take more RAM. If less than 5 GB of 32 GB are free, the next one waits until another has finished. A larger model such as Qwen 4 works alone.
 - **The model of the agents** is chosen by itself. It is an accurate one that can lead the most sub-agents, and the quicker one if they are equal. The menu shows for each model how accurate it is, its speed in tok/s and
-  how many sub-agents are possible, with colours. The app also counts how your own goals end. If a model hangs or goes in circles, it gets a hint, and
-  then a more reliable one goes on, or the agents ask you. Qwen 4 works alone, so pick Qwen 3.5 4B if you want a team. The menu at the top shows the results, which models work as a team and which
-  alone, and your choice there counts for the agents only.
+  how many sub-agents are possible, with colours. how much RAM it takes. Models that failed our tests are named as too weak and cannot be chosen. The app also counts how your own goals
+  end. If a model hangs or goes in circles, it gets a hint, and then a more accurate one goes on, or the agents ask you. Your choice in the menu counts for the agents only.
 - **Your computer stays usable:** on long jobs the agents take short breaks and work about 75 percent of the time. Models use at most 75 percent of the memory of the graphics card by default.
 - **They work as a team.** The main agent can go on with its own part while the others work, ask how far they are, correct them and stop them. Every
   file belongs to one of them, and a part such as tests waits for the code it needs.
@@ -176,8 +178,8 @@ The **Agents** tab works on a goal by itself, for as long as it takes. A main ag
 - **When the goal is reached,** they suggest how to go on and rest until you write something.
 - **Several goals:** a goal that you add while they work waits in line and starts by itself.
 - **The browser** is a window of its own that you can watch. If a website needs a login or wants to see a person, the agents stop. You do it in their window and write or say "done". They never touch a login and never see your password. Some websites, and signing in with Google, refuse browsers that a program controls. The app does not get around that.
-- **A goal only counts as reached** after a second look found proof.
-- **Pictures and videos:** the main agent can make them for a goal. Everything else pauses for one to two minutes, because the models do not fit on the graphics card together.
+- **A goal only counts as reached** after a second look at the finished files. New code has to be run first, also with unusual input.
+- **Pictures and videos:** the main agent has them made by the models for this. Those cannot be agents themselves, because they only turn a description into a picture. Everything else pauses for one to two minutes, because the models do not fit on the graphics card together.
 - **Undo changes** brings the folder back to before any round, and to before a file was replaced. Replacing one of your files asks like deleting it. Files that the agents made during the same work are theirs.
 - **Trading and money:** agents may work with the official API of an exchange if you ask for it and give them a key. The app warns you about the risks and does not stop them, so read [Safety](#safety) first.
 - **Coins:** the agents know trending and new coins with market caps and price changes from the open data of [DEX Screener](https://docs.dexscreener.com), and show graphs.
@@ -245,8 +247,11 @@ compares the results, and the pages show as cards in the chat.
 
 Just ask in the chat. The app decides whether you want a text, a picture or a video, loads the right model, and asks if it is not sure.
 
-- **Reference pictures:** the app first asks whether you have one. The new picture can keep a person, a thing or a style from it.
+- **A sentence is enough.** If you like, attach photos, videos or a folder as help. The new picture can keep a person, a thing or a style from them.
+- **It looks at your photos:** with the feature "Look at photos" in Settings, Qwen 3.5 4B sees what is on them. That part is only loaded when you attach something.
+- **Videos from a photo:** write "the character walks through a forest". The app puts it into the forest first, and the video begins in motion.
 - **Your words:** the app says back what it understood, and asks if something important is open, such as which kind of crane you mean.
+- **It learns what you like:** the app asks "Is this what you wanted?". It remembers what was good, or makes it again with your correction. Similar wishes profit from both.
 - **Changes:** after a picture, write "make it night", and the app changes that picture.
 
  For each video it asks whether you want sound, and a video with sound has a button that
@@ -283,7 +288,7 @@ message box shows what comes next, and each message can be removed. **Stop** pau
 
 ![The start screen in terminal style](docs/media/terminal.webp)
 
-**Settings > General > Terminal theme** shows the whole app like a classic terminal, with animations made of text.
+On a computer, choose **Terminal** under **Settings > General > Design**. On a phone, turn on the **Terminal theme**. The whole app then looks like a classic terminal, with animations made of text.
 
 ### An app of its own
 
@@ -379,13 +384,21 @@ close programs that you do not need. The app shows how much memory is free befor
 
 ### Download a model
 
-Settings → **Download a model** searches Hugging Face for quantized models by anyone. Say what it should be good at, such as "math",
-or paste a name or link. You can also ask the chat model: "Find me a small model that is good at math."
+Settings → **Download a model** searches Hugging Face for every kind of model, and forgives typing mistakes. What runs in the app and fits
+on your computer has a Download button. For everything else it says why not.
+
+For pictures it runs Z-Image, FLUX.2 klein 4B and Stable Diffusion XL, and for videos FastWan and Wan 2.2 TI2V 5B Turbo. The app also downloads
+the parts that they need, and shows them in the menu at the top.
+
+For text, say what it should be good at, such as "math",
+or paste a name or link. You can also ask in Chat or Agents: "Find me a small model that is good at math."
 
 - Every result says **who quantized it**, links to its page, and shows the size and expected speed on your computer.
-- Only models that run in this app and can use tools are listed. Unsloth's version comes first if there is one.
+- Text models must be able to use tools. Unsloth's version comes first if there is one.
 - Each link leads to one exact version of a file. The app checks it with Hugging Face, keeps it in `.harness/model-links.json`,
-  checks it again right before the download, and compares the file's SHA-256 fingerprint afterwards.
+  checks it again right before the download, and compares the file's SHA-256 fingerprint afterwards. The list of models then shows the ID that it came from.
+- **Move** a model to another drive, where it goes into the folder `Models`, or into any folder. **Add folder** makes the app read every model in a folder for good.
+- **Delete** puts a model into the recycle bin of your computer. If the bin is too small for it, the app asks before it is gone for good.
 
 ### Low-spec mode
 
@@ -397,7 +410,7 @@ Turns itself on for computers with less than 12 GB of RAM and no graphics card o
 - **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
 - **Lighter animations** that pause while the model works.
 - Pictures and videos are off, because they need an NVIDIA card.
-- **Agents:** the main agent works alone, without sub-agents and browser. Short goals in small folders work best. What a computer cannot do is grey, and says why.
+- **Agents:** the main agent works alone, without sub-agents and browser. Short goals in small folders work best. Whatever a computer is too weak for is blocked and not shown. If you ask for it, the app says what your computer has and what is recommended.
 
 Small models answer simple questions and do short file tasks, but they make more mistakes and get lost in large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
 The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.

@@ -24,4 +24,6 @@ const WORDS: Record<Section, Record<Phase, (time: string) => string>> = {
     finished: (time) => `The agents finished in ${time} and wait for you.`, stopped: () => 'The agents stopped and wait for you.',
   },
 };
+/** The status arrives a moment later than the message was sent. Until then the last answer must not look like the current one. */
+export const turnNow = (turn: Turn, isWorking: boolean): Turn => (isWorking && (turn.phase === 'finished' || turn.phase === 'stopped') ? { ...turn, phase: 'answering' } : turn);
 export const turnText = ({ section, phase, workedMs }: Turn): string => WORDS[section][phase](lasted(workedMs));

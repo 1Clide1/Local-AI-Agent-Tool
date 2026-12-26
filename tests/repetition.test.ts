@@ -8,7 +8,7 @@ import { relay } from '../src/server/agent/agent.js';
 import { noCircles } from '../src/server/agent/noRepeats.js';
 import { repeatsItself } from '../src/server/agent/repetition.js';
 import { Run } from '../src/server/agent/run.js';
-import { sharesOf } from '../src/server/agents/helpers.js';
+import { fits, sharesOf } from '../src/server/agents/helpers.js';
 
 test('notices a model that is stuck, and leaves ordinary long texts alone', () => {
   assert.ok(repeatsItself('Let me check the file again to be sure that everything is right. '.repeat(120)));
@@ -77,7 +77,10 @@ test('a round ends with the first report, however often the model wants to repea
 });
 
 test('sub-agents share the memory for conversations, but none gets too little', () => {
-  assert.deepEqual([sharesOf(131072, 3), sharesOf(131072, 5)], [{ main: 65536, helper: 21845 }, { main: 49152, helper: 16384 }]);
-  assert.deepEqual([sharesOf(65536, 2), sharesOf(65536, 3)], [{ main: 32768, helper: 16384 }, { main: 26214, helper: 13107 }]);
-  for (const helpers of [1, 2, 3, 4, 5]) assert.ok(sharesOf(131072, helpers).main + helpers * sharesOf(131072, helpers).helper <= 131072, String(helpers));
+  // The main agent gets nearly everything, because it reads whole projects.
+  assert.deepEqual([sharesOf(131072, 3), sharesOf(65536, 2)], [{ main: 114688, helper: 21845 }, { main: 49152, helper: 16384 }]);
+  // While its conversation is short, several work at once. Later there is only room for fewer.
+  assert.deepEqual([0, 1, 2].map((working) => fits(65536, 12_000, working, 3)), [true, true, true]);
+  assert.deepEqual([0, 1, 2].map((working) => fits(65536, 30_000, working, 3)), [true, true, false]);
+  assert.equal(fits(65536, 45_000, 1, 3), false);
 });

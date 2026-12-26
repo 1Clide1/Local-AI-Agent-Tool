@@ -46,6 +46,15 @@ test('blocks commands that could ruin the computer', () => {
   ]) assert.equal(judgeCommand(command).kind, 'blocked', command);
 });
 
+test('never stops programs by a name that this app has too', () => {
+  for (const command of [
+    'taskkill /F /IM node.exe', 'taskkill //F //IM node.exe', 'taskkill /F /IM node 2>$null; npm start', 'pkill -9 node', 'pkill -f "node dist/server.js"', 'killall node',
+    'Stop-Process -Name node -Force', 'Get-Process node | Stop-Process', 'ps aux | grep node | xargs kill', 'kill $(pgrep node)', 'taskkill /IM llama-server.exe /F',
+  ]) assert.equal(judgeCommand(command).kind, 'blocked', command);
+  for (const command of ['taskkill //PID 1234 //F', 'kill 1234; node dist/server.js', 'kill $!']) assert.equal(judgeCommand(command).kind, 'risky', command);
+  assert.equal(judgeCommand('ps aux | grep node').kind, 'normal');
+});
+
 test('warns about deletes and other risky commands', () => {
   for (const command of [
     'rm notes.txt', 'del notes.txt', 'rm -rf ./dist', 'rm "C:/Users/me/a b.txt"', 'git reset --hard', 'git push', 'echo hi > a.txt',

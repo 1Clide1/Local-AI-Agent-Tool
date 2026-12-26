@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HubFile, HubModel } from '../src/server/hub/huggingFace.js';
-import { bestVersion, onePerOriginal, searchWords } from '../src/server/hub/suggest.js';
+import { bestVersion, onePerOriginal, searchWords, sizeIn } from '../src/server/hub/suggest.js';
 
 const machine = { gpuGb: 8, ramGb: 32 };
 const laptop = { gpuGb: 0, ramGb: 7, isLowSpec: true };
@@ -42,4 +42,8 @@ test('finds the words in a description that say what a model is good at', () => 
   assert.deepEqual(searchWords('something for programming in python'), ['code']);
   assert.deepEqual(searchWords('qwen coder'), ['qwen', 'code']);
   assert.deepEqual(searchWords('the best model'), []);
+});
+
+test('hears when somebody names the exact size of a model', () => {
+  assert.deepEqual(['Qwen3 0.6B', 'a 4 b model', 'llama-3.2-3b', 'good at math', 'big model'].map(sizeIn), ['0.6b', '4b', '3b', undefined, undefined]);
 });

@@ -42,6 +42,8 @@ export interface HubModel {
   license?: string;
   /** It can chat, has a place for tools in its format, runs in this app's engine, and needs no sign-in. */
   isUsable: boolean;
+  /** Its maker wants a sign-in first. */
+  isGated?: boolean;
   /** Nobody tried this type of model in the app. */
   isUntested?: boolean;
   /** Tokens that it was made to keep in mind, or 0 if unknown. */
@@ -89,6 +91,7 @@ export function parseModels(answer: unknown): HubModel[] {
     original: tagValue(tags, 'base_model:quantized:'),
     license: tagValue(tags, 'license:'),
     context: gguf?.context_length ?? 0,
+    ...(gated === false ? {} : { isGated: true }),
     ...(UNTESTED_ARCHITECTURES.has(gguf?.architecture ?? '') ? { isUntested: true } : {}),
     isUsable:
       gated === false &&
@@ -124,6 +127,13 @@ export async function listFiles(repo: string, signal?: AbortSignal, revision?: s
   return parseFiles(repo, version, JSON.parse(body));
 }
 
+/** Like `listFiles`, but also the format that whole picture models come in. It can only hold numbers, and no program. */
+export async function listMediaFiles(repo: string, signal?: AbortSignal, revision?: string): Promise<HubFile[]> {
+  const version = revision ?? (await latestRevision(repo, signal));
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/tree/${version}?recursive=true`, signal);
+  return parseFiles(repo, version, JSON.parse(body), /^(?:[\w-][\w.+-]*\/)*[\w-][\w.+-]*\.(?:gguf|safetensors)$/i);
+}
+
 /** One file of any type, for the models that this app names itself. */
 export async function lookUpFile(repo: string, path: string, signal?: AbortSignal): Promise<HubFile> {
   const folder = path.includes('/') ? `/${path.slice(0, path.lastIndexOf('/'))}` : '';
@@ -134,9 +144,9 @@ export async function lookUpFile(repo: string, path: string, signal?: AbortSigna
 }
 
 /** Keeps the model files that have a fingerprint to check the download with. */
-export function parseFiles(repo: string, revision: string, listing: unknown): HubFile[] {
+export function parseFiles(repo: string, revision: string, listing: unknown, names = FILE): HubFile[] {
   return z.array(fileSchema).parse(listing).flatMap(({ path, size, lfs }) =>
-    lfs && FILE.test(path) ? [{ path, bytes: size, sha256: lfs.oid, url: fileUrl(repo, revision, path) }] : [],
+    lfs && names.test(path) ? [{ path, bytes: size, sha256: lfs.oid, url: fileUrl(repo, revision, path) }] : [],
   );
 }
 

@@ -45,6 +45,12 @@ async function findFiles(dir: string, depth: number): Promise<string[]> {
 /** Models that stayed fully on the graphics card with a large context when they were measured. */
 const FAST_WHEN_LARGE = /gemma-4-E4B/i;
 
+/**
+ * Contexts that were measured on an RTX 3070 with 8 GB, because the estimate below is careful. Qwen 3.5 4B takes 75% of the card with 96K and
+ * writes 104 tokens per second, as with 64K. With 128K it takes 84% and writes 74.
+ */
+const MEASURED: [name: RegExp, gpuGb: number, tokens: number][] = [[/^Qwen3\.5-4B-Q4_K_M/i, 8, 98_304]];
+
 /** What the system and the engine take on the graphics card next to a model and its conversations. Measured on an RTX 3070. */
 const GPU_OVERHEAD_GB = 2.35;
 /** Tested well in long work. Larger ones cost more than half of the speed. */
@@ -64,6 +70,8 @@ export function defaultContext(model: { id: string; sizeGb: number; fitsGpu: boo
   const { id, sizeGb, fitsGpu, maxContext, bytesPerToken } = model;
   if (gpuGb === 0) return CONTEXT.min;
   if (!fitsGpu) return Math.min(SHARED_CONTEXT, maxContext);
+  const measured = MEASURED.find(([name, least]) => name.test(id) && gpuGb >= least)?.[2];
+  if (measured) return Math.min(measured, maxContext);
   if (FAST_WHEN_LARGE.test(id)) return Math.min(LARGE_CONTEXT, maxContext);
   if (!bytesPerToken) return CONTEXT.min;
   const room = Math.max(0, gpuGb * MOST_USED - GPU_OVERHEAD_GB - sizeGb) * 1024 ** 3;

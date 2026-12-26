@@ -5,6 +5,8 @@ import { checkRepo } from './huggingFace.js';
 import { rememberSource } from '../modelSources.js';
 import { modelDownloads, modelIdOf } from './modelDownloads.js';
 import { modelLinks } from './modelLinks.js';
+import type { Machine } from './speed.js';
+import { tooLarge } from './suggest.js';
 
 const GB = 1e9;
 /** Kept free on the drive. One GB is enough for small models, because laptops often have small drives. */
@@ -25,9 +27,11 @@ export const roomNeeded = (bytes: number): string => `This model needs ${((bytes
  * Checks the space and the link, and then downloads the model in the background. The file only stays if its fingerprint is
  * the one that Hugging Face gave. Returns when the download has begun. Its end is reported in `modelDownloads.status`.
  */
-export async function downloadModel(repo: string, file: string, signal?: AbortSignal): Promise<void> {
+export async function downloadModel(repo: string, file: string, machine: Machine, signal?: AbortSignal): Promise<void> {
   const parts = await modelLinks.resolve(checkRepo(repo), file, { signal, isStrict: true });
   const bytes = parts.reduce((sum, p) => sum + p.bytes, 0);
+  const problem = tooLarge(bytes, machine);
+  if (problem) throw new Error(problem);
   const free = await freeBytes();
   if (!hasRoom(bytes, free)) throw new Error(`${roomNeeded(bytes)}, and ${(free / GB).toFixed(1)} GB is free.`);
   if (modelDownloads.isBusy) throw new Error('Another model is still being downloaded.');

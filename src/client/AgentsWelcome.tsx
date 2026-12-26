@@ -2,11 +2,14 @@ import { useEffect, useState, type SyntheticEvent } from 'react';
 import { DEFAULT_AGENTS, LOW_SPEC_REASONS, MAX_HELPERS, NO_BROWSER, agentModel, betterModel, helperLimit, mostHelpers, type AgentSettings } from '../shared/agents.js';
 import { freeLimit } from '../shared/load.js';
 import { isLowSpec } from '../shared/lowSpec.js';
-import type { Status } from '../shared/types.js';
+import type { Attachment, Settings, Status } from '../shared/types.js';
 import { FINANCE_RISK } from '../shared/finance.js';
 import { Button, Details, Input, Select, Summary, TextArea } from './ui/index.js';
 import { ALWAYS_ASKS } from './AgentPermissions.js';
 import { Greeting } from './Greeting.js';
+import { AttachButtons, AttachedFiles } from './AttachBar.js';
+import { newId } from './newId.js';
+import { SkillPicker } from './SkillPicker.js';
 import { MicButton } from './MicButton.js';
 import { markSpoken } from './MissionView.js';
 import { modelOfAgents } from './agentModels.js';
@@ -25,16 +28,14 @@ function Abilities({ status }: { status: Status }) {
   return (
     <ul className="abilities">
       {helpers === 0
-        ? <><li><b>1 main agent.</b> It works alone, one step after another{model ? <>, with {model.id}</> : ''}.</li><li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li></>
+        ? <><li><b>1 main agent.</b> It works alone, one step after another{model ? <>, with {model.id}</> : ''}.</li>{!isLight && <li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li>}</>
         : <li><b>1 main agent and up to {helpers} sub-agents, all working at the same time,</b> with {model?.id}. The main agent hands out the parts, corrects and checks them. Settings goes up to {MAX_HELPERS}.</li>}
       {better && <li>If they get stuck or work for more than 10 minutes without a result, <b>{better.id} takes over</b>, because it was right more often in tests.</li>}
       <li><b>Files, commands and web research</b>{isLight ? ' for short goals in small folders.' : ', also for hours.'}</li>
-      <li>{isLight || !status.hasBrowser ? <Unavailable reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a Chrome window that you can watch.</>}</li>
-      <li>
-        {isLight
-          ? <Unavailable reason={LOW_SPEC_REASONS.media}><b>Making pictures and videos</b></Unavailable>
-          : hasMedia ? <><b>Pictures and videos,</b> one at a time. The agents pause for one to two minutes meanwhile.</> : <span className="muted"><b>Pictures and videos:</b> download their models in Settings first.</span>}
-      </li>
+      {!isLight && <li>{!status.hasBrowser ? <Unavailable reason={NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a Chrome window that you can watch.</>}</li>}
+      {!isLight && <li>
+        {hasMedia ? <><b>Pictures and videos,</b> one at a time. The agents pause for one to two minutes meanwhile.</> : <span className="muted"><b>Pictures and videos:</b> download their models in Settings first.</span>}
+      </li>}
     </ul>
   );
 }
@@ -94,17 +95,22 @@ interface Props {
   onStarted: (id: string) => void;
   onSpoken: () => void;
   onOpenSettings: () => void;
-  onSetFps: (fps: number) => void;
+  onSettings: (change: Partial<Settings>) => void;
   onAgents: (agents: AgentSettings) => void;
+  onSkills: (skills: Settings['skills']) => void;
   onError: (e: Error) => void;
 }
 
 /** Takes a new goal. The first time with an explanation, and later with the usual greeting. */
-export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSetFps, onAgents, onError }: Props) {
+export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSettings, onAgents, onSkills, onError }: Props) {
   const [goal, setGoal] = useState('');
   const [folder, setFolder] = useState(status.defaultFolder);
   const [check, setCheck] = useState('');
   const [isBusy, setBusy] = useState(false);
+  /** The new agents get this ID, so that files can be added before they start. */
+  const [id] = useState(newId);
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const attach = (picked: File[]) => picked.forEach((file) => void api.uploadForAgents(id, file).then((saved) => setFiles((list) => [...list.filter((x) => x.path !== saved.path), saved]), onError));
   const [isFirst] = useState(() => localStorage.getItem(VISITS) === null);
   useEffect(() => localStorage.setItem(VISITS, 'yes'), []);
   const { settings } = status;
@@ -119,7 +125,7 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
   /** A folder that the goal names is found on the way. The agents go there, and show that they did. */
   const start = (text: string) => {
     setBusy(true);
-    api.startAgents({ goal: text, folder, check }).then((chat) => onStarted(chat.id), onError).finally(() => setBusy(false));
+    api.startAgents({ goal: text, folder, check, id, attachments: files }).then((chat) => onStarted(chat.id), onError).finally(() => setBusy(false));
   };
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
@@ -136,7 +142,7 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
     <section className="agents-start">
       {isFirst ? <h1>What should your agents work on?</h1> : (
         <div className="agents-hello">
-          <Greeting isAnimated={settings.holidayAnimations} isTerminal={settings.terminalStyle} fps={settings.animationFps} onSetFps={onSetFps} />
+          <Greeting settings={settings} onSettings={onSettings} />
         </div>
       )}
       <p className="muted">
@@ -151,7 +157,8 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
               <span className="small muted">{detail}</span>
             </Button>
           );
-          return (isLight || !status.hasBrowser) && needsBrowser ? <Unavailable key={title} reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}>{card}</Unavailable> : <span key={title}>{card}</span>;
+          if (isLight && needsBrowser) return null;
+          return !status.hasBrowser && needsBrowser ? <Unavailable key={title} reason={NO_BROWSER}>{card}</Unavailable> : <span key={title}>{card}</span>;
         })}
       </div>
       <form className="goal" onSubmit={submit}>
@@ -168,16 +175,19 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
           <Input type="text" value={check} maxLength={500} placeholder="For example: npm test" onChange={(e) => setCheck(e.target.value)} />
           <span className="small muted">The goal only counts as reached when this succeeds.</span>
         </label>
-        <label className="team-size">
+        {!isLight && <label className="team-size">
           <span>Sub-agents at most <span className="muted">{most > 0 ? `(up to ${most} with this model)` : '(none with this model)'}</span></span>
           <Select value={helpers} disabled={most === 0 || !!status.mission} onChange={(e) => onAgents({ ...settings.agents, helpers: Number(e.target.value) })}>
             {Array.from({ length: most + 1 }, (_, n) => <option key={n} value={n}>{n === 0 ? '0, only the main agent' : n}</option>)}
           </Select>
           <span className="small muted">They share one model. Fewer work at once if less than {freeLimit(settings.computer?.ramGb ?? status.ram.totalGb)} GB of RAM are free.</span>
-        </label>
+        </label>}
+        <AttachedFiles files={files} onChange={setFiles} />
         <div className="start-row">
           <Button variant="primary" disabled={isBusy || !isReady || !goal.trim()}>{isBusy ? (mustLoad && !status.mission ? 'Loading their model…' : 'Starting…') : status.mission ? 'Add to the line' : 'Start the agents'}</Button>
           {status.speech && settings.voice && <MicButton onText={onSaid} onError={onError} />}
+          <AttachButtons onFiles={attach} />
+          <SkillPicker skills={settings.skills} kinds={isLowSpec(settings) ? ['text'] : ['text', 'image', 'video']} onChange={onSkills} onError={onError} />
         </div>
         {isReady && status.mission && <p className="small muted">Other agents are working. This goal gets its own main agent and sub-agents, and starts as soon as they are done.</p>}
         {!isReady && <p className="small muted">{status.model.state === 'starting' ? 'The model is still loading.' : 'Start a chat model first, at the top.'}</p>}

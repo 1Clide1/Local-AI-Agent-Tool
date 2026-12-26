@@ -25,8 +25,10 @@ export class ChatStore {
     this.bin = path.join(dir, 'recycle-bin');
   }
 
-  async create(folder: string): Promise<Chat> {
-    const chat: Chat = { id: randomUUID(), title: 'New chat', folder, updatedAt: this.now(), messages: [] };
+  /** `id` is only given for agents that got files before they started. */
+  async create(folder: string, id: string = randomUUID()): Promise<Chat> {
+    if (await this.get(id)) throw new Error('This has started already');
+    const chat: Chat = { id, title: 'New chat', folder, updatedAt: this.now(), messages: [] };
     await this.save(chat);
     return chat;
   }

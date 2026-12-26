@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { LOW_SPEC_REASONS } from '../shared/agents.js';
+import { useContext, useState } from 'react';
+import { Abilities } from './abilities.js';
 import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import { toError } from '../shared/errors.js';
 import { isLowSpec, isWeak } from '../shared/lowSpec.js';
@@ -20,8 +20,8 @@ import { NotificationField } from './NotificationField.js';
 import { RecentModels } from './RecentModels.js';
 import { SetupField } from './Setup.js';
 import { SkillsField } from './SkillsField.js';
-import { Unavailable } from './Unavailable.js';
 import { VoiceFields } from './VoiceFields.js';
+import { PlacePicker } from './WeatherOffer.js';
 import { api } from './api.js';
 import { DesignField } from './DesignField.js';
 import { deviceName, isOnThisComputer } from './device.js';
@@ -108,10 +108,33 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
       <label className="field">
         <span>
           Welcome animations
-          <p className="small muted">Holidays have their own greeting and moving pictures. On other days, ten quiet animations take turns.</p>
+          <p className="small muted">Moving pictures behind the greeting.</p>
         </span>
         <Check type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
       </label>
+      {settings.holidayAnimations && (
+        <label className="field">
+          <span>
+            Which animation
+            <p className="small muted">The new snow stays on the message box. Move the mouse through it to roll snowballs or to throw it off.</p>
+          </span>
+          <Select value={settings.welcomeScene} onChange={(e) => save({ welcomeScene: e.target.value as Settings['welcomeScene'] })}>
+            <option value="auto">Automatic: holidays, then the weather</option>
+            <option value="snow">Snow to play with</option>
+            <option value="holiday">Holiday pictures (the original)</option>
+            <option value="weather">The weather outside</option>
+            <option value="calm">Quiet cubes</option>
+          </Select>
+        </label>
+      )}
+      <div className="field stack">
+        <span>
+          Weather in the greeting
+          <p className="small muted">{settings.weather.isOn ? `On${settings.weather.place ? ` for ${settings.weather.place}` : ' for where you are'}. ` : 'Off. '}Only a rough place goes to the weather service. Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</p>
+        </span>
+        <PlacePicker choice={settings.weather} onChange={(weather) => save({ weather })} />
+        {settings.weather.isOn && <Button variant="outline" className="small" onClick={() => save({ weather: { isOn: false, isAsked: true } })}>Turn off and forget the place</Button>}
+      </div>
       {settings.holidayAnimations && (
         <label className="field">
           <span>
@@ -139,6 +162,7 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
 }
 
 function ChatFields({ status, settings, save, onError }: FieldsProps) {
+  const can = useContext(Abilities);
   const allowTime = settings.allowMinutes === 0 ? 'Off' : formatMinutes(settings.allowMinutes);
   const model = status.models.find((m) => m.id === ((status.engine === 'chat' ? status.model.id : undefined) ?? settings.lastModel)) ?? status.models[0];
   const pictures = (
@@ -181,11 +205,11 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           </Select>
         </label>
       ))}
-      {isLowSpec(settings) ? <Unavailable reason={LOW_SPEC_REASONS.media}>{pictures}</Unavailable> : pictures}
+      {!isLowSpec(settings) && pictures}
       <label className="field">
         <span>
           Reason before answering
-          <p className="small muted">Better on hard tasks, but answers take longer. Also counts for agents.</p>
+          <p className="small muted">Better on hard tasks, but answers take longer.{can.agents && ' Also counts for agents.'}</p>
         </span>
         <Check type="checkbox" checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
       </label>
@@ -199,6 +223,7 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
         </span>
         <Check type="checkbox" checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
       </label>
+      {!isLowSpec(settings) && <>
       <label className="field">
         <span>
           Understand my words for pictures
@@ -220,6 +245,7 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
         </span>
         <Check type="checkbox" checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
       </label>
+      </>}
       <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
     </>
   );
@@ -245,18 +271,20 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
     });
   };
   const fields = { status, settings, save, onError };
+  const can = useContext(Abilities);
+  const sections = SECTIONS.filter(({ id }) => id !== 'agents' || can.agents);
   return (
     <section className="page">
       <h1>Settings</h1>
       <div className="settings-tabs" role="tablist" aria-label="Sections of the settings">
-        {SECTIONS.map(({ id, label }) => (
+        {sections.map(({ id, label }) => (
           <Button key={id} role="tab" aria-selected={section === id} className="small" onClick={() => onSection(id)}>{label}</Button>
         ))}
       </div>
       <div role="tabpanel" aria-label={SECTIONS.find((s) => s.id === section)?.label}>
         {section === 'general' && <GeneralFields {...fields} onPlayIntro={onPlayIntro} />}
         {section === 'chat' && <ChatFields {...fields} />}
-        {section === 'agents' && <AgentsField agents={settings.agents} status={status} isLowSpec={isLowSpec(settings)} onChange={(agents) => save({ agents })} onError={onError} />}
+        {section === 'agents' && can.agents && <AgentsField agents={settings.agents} status={status} isLowSpec={isLowSpec(settings)} onChange={(agents) => save({ agents })} onError={onError} />}
         {section === 'voice' && <VoiceFields status={status} settings={settings} onChange={save} onError={onError} />}
         {section === 'models' && (
           <>

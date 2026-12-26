@@ -11,7 +11,8 @@ export interface Reliability {
 const MEASURED: [name: RegExp, result: Reliability][] = [
   [/^Qwen4-35B/i, { right: 10, of: 10 }],
   [/^Qwen3\.5-9B/i, { right: 10, of: 10 }],
-  [/^Qwen3\.5-4B/i, { right: 20, of: 20 }],
+  [/^Qwen3\.5-4B/i, { right: 19, of: 20 }],
+  [/^Inkling-2-Mini/i, { right: 9, of: 10 }],
   [/^Llama-3\.2-3B/i, { right: 2, of: 10 }],
 ];
 

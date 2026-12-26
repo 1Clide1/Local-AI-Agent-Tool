@@ -1,7 +1,7 @@
 import { isLowSpec } from './lowSpec.js';
 import { leavesRam } from './load.js';
 import { ENOUGH, accuracyOf, chanceOf } from './reliability.js';
-import type { ModelInfo, Settings } from './types.js';
+import type { Attachment, ModelInfo, Settings } from './types.js';
 
 /** What the agents of agents mode may do. Each can be asked for, allowed for good, or turned off. */
 export type AgentAction = 'read' | 'files' | 'commands' | 'web' | 'browser' | 'media';
@@ -115,6 +115,15 @@ const isAccurate = ({ reliability: { right, of } }: Proven): boolean => of >= EN
 /** Got too much wrong in enough tests, or cannot use tools at all. Such a model would only cost the user time as an agent. */
 export const isTooWeak = ({ reliability, canUseTools }: Pick<Proven, 'reliability' | 'canUseTools'>): boolean => !canUseTools || accuracyOf(reliability).tone === 'poor';
 
+/** A model may take this much of the RAM of a weak computer. What is known about RAM elsewhere was measured on a strong one. */
+const MOST_WEAK_RAM = 0.4;
+/**
+ * Whether the Agents section is there at all. Weak computers only have it with a model that can lead one agent: accurate enough, not slow, and
+ * small enough to leave RAM. Otherwise a goal would take hours and end in nothing.
+ */
+export const canRunAgent = (models: Proven[], settings: Machine): boolean =>
+  !isLowSpec(settings) || models.some((m) => !isTooWeak(m) && m.speed !== 'slow' && m.sizeGb <= (settings.computer?.ramGb ?? Infinity) * MOST_WEAK_RAM);
+
 /**
  * The model of the agents: the one that the user chose, or else, of those that are accurate, the one that can lead the most
  * sub-agents, and the quicker one if they are equal. If there is none, the most accurate one works, alone if it has to.
@@ -125,12 +134,17 @@ export function agentModel<T extends Proven>(models: T[], settings: Machine & { 
   return models.find((m) => m.id === settings.agents.model && !isTooWeak(m)) ?? teams[0] ?? byReliability(able, settings)[0];
 }
 
-/** A model that is more reliable than the one that got stuck. */
-export function betterModel<T extends Proven>(models: T[], current: string | undefined, settings: Pick<Settings, 'computer'>): T | undefined {
+/** A conversation may fill this much of the context of a model that takes it over. It needs the rest to work. */
+const MOST_TAKEN_OVER = 0.5;
+/**
+ * A model that is more reliable than the one that got stuck, and that has room for the conversation so far. One that remembers less would
+ * only summarise all the time.
+ */
+export function betterModel<T extends Proven>(models: T[], current: string | undefined, settings: Pick<Settings, 'computer'>, usedTokens = 0): T | undefined {
   const now = models.find((m) => m.id === current);
   if (!now) return undefined;
   // One that would take the RAM from other programs is the choice of the user.
-  return usable(models, settings).filter((m) => leavesRam(m, settings.computer) && chanceOf(m.reliability) > chanceOf(now.reliability)).toSorted((a, b) => chanceOf(b.reliability) - chanceOf(a.reliability))[0];
+  return usable(models, settings).filter((m) => leavesRam(m, settings.computer) && usedTokens <= m.defaultContext * MOST_TAKEN_OVER && chanceOf(m.reliability) > chanceOf(now.reliability)).toSorted((a, b) => chanceOf(b.reliability) - chanceOf(a.reliability))[0];
 }
 
 /** Only text can be shown for a mission that ended, so the state says what the user can do now. */
@@ -161,6 +175,8 @@ export interface Mission {
   followUp?: string;
   /** Where the agents went for this request, to say before the work starts. */
   proof?: string;
+  /** Files that came with the latest request. The agents have not heard of them yet. */
+  attached?: Attachment[];
   /** How long the agents have worked on it, without the time in between. */
   workedMs?: number;
 }

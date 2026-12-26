@@ -1,23 +1,34 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { MediaChoice, MediaKind, MediaSettings, Shape } from '../../shared/media.js';
-import { ffmpegPath, mediaServerPath } from '../config.js';
+import type { MediaChoice, MediaFamily, MediaKind, MediaModelId, MediaSettings, Shape } from '../../shared/media.js';
+import { isLowSpec } from '../../shared/lowSpec.js';
+import { ffmpegPath, loadSettings, mediaServerPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { modelDirs } from '../modelFolders.js';
 import { must } from '../../shared/must.js';
 import type { SkillKind } from '../../shared/skillKind.js';
+import { RECIPES, addedModels, type AddedModel } from './addedModels.js';
 
-/** Video has two models: a quick one, and one that makes the sound together with the picture. */
-export type MediaModel = 'image' | 'reference' | 'silentVideo' | 'soundVideo';
+/** Video has two families: a quick one, and one that makes the sound together with the picture. */
+export type MediaModel = MediaModelId;
+
+const addedOf = (model: MediaModel): AddedModel | undefined => (model.startsWith('hub:') ? addedModels().find(({ id }) => id === model) : undefined);
+const isFamily = (model: MediaModel): model is MediaFamily => model in FILES;
+/** The family decides which files belong to a model, and what it can make. */
+export function familyOf(model: MediaModel): MediaFamily {
+  if (isFamily(model)) return model;
+  return RECIPES[must(addedOf(model), 'picture or video model').recipe].family;
+}
+export const kindOf = (family: MediaFamily): MediaKind => (family === 'silentVideo' || family === 'soundVideo' ? 'video' : 'image');
 
 /** A file can be on any drive that the user moved models to. */
-function locate(file: string): string {
+export function locate(file: string): string {
   const places = modelDirs().map((dir) => path.join(dir, MEDIA_FOLDER, file));
   return must(places.find((place) => existsSync(place)) ?? places[0], 'models folder');
 }
 
 /** Command line options and the file each one needs. */
-const FILES: Record<MediaModel, Record<string, string>> = {
+const FILES: Record<MediaFamily, Record<string, string>> = {
   image: {
     '--diffusion-model': 'z-image-turbo-Q6_K.gguf',
     '--llm': 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
@@ -29,6 +40,8 @@ const FILES: Record<MediaModel, Record<string, string>> = {
     '--llm': 'Qwen3-4B-Q4_K_M.gguf',
     '--vae': 'flux2-vae.safetensors',
   },
+  // The model file holds everything else. Its own decoder makes black pictures in half precision, this one does not.
+  sdxl: { '--vae': 'sdxl_vae.safetensors' },
   silentVideo: {
     '--diffusion-model': 'fastwan_ti2v_5b_q8_0.gguf',
     '--t5xxl': 'umt5-xxl-encoder-Q5_K_M.gguf',
@@ -43,71 +56,125 @@ const FILES: Record<MediaModel, Record<string, string>> = {
   },
 };
 
+/** The option for the file that the model is named after. */
+const mainOf = (family: MediaFamily): string => (family === 'sdxl' ? '--model' : '--diffusion-model');
+/** A model that was added brings its main file and shares the others with the app's own model of the same family. */
+function filesOf(model: MediaModel): Record<string, string> {
+  const added = addedOf(model);
+  return { ...FILES[familyOf(model)], ...(added ? { [mainOf(familyOf(model))]: added.file } : {}) };
+}
+
 const CHOICES: MediaChoice[] = [
   { id: 'image', kind: 'image', name: 'Z-Image Turbo', detail: 'Pictures in about 15 seconds. With a reference picture, FLUX.2 klein takes over if it is installed.' },
   { id: 'silentVideo', kind: 'video', name: 'FastWan 2.2', detail: 'Videos of a few seconds without sound, in about 2 minutes.' },
   { id: 'soundVideo', kind: 'video', name: 'LTX-2.3', detail: 'Videos of a few seconds with sound, in about 3 minutes.' },
 ];
-/** What the user can choose in the chat. */
-export const mediaChoices = (): MediaChoice[] => CHOICES.filter(({ id }) => isModelInstalled(id));
+/** What the user can choose in the chat. Nothing on a weak computer, so everything that needs these models is blocked there. */
+export const mediaChoices = (): MediaChoice[] => (isLowSpec(loadSettings()) ? [] : [
+  ...CHOICES,
+  ...addedModels().map(({ id, name, recipe, repo }): MediaChoice => ({ id, name, kind: kindOf(RECIPES[recipe].family), detail: `${RECIPES[recipe].detail} From ${repo}.` })),
+]).filter(({ id }) => isModelInstalled(id));
+/** Whether a model was made for sexual content. */
+export const isMature = (model: MediaModel): boolean => addedOf(model)?.isMature ?? false;
+/** What makes pictures or videos if the user picked nothing. The app's own models come first, and never one for sexual content. */
+export const usualModel = (kind: MediaKind): MediaModel | undefined => mediaChoices().find((choice) => choice.kind === kind && !isMature(choice.id))?.id;
 
-export const MODEL_NAMES: Record<MediaModel, string> = { image: 'Z-Image Turbo', reference: 'FLUX.2 klein', silentVideo: 'FastWan 2.2', soundVideo: 'LTX-2.3' };
+export const MODEL_NAMES: Record<MediaFamily, string> = { image: 'Z-Image Turbo', reference: 'FLUX.2 klein', sdxl: 'Parts for Stable Diffusion XL', silentVideo: 'FastWan 2.2', soundVideo: 'LTX-2.3' };
 
-/** The files of a model that are on this computer. */
+export const nameOf = (model: MediaModel): string => (isFamily(model) ? MODEL_NAMES[model] : addedOf(model)?.name ?? 'the added model');
+
+/** The files of a model that are on this computer and go with it when it is moved or deleted. What another model needs too stays. */
 export function modelFiles(model: MediaModel): string[] {
-  return Object.values(FILES[model]).map(locate).filter((file) => existsSync(file));
+  const added = addedOf(model);
+  const isNeeded = !added && addedModels().some(({ recipe, file }) => RECIPES[recipe].family === model && existsSync(locate(file)));
+  const files = filesOf(model);
+  return (added || isNeeded ? [files[mainOf(familyOf(model))] ?? ''] : Object.values(files)).filter(Boolean).map(locate).filter((file) => existsSync(file));
 }
 
 /** Command line for a model. Keeps the graphics card free for the part that is working. */
 export function modelArgs(model: MediaModel): string[] {
-  const files = Object.entries(FILES[model]).flatMap(([option, file]) => [option, locate(file)]);
+  const files = Object.entries(filesOf(model)).flatMap(([option, file]) => [option, locate(file)]);
   // Keeps the parts that are not in use in RAM. All parts together do not fit on an 8 GB card.
   const memory = ['--offload-to-cpu'];
   // This model is so large that its text reader has to stay on the disk until it is needed.
-  if (model === 'soundVideo') memory.push('--params-backend', 'te=disk');
+  // Its files are not quantized, so the engine does that while it loads them.
+  if (familyOf(model) === 'sdxl') memory.push('--type', 'q8_0');
+  if (familyOf(model) === 'soundVideo') memory.push('--params-backend', 'te=disk');
   return [...files, ...memory];
 }
 
 /** Whether the engine and every file of a model are on this computer. */
 export function isModelInstalled(model: MediaModel): boolean {
   // FFmpeg turns the engine's videos into files that browsers can play.
-  if (model !== 'image' && model !== 'reference' && !existsSync(ffmpegPath())) return false;
-  return existsSync(mediaServerPath()) && Object.values(FILES[model]).every((file) => existsSync(locate(file)));
+  if (kindOf(familyOf(model)) === 'video' && !existsSync(ffmpegPath())) return false;
+  return existsSync(mediaServerPath()) && Object.values(filesOf(model)).every((file) => existsSync(locate(file)));
 }
 
 export function isInstalled(kind: MediaKind): boolean {
-  return kind === 'image' ? isModelInstalled('image') : isModelInstalled('silentVideo') || isModelInstalled('soundVideo');
+  return mediaChoices().some((choice) => choice.kind === kind);
 }
 
 const IMAGE_SIZES: Record<Shape, [number, number]> = { square: [1024, 1024], wide: [1216, 832], tall: [832, 1216] };
 const VIDEO_SIZES: Record<'silentVideo' | 'soundVideo', [number, number]> = { silentVideo: [832, 480], soundVideo: [768, 512] };
 
+const FPS = { silentVideo: 16, soundVideo: 24 };
+/** A video from a photo needs a second to change from the photo and to get going, as measured. This many frames are made in addition and cut off. The models want multiples of 4 and 8. */
+const START_FRAMES = { silentVideo: 16, soundVideo: 24 };
+/** How much to cut off at the beginning of a video from a photo, in seconds, so that it begins in motion. */
+export function startSeconds(model: MediaModel): number {
+  const family = familyOf(model) === 'soundVideo' ? 'soundVideo' : 'silentVideo';
+  return START_FRAMES[family] / FPS[family];
+}
+
+/** A picture with exactly the shape of a video, only larger. The engine wants multiples of 16. */
+export function firstPictureSize(model: MediaModel, shape: Exclude<Shape, 'square'>): [width: number, height: number] {
+  const [long, short] = VIDEO_SIZES[familyOf(model) === 'soundVideo' ? 'soundVideo' : 'silentVideo'].map((side) => side * 1.5) as [number, number];
+  return shape === 'wide' ? [long, short] : [short, long];
+}
+
+/** How much a picture may change from the one it starts with, from 0 to 1. */
+const KEEPS_COMPOSITION = 0.65;
+
 /** The request for one picture or video. All models are distilled, so their steps and guidance are fixed. */
 export function mediaRequest(model: MediaModel, prompt: string, settings: MediaSettings, references: Buffer[] = []): Record<string, unknown> {
-  const guidance = { txt_cfg: 1 };
-  if (model === 'image') {
-    const [width, height] = IMAGE_SIZES[settings.image.shape];
-    return { prompt, width, height, seed: -1, sample_params: { sample_steps: 8, guidance }, output_format: 'png' };
+  const added = addedOf(model);
+  const recipe = added && RECIPES[added.recipe];
+  const [first] = references;
+  // The first picture is where it starts: a picture keeps its composition and colours, and a video begins with it.
+  const start = first ? { init_image: first.toString('base64') } : {};
+  const startPicture = first ? { ...start, strength: KEEPS_COMPOSITION } : {};
+  const family = familyOf(model);
+  const guidance = { txt_cfg: recipe?.guidance ?? 1 };
+  if (family === 'image') {
+    const [width, height] = settings.image.size ?? IMAGE_SIZES[settings.image.shape];
+    return { prompt, ...startPicture, width, height, seed: -1, sample_params: { sample_steps: recipe?.steps ?? 8, guidance }, output_format: 'png' };
   }
-  if (model === 'reference') {
-    const [width, height] = IMAGE_SIZES[settings.image.shape];
+  if (family === 'sdxl') {
+    const [width, height] = settings.image.size ?? IMAGE_SIZES[settings.image.shape];
+    return { prompt, ...startPicture, width, height, seed: -1, sample_params: { sample_method: 'dpm++2m', scheduler: 'karras', sample_steps: RECIPES.sdxl.steps, guidance }, vae_tiling_params: { enabled: true, tile_size_w: 512, tile_size_h: 512 }, output_format: 'png' };
+  }
+  if (family === 'reference') {
+    const [width, height] = settings.image.size ?? IMAGE_SIZES[settings.image.shape];
     return { prompt, width, height, seed: -1, ref_images: references.map((image) => image.toString('base64')), sample_params: { sample_method: 'euler', sample_steps: 4, guidance }, output_format: 'png' };
   }
   const { shape, seconds } = settings.video;
-  const [long, short] = VIDEO_SIZES[model];
+  const [long, short] = VIDEO_SIZES[family];
   const [width, height] = shape === 'wide' ? [long, short] : [short, long];
-  const fps = model === 'soundVideo' ? 24 : 16;
+  const fps = FPS[family];
   const sampling =
-    model === 'soundVideo'
+    family === 'soundVideo'
       ? { sample_method: 'euler', sample_steps: 8, guidance }
+      : added?.recipe === 'wanTurbo'
+        ? { sample_method: 'euler', sample_steps: RECIPES.wanTurbo.steps, flow_shift: 5, guidance }
       : // The schedule FastWan was trained with.
         { sample_method: 'lcm', sample_steps: 3, custom_sigmas: [1, 0.757, 0.522, 0], guidance };
   return {
     prompt,
+    ...start,
     width,
     height,
     seed: -1,
-    video_frames: seconds * fps + 1,
+    video_frames: seconds * fps + 1 + (first ? START_FRAMES[family] : 0),
     fps,
     sample_params: sampling,
     // Decoding a whole video at once does not fit on an 8 GB card.
@@ -126,6 +193,6 @@ export function readerFile(): string | undefined {
 /** What the installed models can make. A skill for pictures only helps where pictures can be made. */
 export const usableKinds = (): SkillKind[] => [
   'text',
-  ...(isModelInstalled('image') ? ['image' as const] : []),
-  ...(isModelInstalled('silentVideo') || isModelInstalled('soundVideo') ? ['video' as const] : []),
+  ...(isInstalled('image') ? ['image' as const] : []),
+  ...(isInstalled('video') ? ['video' as const] : []),
 ];

@@ -47,6 +47,8 @@ export class AgentPolicy {
   readonly ownFiles = new OwnFiles();
   /** Keeps copies of files before they are replaced, so that nothing is lost. */
   keepCopies?: (files: string[]) => Promise<boolean>;
+  /** How often agents were corrected because they were about to work outside of the chosen folder. */
+  strays = 0;
   /** A website tried to give orders. From then on, every action asks. */
   isWary = false;
   /** Kinds of actions that the user allowed until the work ends. */

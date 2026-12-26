@@ -1,4 +1,5 @@
 import { DEFAULT_HELPERS, LOW_SPEC_REASONS, agentModel, canWorkTogether, isTooWeak, mostHelpers, type AgentSettings } from '../shared/agents.js';
+import { isLowSpec } from '../shared/lowSpec.js';
 import type { Status } from '../shared/types.js';
 import { Select } from './ui/index.js';
 import { Unavailable } from './Unavailable.js';
@@ -16,16 +17,17 @@ export function TeamField({ agents, status, onChange }: Props) {
   const model = agentModel(models, { ...settings, agents }) ?? models.find((m) => m.id === (status.model.id ?? settings.lastModel));
   const most = model ? mostHelpers(settings, model) : 0;
   const isTeam = canWorkTogether(settings, model);
+  const isLight = isLowSpec(settings);
   return (
     <>
       <label className="field">
         <span>
           Model of the agents
-          <p className="small muted">Your chat keeps its own model. Automatic takes an accurate one that can lead the most sub-agents, and the quicker one if they are equal.</p>
+          <p className="small muted">Your chat keeps its own model. {isLight ? 'Automatic takes the most accurate one that runs well here.' : 'Automatic takes an accurate one that can lead the most sub-agents, and the quicker one if they are equal.'}</p>
         </span>
         <Select value={models.some((m) => m.id === agents.model) ? agents.model : ''} disabled={!!status.mission} onChange={(e) => onChange({ ...agents, model: e.target.value || undefined })}>
           <option value="">Automatic{automatic ? `: ${automatic.id}` : ': the model of your chat'}</option>
-          {models.filter((m) => !isTooWeak(m)).map((m) => <option key={m.id} value={m.id}>{m.id} · {canWorkTogether(settings, m) ? `0 to ${mostHelpers(settings, m)} sub-agents` : '0 sub-agents'}, {m.tokensPerSecond} tok/s</option>)}
+          {models.filter((m) => !isTooWeak(m)).map((m) => <option key={m.id} value={m.id}>{m.id} · {isLight ? '' : canWorkTogether(settings, m) ? `0 to ${mostHelpers(settings, m)} sub-agents, ` : '0 sub-agents, '}{m.tokensPerSecond} tok/s</option>)}
         </Select>
       </label>
       {isTeam ? (
@@ -38,7 +40,7 @@ export function TeamField({ agents, status, onChange }: Props) {
             {Array.from({ length: most + 1 }, (_, n) => <option key={n} value={n}>{n === 0 ? 'None, only the main agent' : `Up to ${n}${n === DEFAULT_HELPERS ? ' (recommended)' : ''}`}</option>)}
           </Select>
         </label>
-      ) : <Unavailable reason={LOW_SPEC_REASONS.helpers}><span className="field"><span>Sub-agents<span className="small muted"> The main agent works alone{model ? ` with ${model.id}` : ''}.</span></span></span></Unavailable>}
+      ) : isLight ? null : <Unavailable reason={LOW_SPEC_REASONS.helpers}><span className="field"><span>Sub-agents<span className="small muted"> The main agent works alone{model ? ` with ${model.id}` : ''}.</span></span></span></Unavailable>}
     </>
   );
 }

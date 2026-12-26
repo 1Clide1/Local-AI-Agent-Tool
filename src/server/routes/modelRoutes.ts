@@ -8,8 +8,11 @@ import { MODELS_DIR } from '../config.js';
 import type { Engines } from '../engines.js';
 import { HttpError } from '../httpError.js';
 import { downloadModel } from '../hub/downloadModel.js';
+import { downloadMediaModel, findMedia, whyNoMedia } from '../hub/findMedia.js';
+import { checkRepo } from '../hub/huggingFace.js';
 import { modelDownloads, modelIdOf } from '../hub/modelDownloads.js';
-import { findModels, whyNothing } from '../hub/suggest.js';
+import { searchAny } from '../hub/searchAny.js';
+import { findModels, largestGb, whyNothing } from '../hub/suggest.js';
 import type { Model } from '../llama/models.js';
 import { forgetModelsDir, rememberModelsDir } from '../modelFolders.js';
 import { moveModel } from '../moveModel.js';
@@ -50,19 +53,37 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
   /** Quantized models on Hugging Face that run on this computer. Without words, the ones that the app recommends. */
   app.get('/api/models/search', async (req, res) => {
-    const { q, atLeast } = z.object({ q: z.string().max(200).default(''), atLeast: z.coerce.number().min(0).max(1000).default(0) }).parse(req.query);
+    const { q, atLeast, kind } = z.object({ kind: z.enum(['any', 'chat', 'image', 'video']).default('chat'), q: z.string().max(200).default(''), atLeast: z.coerce.number().min(0).max(1000).default(0) }).parse(req.query);
     const machine = await readMachine();
     if (atLeast > 0) {
-      res.json({ models: await modelsWithSpeed(machine, atLeast) });
+      res.json({ models: await modelsWithSpeed(machine, atLeast), largestGb: Math.floor(largestGb(machine)) });
       return;
     }
-    const models = q.trim() ? await findModels(q, machine) : await recommendModels(machine);
-    res.json({ models, ...(models.length === 0 ? { reason: await whyNothing(q, machine) } : {}) });
+    const isNamed = q.trim() !== '';
+    // Without words, the app shows what it recommends for chatting. With words, every kind of model is looked for.
+    const wanted = (['image', 'video'] as const).filter((k) => kind === k || (kind === 'any' && isNamed));
+    const [models, ...media] = await Promise.all([
+      kind === 'image' || kind === 'video' ? [] : isNamed ? findModels(q, machine, undefined, kind === 'any' ? 'named' : 'similar') : recommendModels(machine),
+      ...wanted.map((k) => findMedia(k, q, machine, undefined, kind === 'any')),
+    ]);
+    const made = media.flat();
+    const others = isNamed ? await searchAny(q, [...models, ...made].map((m) => m.repo)).catch(() => []) : [];
+    const isEmpty = models.length + made.length === 0;
+    const reason = !isEmpty ? undefined : kind === 'chat' ? await whyNothing(q, machine) : (kind === 'any' ? undefined : whyNoMedia(machine)) ?? 'Nothing with that name runs in this app and fits on this computer, or it is here already.';
+    res.json({ models, media: made, others, largestGb: Math.floor(largestGb(machine)), ...(reason ? { reason } : {}) });
   });
   app.post('/api/models/download', async (req, res) => {
     const { repo, file } = modelChoiceSchema.parse(req.body);
     requireNoDownload();
-    await downloadModel(repo, file).catch((error: unknown) => {
+    await downloadModel(repo, file, await readMachine()).catch((error: unknown) => {
+      throw new HttpError(409, errorText(error));
+    });
+    res.status(202).end();
+  });
+  app.post('/api/models/download-media', async (req, res) => {
+    const { repo } = z.object({ repo: z.string().max(200) }).parse(req.body);
+    requireNoDownload();
+    await downloadMediaModel(checkRepo(repo), await readMachine()).catch((error: unknown) => {
       throw new HttpError(409, errorText(error));
     });
     res.status(202).end();

@@ -5,20 +5,23 @@ import { whenQuiet } from './later.js';
 import { MOTIONS, motionAfter } from './calmMotions.js';
 import { TERMINAL_MOTIONS } from './terminalMotions.js';
 import { minutesUsed } from './usageTime.js';
-import { dayPart, holidayOn, timeLine, type DayPart } from '../shared/greeting.js';
+import { WeatherOffer } from './WeatherOffer.js';
+import { useWeather } from './useWeather.js';
+import { dayPart, holidayOn, sceneFor, timeLine, type DayPart, type Holiday } from '../shared/greeting.js';
+import type { Settings } from '../shared/types.js';
+import { weatherLine } from '../shared/weather.js';
+import { englishLocale } from '../shared/understanding.js';
 
 const HolidayScene = lazy(() => whenQuiet().then(() => import('./HolidayScene.js')));
+const SnowScene = lazy(() => whenQuiet().then(() => import('./SnowScene.js')));
+const WeatherScene = lazy(() => whenQuiet().then(() => import('./WeatherScene.js')));
 const CalmScene = lazy(() => whenQuiet().then(() => import('./CalmScene.js')));
 const TerminalScene = lazy(() => whenQuiet().then(() => import('./TerminalScene.js')));
 const TEXT: Record<DayPart, string> = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Hello, night owl' };
 
 interface Props {
-  /** Moving pictures behind the greeting. */
-  isAnimated: boolean;
-  /** Terminal style has its own animations, also on holidays. */
-  isTerminal: boolean;
-  fps: number;
-  onSetFps: (fps: number) => void;
+  settings: Settings;
+  onSettings: (change: Partial<Settings>) => void;
 }
 
 /** The words rise one after another, and then a light passes over them. In the terminal theme they are typed. */
@@ -30,10 +33,13 @@ function GreetingWords({ text }: { text: string }) {
   );
 }
 
+/** For those who want the pictures also on days without a holiday. */
+const SNOWFLAKES: Holiday = { greeting: '', pictures: ['❄️', '❅', '❆'], motion: 'fall' };
 const KEEP = 'keep-frame-rate';
 
 /** Greets by the time of day, or for the holiday. Other days have a quiet animation that changes the longer the app is used. */
-export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
+export function Greeting({ settings, onSettings }: Props) {
+  const { holidayAnimations: isAnimated, terminalStyle: isTerminal, animationFps: fps, welcomeScene } = settings;
   const [isSlow, setSlow] = useState(false);
   const warn = useCallback(() => setSlow(localStorage.getItem(KEEP) === null), []);
   const [now, setNow] = useState(() => new Date());
@@ -47,6 +53,8 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
   const holiday = isAnimated ? holidayOn(now) : undefined;
   const motion = motionAfter(minutesUsed(), (isTerminal ? TERMINAL_MOTIONS : MOTIONS).length);
   const part = dayPart(now);
+  const weather = useWeather(settings.weather);
+  const scene = sceneFor(welcomeScene, holiday, weather);
   const device = deviceName();
   return (
     <>
@@ -55,9 +63,13 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
         <Suspense fallback={null}>
           {isTerminal
             ? <TerminalScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />
-            : holiday
-              ? <HolidayScene {...holiday} fps={fps} onSlow={warn} onProblem={giveUp} />
-              : <CalmScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />}
+            : scene === 'snow'
+              ? <SnowScene fps={fps} onSlow={warn} />
+              : scene === 'holiday'
+                ? <HolidayScene {...(holiday ?? SNOWFLAKES)} fps={fps} onSlow={warn} onProblem={giveUp} />
+                : scene === 'weather' && weather
+                  ? <WeatherScene weather={weather} fps={fps} onSlow={warn} onProblem={giveUp} />
+                  : <CalmScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />}
         </Suspense>
       )}
       {isAnimated && isSlow && fps !== 30 && (
@@ -66,13 +78,15 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
             <b>The animation is slowing this computer down</b>
             <span className="small muted">At 30 pictures per second it needs half the work. You can change this in Settings.</span>
           </span>
-          <Button variant="primary" onClick={() => { setSlow(false); onSetFps(30); }}>Use 30 fps</Button>
+          <Button variant="primary" onClick={() => { setSlow(false); onSettings({ animationFps: 30 }); }}>Use 30 fps</Button>
           <Button variant="outline" onClick={() => { localStorage.setItem(KEEP, 'yes'); setSlow(false); }}>Keep it</Button>
         </div>
       )}
       <p className="muted hello">{holiday ? TEXT[part] : 'Welcome'}</p>
       <GreetingWords key={holiday?.greeting ?? part} text={holiday?.greeting ?? TEXT[part]} />
       <p className="time-line">{device && `Hello from your ${device}! `}{timeLine(now)}</p>
+      {weather && <p className="time-line">{weatherLine(weather, now, englishLocale(navigator.language))}</p>}
+      {!settings.weather.isAsked && <WeatherOffer choice={settings.weather} onChange={(choice) => onSettings({ weather: choice })} />}
     </>
   );
 }

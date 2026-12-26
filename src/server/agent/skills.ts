@@ -96,6 +96,9 @@ export function skillSources(dir = SKILLS_DIR): InstalledSource[] {
   ];
 }
 
+/** Whether a skill comes with the app, and not from GitHub. The user does not have to agree to those one by one. */
+export const isOwnSkill = (id: string, sources = skillSources()): boolean => sources.some(({ url, skills }) => url === undefined && skills.some((skill) => skill.id === id));
+
 export interface ActiveSkills {
   ids: string[];
   folders: string[];

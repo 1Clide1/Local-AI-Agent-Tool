@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Sam from 'sam-js';
 import { Speaker, findSpeaker } from '../src/server/speech/speaker.js';
-import { PauseWatch, SentenceReader, toSpeech } from '../src/shared/speech.js';
+import { PauseWatch, SentenceReader, toSpeech, joinShort } from '../src/shared/speech.js';
 import { wavSeconds } from '../src/shared/wav.js';
 
 test('answers become text that sounds right', () => {
@@ -60,4 +60,9 @@ test('the voice model speaks, if it is installed here', { skip: findSpeaker() ==
   const wav = await new Speaker().speak('Hello, how are you?', 'female');
   const seconds = wavSeconds(wav.byteLength, 24_000);
   assert.ok(seconds > 0.7 && seconds < 5, `${seconds} s`);
+});
+
+test('very short sentences are said together with the next one, so that the voice never waits', () => {
+  assert.deepEqual(joinShort(['Hello!', 'This is how I sound today.', 'What shall we do now?']), ['Hello! This is how I sound today.', 'What shall we do now?']);
+  assert.deepEqual(joinShort(['This one is long enough to stand alone.', 'Yes.']), ['This one is long enough to stand alone.', 'Yes.']);
 });

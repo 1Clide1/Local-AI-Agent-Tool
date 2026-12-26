@@ -13,7 +13,7 @@ const LATEST_STEPS = 12;
 const TIMEOUT_MS = 60_000;
 const replySchema = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1) });
 
-const RULES = `Write to the user, in the language of the user, in 2 to 4 short and simple sentences. No lists, no headings, no code. Only say what is in the facts below. Never claim that something is done that the steps do not show.`;
+const RULES = `Write to the user, always in English, in 2 to 4 short and simple sentences. No lists, no headings, no code. Only say what is in the facts below. Never claim that something is done that the steps do not show.`;
 const OPENING = `You are the main agent of a team that is about to work on a goal of the user. ${RULES} ${UNDERSTANDING} Say the result that they want in your own words, name the folder that you work in, and say what you do first. You can work with files, run programs, search the web, and answer from what you know. So never say that something is impossible or missing. If it is a question that you can answer from what you know, only say that you answer it.`;
 const ANSWER = `You are the main agent of a team that is working on a goal of the user. The user said something meanwhile. ${RULES} Answer exactly that. If it is a wish or a correction, say that you will do it next.`;
 

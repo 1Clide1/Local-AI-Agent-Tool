@@ -7,7 +7,8 @@ import type { MediaSettings } from '../../shared/media.js';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, MEDIA_PORT, mediaServerPath } from '../config.js';
 import { rememberEngine } from '../oldEngines.js';
-import { mediaRequest, modelArgs, type MediaModel } from './mediaModels.js';
+import { fitInto } from './video.js';
+import { familyOf, kindOf, mediaRequest, modelArgs, type MediaModel } from './mediaModels.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
 const POLL_MS = 500;
@@ -114,11 +115,17 @@ export class MediaServer {
     await closed;
   }
 
+  /** The picture that it starts with has to have the shape of the result, or the engine cuts off what is too much. */
+  private async fitted(request: Record<string, unknown>, first: Buffer | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    if (!first || !('init_image' in request)) return request;
+    return { ...request, init_image: (await fitInto(first, Number(request.width), Number(request.height), signal)).toString('base64') };
+  }
+
   /** Makes one picture or video and returns the file. */
   async create(prompt: string, settings: MediaSettings, onProgress: (p: Progress) => void, signal: AbortSignal, references: Buffer[] = []): Promise<Buffer> {
     const { model } = this;
     if (!model || this.state !== 'ready') throw new Error('The engine is not running');
-    const submitted = await this.request('POST', model === 'image' || model === 'reference' ? '/sdcpp/v1/img_gen' : '/sdcpp/v1/vid_gen', mediaRequest(model, prompt, settings, references));
+    const submitted = await this.request('POST', kindOf(familyOf(model)) === 'image' ? '/sdcpp/v1/img_gen' : '/sdcpp/v1/vid_gen', await this.fitted(mediaRequest(model, prompt, settings, references), references[0], signal));
     const { id } = z.object({ id: z.string() }).parse(submitted);
     const cancel = () => void this.request('POST', `/sdcpp/v1/jobs/${id}/cancel`).catch(() => undefined);
     signal.addEventListener('abort', cancel, { once: true });

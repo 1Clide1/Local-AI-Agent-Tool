@@ -13,11 +13,11 @@ export function creationName(prompt: string, extension: string, now = new Date()
 }
 
 /** Keeps a new picture or video with its chat, without losing quality. */
-export async function addPreview(chatId: string, kind: MediaKind, prompt: string, data: Buffer, signal?: AbortSignal): Promise<string> {
+export async function addPreview(chatId: string, kind: MediaKind, prompt: string, data: Buffer, signal?: AbortSignal, cutSeconds = 0): Promise<string> {
   const name = creationName(prompt, kind === 'image' ? 'png' : 'webm');
   const file = path.join(PREVIEWS_DIR, chatId, name);
   await mkdir(path.dirname(file), { recursive: true });
-  await (kind === 'image' ? writeFile(file, data) : writeWebm(data, file, signal));
+  await (kind === 'image' ? writeFile(file, data) : writeWebm(data, file, signal, cutSeconds));
   return name;
 }
 

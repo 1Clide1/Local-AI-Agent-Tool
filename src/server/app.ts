@@ -22,8 +22,13 @@ import { proofOf } from './agents/goTo.js';
 import { rememberResult } from './agents/trackRecord.js';
 import { followUp } from './agents/talk.js';
 import { WaitingLine } from './agents/waitingLine.js';
-import { mediaTool, modelFor } from './agents/mediaTool.js';
+import { framesFor, isHelp, readHelp } from './media/helpFiles.js';
+import { madeAgain } from './media/again.js';
+import { likedBefore, rememberCorrection, rememberGood } from './media/goodOnes.js';
+import { mediaTool } from './agents/mediaTool.js';
+import { addWeatherRoutes } from './weather.js';
 import { isLowSpec } from '../shared/lowSpec.js';
+import { tooWeakFor } from '../shared/requirements.js';
 import { addAgentRoutes } from './routes/agentRoutes.js';
 import { Bell } from './notify/bell.js';
 import { Push } from './notify/push.js';
@@ -45,7 +50,7 @@ import { mediaGuide } from './agent/skills.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
 import { decideKind } from './media/route.js';
-import { Interpreter, readerModel } from './media/interpret.js';
+import { Interpreter, eyesOf, readerModel } from './media/interpret.js';
 import { servePages } from './pages.js';
 import { HttpError } from './httpError.js';
 import { PhoneKey } from './access/phoneKey.js';
@@ -103,6 +108,8 @@ const settingsSchema = z.object({
   desktopAsked: z.boolean(),
   seenVersion: z.string().max(20),
   holidayAnimations: z.boolean(),
+  welcomeScene: z.enum(['auto', 'snow', 'holiday', 'weather', 'calm']),
+  weather: z.object({ isOn: z.boolean(), isAsked: z.boolean(), lat: z.number().min(-90).max(90).optional(), lon: z.number().min(-180).max(180).optional(), place: z.string().max(100).optional() }),
   animationFps: z.union([z.literal(0), z.literal(30), z.literal(60)]),
   lowSpec: z.enum(['auto', 'on', 'off']),
   browserLinks: z.enum(['ask', 'on', 'off']),
@@ -117,7 +124,7 @@ const settingsSchema = z.object({
   }),
   thinking: z.boolean(),
   voice: z.boolean(),
-  speaker: z.object({ isOn: z.boolean(), voice: z.enum(['female', 'male', 'sam']), isAsked: z.boolean() }),
+  speaker: z.object({ isOn: z.boolean(), voice: z.enum(['female', 'male', 'villain', 'sam']), isAsked: z.boolean() }),
   memory: z.boolean(),
   skills: z.object({ isOn: z.boolean(), off: z.array(z.string()), kinds: z.record(z.string(), z.enum(['text', 'image', 'video'])).optional() }),
   allowMinutes: z.number().int().min(0).max(24 * 60),
@@ -143,7 +150,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
   let switching = false;
-  const interpreter = helperLlama && new Interpreter(helperLlama, readerModel);
+  const interpreter = helperLlama && new Interpreter(helperLlama, readerModel, async () => eyesOf(await findModels()), likedBefore);
   const speaker = new Speaker();
   const push = new Push(pushFile);
   const bell = new Bell(() => push.wake());
@@ -153,6 +160,26 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     deps: () => ({ llama, ...(helperLlama?.state === 'ready' ? { helperLlama } : {}), library, chats, memory, settings: loadSettings() }),
     save: (chat) => chats.save(chat),
     log,
+    look: async (files, run) => {
+      const eyes = eyesOf(await findModels());
+      if (!eyes || !interpreter) return undefined;
+      run.emit({ type: 'progress', text: 'Looking at what you attached' });
+      const pictures = await readHelp(files.map((file) => file.path), 'image', run.abort.signal);
+      const main = llama.model;
+      if (main?.vision) {
+        await engines.openEyes(run.abort.signal);
+        return new Interpreter({ state: 'ready', url: llama.url, apiKey: llama.apiKey, start: () => undefined, stop: () => Promise.resolve() }, () => main, () => Promise.resolve(main)).look(pictures, run.abort.signal);
+      }
+      // The model of these agents cannot see, so the one that can takes its place for a moment.
+      await engines.stop();
+      try {
+        return await interpreter.look(pictures, run.abort.signal);
+      } finally {
+        await interpreter.release();
+        if (main) await engines.startChat(main);
+        while (engines.status().state === 'starting' && !run.abort.signal.aborted) await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
+      }
+    },
     onStart: (chat, run) => {
       active = { chat, run };
       turns.begin('agents', chat.id);
@@ -163,7 +190,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       turns.end(wasStopped);
       void (wasStopped ? line.pauseAll() : line.next());
     },
-    hasStronger: async ({ mission }) => mission !== undefined && mission.model === undefined && betterModel(await modelsWithFacts(), llama.model?.id, loadSettings()) !== undefined,
+    hasStronger: async ({ mission, contextUsed }) => mission !== undefined && mission.model === undefined && betterModel(await modelsWithFacts(), llama.model?.id, loadSettings(), contextUsed) !== undefined,
     onResult: (isRight) => {
       if (llama.model) rememberResult(llama.model.id, isRight);
     },
@@ -177,7 +204,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       const { mission } = chat;
       // Every goal gets only one more try. After that, the user knows best.
       if (!mission || mission.model !== undefined) return false;
-      const better = betterModel(await modelsWithFacts(), llama.model?.id, loadSettings());
+      const better = betterModel(await modelsWithFacts(), llama.model?.id, loadSettings(), chat.contextUsed);
       if (!better) return false;
       Object.assign(mission, { state: 'waiting', isClaimed: undefined, model: better.id, note: `${llama.model?.id ?? 'This model'} got stuck. ${better.id} did better in tests (${provenText(better.reliability)}), so it goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
       await chats.save(chat);
@@ -186,7 +213,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     },
     onCall: (reason, isStillOpen) => bell.ring(reason, isStillOpen),
     extraTools: (run, chat) => (isLowSpec(loadSettings()) ? [] : [
-      ...(modelFor('image') ?? modelFor('video') ? [mediaTool({ engines, chatModel: () => llama.model, chat, run })] : []),
+      ...(isInstalled('image') || isInstalled('video') ? [mediaTool({ engines, chatModel: () => llama.model, chat, run })] : []),
     ]),
   });
   const line = new WaitingLine({
@@ -299,7 +326,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=(self), payment=(), usb=()');
     next();
   });
   // The page itself holds nothing private, and it has to show the login.
@@ -395,7 +422,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
 
   /** Switches between chat, pictures and video. Each engine comes back the way the user left it. */
   app.post('/api/engine', async (req, res) => {
-    const { id, model } = z.object({ id: z.enum(['chat', 'image', 'video']), model: z.enum(['image', 'silentVideo', 'soundVideo']).optional() }).parse(req.body);
+    const { id, model } = z.object({ id: z.enum(['chat', 'image', 'video']), model: z.string().max(300).optional() }).parse(req.body);
     if (id !== 'chat' && !isInstalled(id)) throw new HttpError(404, 'That engine is not installed');
     const choice = mediaChoices().find((m) => m.id === model && m.kind === id);
     if (model && !choice) throw new HttpError(404, 'That model is not installed');
@@ -457,11 +484,11 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     res.status(204).end();
   });
 
-  app.post('/api/chats/:id/files', express.raw({ type: () => true, limit: '50mb' }), async (req, res) => {
+  app.post('/api/chats/:id/files', express.raw({ type: () => true, limit: '200mb' }), async (req, res) => {
     const chat = await findChat(req.params.id);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
     try {
-      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision || engines.active === 'image' || active?.chat.id === chat.id));
+      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision || engines.active !== 'chat' || isInstalled('image') || isInstalled('video') || active?.chat.id === chat.id));
     } catch (error) {
       throw new HttpError(422, error instanceof Error ? error.message : 'Could not read the file');
     }
@@ -476,6 +503,21 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     if (save && !(await saveCreation(chat.id, name))) throw new HttpError(404, 'That file no longer exists');
     const part = chat.messages.flatMap((m) => m.parts).find((p) => p.type === 'media' && p.name === name);
     if (part?.type === 'media') part.saved = save;
+    await chats.save(chat);
+    res.status(204).end();
+  });
+
+  /** The user likes a picture or video, so similar wishes are described in the same way from now on. */
+  app.post('/api/chats/:id/creations/:name/good', async (req, res) => {
+    const { isGood } = z.object({ isGood: z.boolean() }).parse(req.body);
+    const { id, name } = req.params;
+    const chat = active?.chat.id === id ? active.chat : await findChat(id);
+    const at = chat.messages.findIndex((m) => m.parts.some((p) => p.type === 'media' && p.name === name));
+    const part = chat.messages[at]?.parts.find((p) => p.type === 'media' && p.name === name);
+    if (part?.type !== 'media') throw new HttpError(404, 'That file no longer exists');
+    const wish = chat.messages.slice(0, at).findLast((m) => m.role === 'user')?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? '';
+    rememberGood({ kind: part.kind, name, wish: wish.slice(0, 2_000), prompt: part.prompt.slice(0, 4_000) }, isGood);
+    part.isGood = isGood;
     await chats.save(chat);
     res.status(204).end();
   });
@@ -519,9 +561,11 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     }
   });
 
+  addWeatherRoutes(app, () => loadSettings().weather);
+
   /** Reads one or two sentences aloud, as a WAV file. */
   app.post('/api/speak', async (req, res) => {
-    const { text, voice } = z.object({ text: z.string().trim().min(1).max(MAX_SPOKEN_CHARS), voice: z.enum(['female', 'male']) }).parse(req.body);
+    const { text, voice } = z.object({ text: z.string().trim().min(1).max(MAX_SPOKEN_CHARS), voice: z.enum(['female', 'male', 'villain']) }).parse(req.body);
     res.type('audio/wav').send(Buffer.from(await speaker.speak(text, voice)));
   });
 
@@ -560,19 +604,31 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       if (chat.messages.length === 0) chat.title = text.replace(/\s+/g, ' ').slice(0, 60);
       const meanwhile = madeMeanwhile(chat.messages);
       const asked = askedAtTheEnd(chat.messages);
+      // After "not quite", this message says what should be different. A question is something else.
+      const again = attachments.length === 0 && !text.trim().endsWith('?') ? madeAgain(chat.messages, text) : undefined;
       chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(attachments.length ? { attachments } : {}) });
       chat.updatedAt = Date.now();
       await chats.save(chat);
       // Added now and filled while it is written, so that a summary in the middle of a long task knows what was done.
       chat.messages.push(reply);
       await run.untilStopped(async () => {
-        const route = await decideKind({ text, chat, attachments, run, engines, interpreter });
+        // Said at once and without a model, because none here could do it.
+        const tooWeak = tooWeakFor(text, loadSettings());
+        if (tooWeak) {
+          run.emit({ type: 'answer', text: tooWeak });
+          return;
+        }
+        const route = again ? { kind: again.kind } : await decideKind({ text, chat, attachments, run, engines, interpreter });
+        if (again) {
+          rememberCorrection({ kind: again.kind, name: again.name, wish: again.before.slice(0, 2_000), prompt: again.prompt.slice(0, 4_000), correction: text.slice(0, 1_000) });
+          run.emit({ type: 'notice', text: 'I make it again with your correction, and remember it for similar wishes.' });
+        }
         if (!route) {
           run.emit({ type: 'notice', text: 'Nothing was made.' });
           return;
         }
         // Set here, or by the chat model, which knows the conversation.
-        let order: MediaOrder | undefined = route.kind === 'chat' ? undefined : { kind: route.kind, prompt: text };
+        let order: MediaOrder | undefined = route.kind === 'chat' ? undefined : { kind: route.kind, prompt: again?.wish ?? text };
         const orderMedia = (next: MediaOrder) => (order = next);
         const own = isAgentsModel && !order ? (await listModels()).find((m) => m.id === loadSettings().lastModel) : undefined;
         if (own && own.id !== llama.model?.id) {
@@ -589,11 +645,17 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           if (engines.active !== 'chat' || engines.status().state !== 'ready') run.emit({ type: 'phase', phase: 'loading' });
         }
         if (!order) await engines.readyForChat((progress) => run.emit({ type: 'progress', text: progress }), run.abort.signal);
+        // Only with a photo or video in this chat. Without one, the model stays as small as it is.
+        if (!order && llama.model?.vision && !llama.hasEyes && chat.messages.some((m) => m.attachments?.some((a) => isHelp(a.name)))) {
+          run.emit({ type: 'progress', text: 'Getting ready to look at your photo' });
+          await engines.openEyes(run.abort.signal);
+        }
+        const files = order ? attachments : await framesFor(attachments, run.abort.signal);
         const rule = loadSettings().memory ? memory.hearRule(text, chat.folder, 'a chat') : undefined;
         if (rule) run.emit({ type: 'notice', text: rule });
         const talk = (prompt: string) => respond(chat, prompt, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
         if (!order) {
-          await talk(asked + promptText(text, attachments) + (rule ? '\n\n(The app has kept this rule already.)' : '') + meanwhile);
+          await talk(asked + promptText(text, files) + (rule ? '\n\n(The app has kept this rule already.)' : '') + meanwhile);
           // The model looks at its own work once more, and goes on by itself if a part is missing.
           if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
           const missing = isLowSpec(loadSettings()) || run.abort.signal.aborted ? undefined : await whatIsMissing(llama, text, reply, chat.folder, run.abort.signal);
@@ -610,8 +672,10 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         const isDirect = route.kind !== 'chat';
         if (order) await createMedia(engines, order, chat.id, run, { saved: loadSettings().blurMature, save: (blurMature) => saveSettings({ ...loadSettings(), blurMature }) }, {
           ...(isDirect && loadSettings().pictures.interpret && interpreter ? { interpreter } : {}),
-          attached: attachments.map((a) => a.path),
-          ...(route.last ? { last: route.last } : {}),
+          attached: (again?.attachments ?? attachments).map((a) => a.path),
+          said: text,
+          shape: loadSettings().media.video.shape,
+          ...('last' in route && route.last ? { last: route.last } : {}),
           ...(engines.picked ? { picked: engines.picked } : {}),
           guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,

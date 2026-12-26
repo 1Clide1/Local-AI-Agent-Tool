@@ -1,6 +1,7 @@
-import type { EngineId, MediaChoice } from '../shared/media.js';
+import type { Weather } from '../shared/weather.js';
+import type { EngineId, FoundMedia, MediaChoice, MediaKind } from '../shared/media.js';
 import { newId } from './newId.js';
-import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
+import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, OtherModel, SuggestedModel } from '../shared/types.js';
 import { must } from '../shared/must.js';
 
 const PAGE = newId();
@@ -70,8 +71,8 @@ export const api = {
     await request('POST', '/api/access/sign-out-everyone');
     dispatchEvent(new Event(SIGNED_OUT));
   },
-  startAgents: (input: { goal: string; folder: string; check: string }) => json<Chat>('POST', '/api/agents', input),
-  continueAgents: (id: string, text: string) => request('POST', `/api/agents/${id}/messages`, { text }),
+  startAgents: (input: { goal: string; folder: string; check: string; id: string; attachments: Attachment[] }) => json<Chat>('POST', '/api/agents', input),
+  continueAgents: (id: string, text: string, attachments: Attachment[] = []) => request('POST', `/api/agents/${id}/messages`, { text, attachments }),
   /** Ends when the agents are done, and fails when the connection is lost. The server sends something every 25 seconds, so silence means that too. */
   watchAgents: async (id: string, signal: AbortSignal, onEvent: (event: MissionEvent) => void) => {
     const silence = new AbortController();
@@ -105,13 +106,16 @@ export const api = {
   forget: (id: string) => json<MemoryInfo>('DELETE', `/api/memory/${id}`),
   forgetEverything: () => json<MemoryInfo>('DELETE', '/api/memory'),
   speak: async (text: string, voice: VoiceKind) => (await request('POST', '/api/speak', { text, voice })).arrayBuffer(),
+  weather: () => json<Weather>('GET', '/api/weather'),
+  weatherPlaces: (name: string) => json<{ place: string; detail: string; lat: number; lon: number }[]>('GET', `/api/weather/places?q=${encodeURIComponent(name)}`),
   news: () => json<{ text: string }>('GET', '/api/news'),
   actionLog: () => json<LoggedAction[]>('GET', '/api/agents/log'),
   renameChat: (id: string, title: string) => json<Chat>('PATCH', `/api/chats/${id}`, { title }),
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
-  searchModels: (description: string, atLeast = 0) => json<{ models: SuggestedModel[]; reason?: string }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&atLeast=${atLeast}`),
+  searchModels: (description: string, atLeast = 0, kind: 'any' | 'chat' | MediaKind = 'chat') => json<{ models: SuggestedModel[]; media?: FoundMedia[]; others?: OtherModel[]; reason?: string; largestGb?: number }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&atLeast=${atLeast}&kind=${kind}`),
+  downloadMedia: (repo: string) => request('POST', '/api/models/download-media', { repo }),
   downloadModel: (repo: string, file: string) => request('POST', '/api/models/download', { repo, file }),
   install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
@@ -119,6 +123,7 @@ export const api = {
   openCreationsFolder: () => request('POST', '/api/creations/open-folder'),
   saveCreation: (chatId: string, name: string, save: boolean) =>
     request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}`, { save }),
+  likeCreation: (chatId: string, name: string, isGood: boolean) => request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}/good`, { isGood }),
   copyWithoutSound: (chatId: string, name: string) =>
     json<MessagePart>('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}/without-sound`),
   allModels: () => json<ModelList>('GET', '/api/models'),
@@ -166,8 +171,10 @@ export const api = {
     json<{ text: string }>('GET', `/api/chats/${id}/preview?path=${encodeURIComponent(path)}`),
   library: (query: string) => json<LibraryHit[]>('GET', `/api/library?q=${encodeURIComponent(query)}`),
 
-  async upload(id: string, file: File): Promise<Attachment> {
-    const response = await fetch(`/api/chats/${id}/files?name=${encodeURIComponent(file.name)}`, {
+  /** For agents that do not exist yet. They get this ID when they start. */
+  uploadForAgents: (id: string, file: File) => api.upload(id, file, 'agents'),
+  async upload(id: string, file: File, section: 'chats' | 'agents' = 'chats'): Promise<Attachment> {
+    const response = await fetch(`/api/${section}/${id}/files?name=${encodeURIComponent(file.name)}`, {
       method: 'POST',
       headers: { 'x-harness': '1', 'content-type': 'application/octet-stream' },
       body: file,

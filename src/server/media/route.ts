@@ -7,7 +7,7 @@ import type { Run } from '../agent/run.js';
 import { PREVIEWS_DIR, loadSettings } from '../config.js';
 import type { Engines } from '../engines.js';
 import type { Interpreter } from './interpret.js';
-import { isInstalled } from './mediaModels.js';
+import { familyOf, isInstalled, kindOf } from './mediaModels.js';
 
 export interface Decision {
   kind: 'chat' | MediaKind;
@@ -49,7 +49,7 @@ interface Options {
  */
 export async function decideKind({ text, chat, attachments, run, engines, interpreter }: Options): Promise<Decision | undefined> {
   // A model from the menu is a clear wish. Only a message that plainly wants words goes to the chat.
-  const own = engines.picked === undefined ? undefined : engines.picked === 'image' || engines.picked === 'reference' ? 'image' : 'video';
+  const own = engines.picked && kindOf(familyOf(engines.picked));
   if (own && (!interpreter?.isAvailable || isLowSpec(loadSettings()))) return { kind: own };
   const isChatOn = engines.active === 'chat' && engines.status().state === 'ready';
   if (isChatOn || !interpreter?.isAvailable || isLowSpec(loadSettings()) || !(isInstalled('image') || isInstalled('video'))) return { kind: 'chat' };

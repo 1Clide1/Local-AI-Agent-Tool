@@ -1,4 +1,4 @@
-import { Bars3Icon, BookmarkIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, Cog6ToothIcon, DocumentTextIcon, ExclamationTriangleIcon, FolderIcon, FolderOpenIcon, MicrophoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilSquareIcon, PlusIcon, Square2StackIcon, StopIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { Bars3Icon, BookmarkIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, Cog6ToothIcon, DocumentTextIcon, ExclamationTriangleIcon, FolderIcon, FolderOpenIcon, MicrophoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilSquareIcon, PlusIcon, PuzzlePieceIcon, Square2StackIcon, StopIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import type { ComponentType, SVGProps } from 'react';
 import { deviceName } from '../device.js';
 import { MATERIAL, type IconName } from './materialIcons.js';
@@ -25,6 +25,7 @@ const HERO: Record<IconName, ComponentType<SVGProps<SVGSVGElement>>> = {
   add: PlusIcon,
   saved: BookmarkIcon,
   settings: Cog6ToothIcon,
+  skills: PuzzlePieceIcon,
 };
 const isPhone = deviceName() !== undefined;
 

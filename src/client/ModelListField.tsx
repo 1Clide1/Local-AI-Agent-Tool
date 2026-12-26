@@ -1,4 +1,5 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
+import { Abilities } from './abilities.js';
 import { isInUse, type ListedModel, type ModelList, type Status } from '../shared/types.js';
 import { Icon } from './ui/Icon.js';
 import { Button, Input, Table } from './ui/index.js';
@@ -103,6 +104,7 @@ function Folders({ folders, onChanged, onError }: { folders: string[]; onChanged
 
 /** Every installed model with its size and drive. Models can be moved to another drive or deleted here. */
 export function ModelListField({ status, onError }: { status: Status; onError: (e: Error) => void }) {
+  const can = useContext(Abilities);
   const [list, setList] = useState<ModelList>();
   const [deleted, setDeleted] = useState(0);
   // The status notices new chat models and finished moves, and then the full list is read again.
@@ -115,7 +117,7 @@ export function ModelListField({ status, onError }: { status: Status; onError: (
     <div className="field stack">
       <span>
         Model list
-        <p className="small muted">A check mark shows the model ID on Hugging Face that a model was downloaded from, after its fingerprint was compared. You can also ask in Chat or Agents to find, download, move or delete a model.</p>
+        <p className="small muted">A check mark shows the model ID on Hugging Face that a model was downloaded from, after its fingerprint was compared. You can also ask in Chat{can.agents && ' or Agents'} to find, download, move or delete a model.</p>
       </span>
       {list && (
         <>

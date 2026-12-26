@@ -5,6 +5,7 @@ import { SYSTEM, programName, type System } from '../platform.js';
 import { MODELS_DIR, ROOT, ffmpegPath, llamaServerPath, mediaServerPath, whisperPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { isModelInstalled } from '../media/mediaModels.js';
+import { modelDirs } from '../modelFolders.js';
 import { SPEAKER_FOLDER, findSpeaker } from '../speech/speaker.js';
 import { SPEECH_FOLDER, speechAvailable } from '../speech/whisper.js';
 
@@ -140,6 +141,9 @@ const WAN = 'FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers';
 /** The same model in the format of the engine, made by a maintainer of it. */
 const WAN_GGUF = 'Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF';
 const LTX = 'unsloth/LTX-2.3-GGUF';
+const EYES = 'unsloth/Qwen3.5-4B-GGUF';
+/** The app finds the second file next to the model, and then the model can see. */
+const EYES_FILES = [file('Qwen3.5-4B-GGUF', EYES, 'Qwen3.5-4B-Q4_K_M.gguf'), file('Qwen3.5-4B-GGUF', EYES, 'mmproj-F16.gguf')];
 
 export const PACKS: Record<PackId, Pack> = {
   chat: {
@@ -155,9 +159,13 @@ export const PACKS: Record<PackId, Pack> = {
     engines: [], isInstalled: () => findSpeaker() !== undefined,
     files: KITTEN.map(([name, bytes, sha256]) => ({ repo: 'csukuangfj2/kitten-nano-en-v0_8-int8', path: name, to: path.join(MODELS_DIR, SPEAKER_FOLDER, name), known: { revision: '90dfe12687f7822a90e5afc5931b536ba6caf22a', bytes, sha256 } })),
   },
+  eyes: {
+    id: 'eyes', gpuGb: 4, name: 'Look at photos', detail: 'Qwen 3.5 4B sees the photos that you add, in the chat and as help for pictures and videos', sizeGb: 0.7, licenses: [{ name: 'Qwen 3.5 4B (Apache 2.0)', url: `https://huggingface.co/${EYES}` }],
+    engines: ['llama'], files: EYES_FILES, isInstalled: () => EYES_FILES.every(({ to }) => modelDirs().some((dir) => existsSync(path.join(dir, path.relative(MODELS_DIR, to))))),
+  },
   image: {
     id: 'image', gpuGb: 8, systems: ['windows'], name: 'Pictures', detail: 'Z-Image Turbo, about 15 seconds for a picture', sizeGb: 9, licenses: [{ name: 'Z-Image Turbo', url: 'https://huggingface.co/unsloth/Z-Image-Turbo-GGUF' }],
-    engines: ['media'], isInstalled: () => isModelInstalled('image'),
+    engines: ['media', 'ffmpeg'], isInstalled: () => isModelInstalled('image'),
     files: [
       media('unsloth/Z-Image-Turbo-GGUF', 'z-image-turbo-Q6_K.gguf'),
       media('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf'),
@@ -166,7 +174,7 @@ export const PACKS: Record<PackId, Pack> = {
   },
   reference: {
     id: 'reference', gpuGb: 8, systems: ['windows'], name: 'Reference pictures', detail: 'FLUX.2 klein changes your pictures, or keeps a person, thing or style from them', sizeGb: 8, licenses: [{ name: 'FLUX.2 klein 4B (Apache 2.0)', url: 'https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF' }],
-    engines: ['media'], isInstalled: () => isModelInstalled('reference'),
+    engines: ['media', 'ffmpeg'], isInstalled: () => isModelInstalled('reference'),
     files: [
       media('unsloth/FLUX.2-klein-4B-GGUF', 'flux-2-klein-4b-Q8_0.gguf'),
       media('unsloth/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf'),

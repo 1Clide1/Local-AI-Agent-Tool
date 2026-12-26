@@ -1,8 +1,13 @@
+import type { WelcomeScene } from './types.js';
+import type { Weather } from './weather.js';
+
 export interface Holiday {
   greeting: string;
   /** Small pictures that drift behind the welcome screen. */
   pictures: string[];
   motion: 'fall' | 'rise';
+  /** Snow falls and stays on the message box, instead of the pictures. */
+  hasSnow?: boolean;
 }
 
 interface Rule extends Holiday {
@@ -35,7 +40,7 @@ function inCalendar(calendar: string, date: Date): { month: string; day: number 
 const daysBefore = (date: Date, count: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() - count, 12);
 
 const HOLIDAYS: Rule[] = [
-  { greeting: 'Merry Christmas', pictures: ['❄️', '❅', '❆', '🎄'], motion: 'fall', isOn: days(12, 24, 26) },
+  { greeting: 'Merry Christmas', pictures: ['❄️', '❅', '❆', '🎄'], motion: 'fall', hasSnow: true, isOn: days(12, 24, 26) },
   { greeting: 'Happy New Year', pictures: ['🎉', '✨', '🎆', '🥂'], motion: 'rise', isOn: (d) => days(12, 31)(d) || days(1, 1)(d) },
   { greeting: "Happy Valentine's Day", pictures: ['❤️', '💜', '💕'], motion: 'rise', isOn: days(2, 14) },
   { greeting: "Happy St. Patrick's Day", pictures: ['☘️', '🍀'], motion: 'fall', isOn: days(3, 17) },
@@ -82,6 +87,14 @@ export function holidayOn(date: Date): Holiday | undefined {
   return HOLIDAYS.find((h) => h.isOn(date));
 }
 
+/** Which animation plays. What the user chose wins, and "auto" takes what fits the day and the sky. */
+export function sceneFor(chosen: WelcomeScene, holiday: Holiday | undefined, weather: Weather | undefined): Exclude<WelcomeScene, 'auto'> {
+  if (chosen === 'weather') return !weather ? 'calm' : weather.sky === 'snow' ? 'snow' : 'weather';
+  if (chosen !== 'auto') return chosen;
+  if (holiday) return holiday.hasSnow ? 'snow' : 'holiday';
+  return weather ? (weather.sky === 'snow' ? 'snow' : 'weather') : 'calm';
+}
+
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
 
 /** Which greeting fits the time. */
@@ -94,10 +107,10 @@ export function dayPart(date: Date): DayPart {
 
 /** One or two lines for each part of the day. The date picks one, so that it stays the same all day. */
 const LINES: Record<DayPart, string[]> = {
-  morning: ['A fresh start. What shall we build today?', 'Coffee first, or straight to work?', 'The day is still young. What is first?'],
-  afternoon: ['Half the day is left. What is next?', 'A good time to get something done.', 'How is your day going? Let us move something forward.'],
-  evening: ['Winding down, or one more idea?', 'A quiet evening is good for tinkering.', 'What would you like to finish today?'],
-  night: ['Burning the midnight oil? I am awake too.', 'It is quiet now. A good time to focus.', 'One last thing before bed?'],
+  morning: ['New day, new ideas. Which one is yours?', 'Rise and shine. I have been warming up the graphics card.', 'What would make today a good day?', 'First things first. What are they?', 'A fresh start. What shall we build today?', 'Coffee first, or straight to work?', 'The day is still young. What is first?'],
+  afternoon: ['Lunch is over. What is on the menu for us?', 'What can I take off your list?', 'Curious about something? Now is a good moment.', 'Small steps count too. Which one is next?', 'Half the day is left. What is next?', 'A good time to get something done.', 'How is your day going? Let us move something forward.'],
+  evening: ['The day is nearly done. Are your ideas?', 'Time for the fun projects?', 'Tell me about the best thing of your day, or let us make one.', 'Feet up, ideas out. What shall it be?', 'Winding down, or one more idea?', 'A quiet evening is good for tinkering.', 'What would you like to finish today?'],
+  night: ['The best ideas come at night. What is yours?', 'Everyone sleeps, and we build. What first?', 'Quiet keys, big plans?', 'I do not get tired. How about you?', 'Burning the midnight oil? I am awake too.', 'It is quiet now. A good time to focus.', 'One last thing before bed?'],
 };
 
 /** Such as "It is 8:05 AM on Friday, December 25. Coffee first, or straight to work?" */

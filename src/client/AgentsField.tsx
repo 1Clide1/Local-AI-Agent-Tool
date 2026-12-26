@@ -7,6 +7,7 @@ import { FINANCE_RISK } from '../shared/finance.js';
 import { TeamField } from './TeamField.js';
 import { HelperModelField } from './HelperModelField.js';
 import { api } from './api.js';
+import { englishLocale } from '../shared/understanding.js';
 
 interface Props {
   agents: AgentSettings;
@@ -41,7 +42,7 @@ export function AgentsField({ agents, status, isLowSpec, onChange, onError }: Pr
           {log?.length === 0 && <li className="muted">Nothing yet.</li>}
           {log?.map((a, i) => (
             <li key={i}>
-              <time className="muted">{new Date(a.time).toLocaleString()}</time> <b>{a.who}</b> {a.tool} <code>{a.target}</code> {a.decision === 'refused' && <span className="error">refused</span>}
+              <time className="muted">{new Date(a.time).toLocaleString(englishLocale(navigator.language))}</time> <b>{a.who}</b> {a.tool} <code>{a.target}</code> {a.decision === 'refused' && <span className="error">refused</span>}
             </li>
           ))}
         </ul>

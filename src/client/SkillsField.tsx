@@ -1,4 +1,5 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
+import { Abilities } from './abilities.js';
 import type { Settings, Skill, SkillSource } from '../shared/types.js';
 import { SKILL_KINDS, type SkillKind } from '../shared/skillKind.js';
 import { Button, Check, Details, Input, Select, Summary } from './ui/index.js';
@@ -12,6 +13,7 @@ interface Props {
 
 /** Turns skills on and off, and adds more from GitHub. */
 export function SkillsField({ skills, onChange, onError }: Props) {
+  const can = useContext(Abilities);
   const [sources, setSources] = useState<SkillSource[]>([]);
   const [link, setLink] = useState('');
   const [found, setFound] = useState<Skill[]>();
@@ -55,8 +57,8 @@ export function SkillsField({ skills, onChange, onError }: Props) {
         <Check type="checkbox" checked={skills.isOn} onChange={(e) => onChange({ ...skills, isOn: e.target.checked })} />
       </label>
       <p className="small muted">
-        Skills are written instructions for certain kinds of work, such as finding bugs. Chat and Agents both use them, and pick one when it fits.
-        Skills for pictures and video shape the descriptions that those models get. Chat asks you first. Every skill that is on makes the first answer of a new chat a little slower.
+        Skills are written instructions for certain kinds of work, such as finding bugs. {can.agents ? 'Chat and Agents both use them, and pick one when it fits.' : 'The model picks one when it fits.'}
+        {can.media && ' Skills for pictures and video shape the descriptions that those models get.'} Chat asks you first. Every skill that is on makes the first answer of a new chat a little slower.
       </p>
       {skills.isOn && (
         <>

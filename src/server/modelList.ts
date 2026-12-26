@@ -4,7 +4,9 @@ import type { ListedModel, ModelKind, ModelList } from '../shared/types.js';
 import { MEDIA_FOLDER, type Model } from './llama/models.js';
 import { writableDrives } from './library/drives.js';
 import { SYSTEM } from './platform.js';
-import { MODEL_NAMES, modelFiles, type MediaModel } from './media/mediaModels.js';
+import type { MediaFamily } from '../shared/media.js';
+import { RECIPES, addedModels } from './media/addedModels.js';
+import { MODEL_NAMES, kindOf, modelFiles } from './media/mediaModels.js';
 import { loadSettings } from './config.js';
 import { modelDirs, modelsDirAt } from './modelFolders.js';
 import { sourceOf } from './modelSources.js';
@@ -14,9 +16,10 @@ import { SPEECH_FOLDER, findSpeechModel } from './speech/whisper.js';
 const GB = 1024 ** 3;
 /** Left free on a drive that a model moves to. */
 const RESERVE_GB = 1;
-const MEDIA: Record<MediaModel, { use: string; kind: ModelKind }> = {
+const MEDIA: Record<MediaFamily, { use: string; kind: ModelKind }> = {
   image: { use: 'Pictures', kind: 'image' },
   reference: { use: 'Pictures from reference pictures', kind: 'image' },
+  sdxl: { use: 'Pictures', kind: 'image' },
   silentVideo: { use: 'Video without sound', kind: 'video' },
   soundVideo: { use: 'Video with sound', kind: 'video' },
 };
@@ -37,9 +40,13 @@ export function storedModels(chatModels: ChatModel[]): StoredModel[] {
     ...chatModels.map((m): StoredModel => ({
       id: `chat:${m.id}`, name: m.id, use: 'Chat', kind: 'chat', isShared: m.isShared, folder: m.id, files: m.vision ? [...m.parts, m.vision] : m.parts,
     })),
-    ...(Object.keys(MEDIA) as MediaModel[]).map((m): StoredModel => ({
+    ...(Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
       id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
     })),
+    ...addedModels().map(({ id, name, recipe }): StoredModel => {
+      const kind = kindOf(RECIPES[recipe].family);
+      return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
+    }),
     ...(speech ? [{ id: 'voice', name: path.parse(speech).name, use: 'Voice input', kind: 'voice' as const, isShared: false, folder: SPEECH_FOLDER, files: [speech] }] : []),
   ].filter((m) => m.files.length > 0);
 }

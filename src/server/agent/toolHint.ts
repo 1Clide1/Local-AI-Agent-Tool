@@ -5,7 +5,7 @@ const HINTS: { tool: string; when: string; asks: RegExp }[] = [
   {
     tool: 'model_search',
     when: 'to find or download an AI model',
-    asks: /hugging ?face|\bgguf\b|\b(?:ai|chat|language|quantized|small|smaller|fast|faster|better|new|another|different|other)\s+(?:\w+\s+)?models?\b|\bmodels?\b.*\b(?:good at|good for|for (?:math|coding|code|finance|writing|translat\w*|medical))/i,
+    asks: /hugging ?face|\bsdxl\b|\bgguf\b|\b(?:ai|chat|language|quantized|small|smaller|fast|faster|better|new|another|different|other|image|picture|photo|video)\s+(?:\w+\s+)?models?\b|\bmodels?\b.*\b(?:good at|good for|for (?:math|coding|code|finance|writing|translat\w*|medical))/i,
   },
   { tool: 'chat_search', when: 'to search other chats', asks: /\b(?:earlier|other|previous|old|older|past|last)\s+(?:chats?|conversations?)\b|\bchat history\b/i },
   { tool: 'change_voice', when: 'to let the user pick a voice', asks: /\b(?:another|different|other|new|change|switch|male|female|robot)\b.*\bvoice\b|\bvoice\b.*\b(?:options?|change|switch)\b/i },

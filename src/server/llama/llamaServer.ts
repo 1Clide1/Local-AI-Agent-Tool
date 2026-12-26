@@ -12,6 +12,7 @@ import { hostWeightsIn, knownHostWeights, mustStayLight, rememberHostWeights, sh
 import { readAhead } from './readAhead.js';
 import { LiveSpeed, type Live } from './liveSpeed.js';
 import { rememberSpeed, speedIn } from './speeds.js';
+import { guardRam } from './ramGuard.js';
 import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
@@ -76,9 +77,10 @@ export class LlamaServer {
   }
 
   /** Starts loading the model. Progress and failures are reported through `state` and `detail`. */
-  start(model: Model, contextTokens: number, reservedGb = 0): void {
+  start(model: Model, contextTokens: number, reservedGb = 0, hasEyes = false): void {
     if (this.state === 'ready' || this.state === 'starting') return;
     this.model = model;
+    this.hasEyes = hasEyes && model.vision !== undefined;
     this.contextTokens = contextTokens;
     this.reservedGb = reservedGb;
     this.launch(model, contextTokens, 0);
@@ -115,6 +117,9 @@ export class LlamaServer {
     if (this.current === launch) this.launch(model, contextTokens, attempt + 1);
   }
 
+  /** Whether it can look at pictures right now. The part for that is only loaded once somebody adds one. */
+  hasEyes = false;
+
   /** How quickly it writes right now, if it does. */
   async live(): Promise<Live | undefined> {
     return this.state === 'ready' ? this.liveSpeed.read() : undefined;
@@ -144,14 +149,15 @@ export class LlamaServer {
     // Measured before the start, because the engine soon uses some of it.
     const freeGb = os.freemem() / GB;
     const limitGb = freeLimit(os.totalmem() / GB);
+    const memory = mustStayLight(knownHostWeights(model.id), model.sizeGb, freeGb, limitGb) ? 'light' : (MEMORY_MODES[attempt] ?? 'light');
     const args = launchArgs({
       promptCache,
       savedState,
       model: model.path,
       template: correctedTemplate(model.id, model.path),
       pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb, limitGb),
-      vision: model.vision,
-      memory: mustStayLight(knownHostWeights(model.id), model.sizeGb, freeGb, limitGb) ? 'light' : (MEMORY_MODES[attempt] ?? 'light'),
+      vision: this.hasEyes ? model.vision : undefined,
+      memory,
       fitsGpu: model.fitsGpu,
       // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
       hasGpu: model.hasGpu && SYSTEM !== 'mac',
@@ -170,6 +176,7 @@ export class LlamaServer {
       env: { ...process.env, LLAMA_API_KEY: this.apiKey },
     });
     rememberEngine(`llama-server${this.role}`, child.pid);
+    if (!model.fitsGpu && memory === 'light' && child.pid !== undefined) guardRam(child.pid, limitGb);
     const log = createWriteStream(path.join(DATA_DIR, `llama-server${this.role}.log`));
     let tail = '';
     const ended = new AbortController();

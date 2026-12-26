@@ -13,7 +13,7 @@ type OnSave = (name: string, save: boolean) => void;
 type OnMute = (name: string) => Promise<void>;
 
 /** Shows one part of a message in the way that fits its type. */
-const Part = memo(function Part({ part, chatId, onSave, onMute }: { part: MessagePart; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
+const Part = memo(function Part({ part, chatId, isDone, onSave, onMute }: { part: MessagePart; chatId: string; isDone?: boolean; onSave?: OnSave; onMute?: OnMute }) {
   switch (part.type) {
     case 'text':
       return part.isAnswer ? <div className="agent-answer"><Markdown text={part.text} /></div> : <Markdown text={part.text} />;
@@ -33,7 +33,7 @@ const Part = memo(function Part({ part, chatId, onSave, onMute }: { part: Messag
     case 'market':
       return <MarketChart chart={part.chart} />;
     case 'media':
-      return <Creation part={part} chatId={chatId} onSave={onSave} onMute={onMute} />;
+      return <Creation part={part} chatId={chatId} canRate={isDone ?? false} onSave={onSave} onMute={onMute} />;
     case 'notice':
       return (
         <>
@@ -62,7 +62,7 @@ export function groupHelpers(parts: MessagePart[]): (MessagePart | Helper[])[] {
 }
 
 /** One message of the chat, from the user or the model. Only drawn again if it changed, because long chats hold hundreds. */
-export const Message = memo(function Message({ message, chatId, onSave, onMute }: { message: ChatMessage; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
+export const Message = memo(function Message({ message, chatId, isDone, onSave, onMute }: { message: ChatMessage; chatId: string; isDone?: boolean; onSave?: OnSave; onMute?: OnMute }) {
   const hasSilentVideo = message.parts.some((p) => p.type === 'media' && p.hasSound === false);
   if (message.role === 'user') {
     const said = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
@@ -85,7 +85,7 @@ export const Message = memo(function Message({ message, chatId, onSave, onMute }
       {groupHelpers(message.parts).map((part, i) =>
         Array.isArray(part)
           ? <HelperTree key={i} helpers={part} />
-          : <Part key={i} part={part} chatId={chatId} onSave={onSave} onMute={hasSilentVideo ? undefined : onMute} />)}
+          : <Part key={i} part={part} chatId={chatId} isDone={isDone} onSave={onSave} onMute={hasSilentVideo ? undefined : onMute} />)}
     </div>
   );
 });

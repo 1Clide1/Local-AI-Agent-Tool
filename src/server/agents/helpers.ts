@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
-import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { LEAST_HELPER, LEAST_MAIN, type Helper } from '../../shared/agents.js';
+import { LEAST_HELPER, type Helper } from '../../shared/agents.js';
 import { freeLimit } from '../../shared/load.js';
 import { CONTEXT, type RunEvent } from '../../shared/types.js';
 import { textOf } from '../../shared/textOf.js';
 import { errorText } from '../../shared/errors.js';
-import { agentOptions, relay, type Dependencies } from '../agent/agent.js';
+import { agentOptions, ask, type Dependencies, relay } from '../agent/agent.js';
 import { PREFIX } from '../agent/moreTools.js';
 import type { Run } from '../agent/run.js';
 import { createTools, define, ok, type Tool } from '../agent/tools.js';
@@ -54,6 +53,8 @@ export interface Team {
   breather?: Breather;
   /** How many may work at the same time. */
   limit: number;
+  /** Tokens that the conversation of the main agent takes right now. */
+  mainTokens?: () => number;
   onOutside: (text: string, source: string) => string;
   /** A browser tab for a sub-agent that looks something up. Missing where there is no browser. */
   browse?: (run: Run) => { tools: Tool[]; close: () => Promise<void> };
@@ -62,11 +63,20 @@ export interface Team {
 
 /** What a sub-agent gets if there is room for it. With more of them, each manages with a little less. */
 const GOOD_HELPER = 16_384;
-/** The agents share the memory for conversations. The main agent works the longest, so it gets the largest part. */
+/** What the main agent adds to its conversation while others work. */
+const GROWTH = 4_096;
+/**
+ * The agents share the memory for conversations. The main agent works the longest and reads whole projects, so it may use everything apart
+ * from the part of one sub-agent. How many sub-agents work at the same time depends on what it really uses: see `fits`.
+ */
 export function sharesOf(contextTokens: number, helpers: number): { main: number; helper: number } {
-  const main = Math.max(LEAST_MAIN, Math.min(contextTokens - helpers * GOOD_HELPER, Math.floor(contextTokens / 2)));
-  return { main, helper: Math.max(LEAST_HELPER, Math.floor((contextTokens - main) / helpers)) };
+  const helper = Math.max(LEAST_HELPER, Math.min(GOOD_HELPER * 2, Math.floor(contextTokens / 2 / helpers)));
+  return { main: contextTokens - Math.min(helper, GOOD_HELPER), helper };
 }
+
+/** Whether one more sub-agent has room next to the main agent, which goes on writing a little, and those who work already. */
+export const fits = (contextTokens: number, mainTokens: number, working: number, helpers: number): boolean =>
+  Math.min(mainTokens + GROWTH, contextTokens) + (working + 1) * sharesOf(contextTokens, helpers).helper <= contextTokens;
 
 /** Runs one sub-agent and returns its report. It starts knowing nothing but its task. */
 async function work(team: Team, board: TeamBoard, helper: Helper, task: string, show: () => void, onRun: (run: Run) => void): Promise<string> {
@@ -99,7 +109,7 @@ async function work(team: Team, board: TeamBoard, helper: Helper, task: string, 
 
   const options = agentOptions(chat, run, deps, { systemPrompt: helperPrompt(helper.kind, tab !== undefined), tools, server, policy, maxTurns: MAX_TURNS, isKept: false, skills, ...(team.breather ? { breathe: team.breather.hook(run.abort.signal) } : {}), team: { guard: board.guard(helper.id), tell: board.tell(helper.id) }, contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, team.limit).helper, onDecided: team.onDecided(helper.title) });
   try {
-    await run.untilStopped(() => relay(query({ prompt: `${task}\n\n(The chosen folder is ${folder}. ${programs})${board.about(helper.id)}`, options }), run, () => undefined));
+    await run.untilStopped(() => relay(ask(`${task}\n\n(The chosen folder is ${folder}. ${programs})${board.about(helper.id)}`, options), run, () => undefined));
   } finally {
     await tab?.close();
     team.run.release(run);
@@ -195,10 +205,13 @@ export class TeamLead {
    */
   private async waitForRam(helper: Helper): Promise<void> {
     const isStopped = () => helper.state === 'failed';
-    const mayStart = () => this.hasRoom() || !this.members.some((member) => member.helper.state === 'working');
+    const working = () => this.members.filter((member) => member.helper.state === 'working').length;
+    const { deps, limit, mainTokens } = this.team;
+    const hasSpace = () => !mainTokens || deps.helperLlama !== undefined || fits(deps.llama.contextTokens ?? CONTEXT.min, mainTokens(), working(), limit);
+    const mayStart = () => working() === 0 || (this.hasRoom() && hasSpace());
     const isOver = () => isStopped() || this.team.run.abort.signal.aborted;
-    if (!mayStart() && !this.toldAboutRam) this.team.run.emit({ type: 'notice', text: `Less than ${LIMIT_GB} GB of RAM are free, so fewer sub-agents work at the same time. Closing other programs helps.` });
-    if (!mayStart()) this.toldAboutRam = true;
+    if (!mayStart() && !this.hasRoom() && !this.toldAboutRam) this.team.run.emit({ type: 'notice', text: `Less than ${LIMIT_GB} GB of RAM are free, so fewer sub-agents work at the same time. Closing other programs helps.` });
+    if (!this.hasRoom()) this.toldAboutRam = true;
     while (!mayStart() && !isOver()) await new Promise((resolve) => setTimeout(resolve, this.lookMs));
     if (!isStopped()) helper.state = 'working';
   }

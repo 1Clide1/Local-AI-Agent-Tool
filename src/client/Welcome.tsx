@@ -1,5 +1,5 @@
 import type { MediaKind } from '../shared/media.js';
-import type { Status } from '../shared/types.js';
+import type { Settings, Status } from '../shared/types.js';
 import { Examples } from './Examples.js';
 import { Greeting } from './Greeting.js';
 import { LOADING_WORDS, Loader } from './Loader.js';
@@ -10,13 +10,13 @@ interface Props {
   status?: Status;
   media?: MediaKind;
   onPickModel: (id: string) => void;
-  onSetFps: (fps: number) => void;
+  onSettings: (change: Partial<Settings>) => void;
   onExample: (text: string) => void;
   onError: (e: Error) => void;
 }
 
 /** What to do next: set up the app, pick a model, wait for it, or ask something. */
-function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props, 'onSetFps'>) {
+function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props, 'onSettings'>) {
   const state = status?.model.state;
   const isOff = state !== 'ready' && state !== 'starting';
   if (status && isOff && (!status.chatInstalled || status.models.length === 0)) return <Setup status={status} onError={onError} />;
@@ -40,12 +40,12 @@ function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props
 }
 
 /** The start screen of a new chat. */
-export function Welcome({ onSetFps, ...next }: Props) {
+export function Welcome({ onSettings, ...next }: Props) {
   const settings = next.status?.settings;
   return (
     <div className="log">
       <div className="welcome">
-        <Greeting isAnimated={settings?.holidayAnimations ?? false} isTerminal={settings?.terminalStyle ?? false} fps={settings?.animationFps ?? 60} onSetFps={onSetFps} />
+        {settings && <Greeting settings={settings} onSettings={onSettings} />}
         <NextStep {...next} />
       </div>
     </div>

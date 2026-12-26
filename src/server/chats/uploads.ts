@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Attachment } from '../../shared/types.js';
+import { VIDEO_FILE } from '../../shared/media.js';
 import { UPLOADS_DIR } from '../config.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -34,9 +35,11 @@ export async function saveUpload(chatId: string, originalName: string, data: Buf
   if (image && !canSeeImages) {
     throw new Error('The current model cannot see images. Start one that can, or add its vision file (see the README).');
   }
-  const text = image ? undefined : await extractText(name, data);
-  if (!image && text === undefined && data.subarray(0, 8192).includes(0)) {
-    throw new Error('Only text, code, PDF and Word files can be read.');
+  const isVideo = VIDEO_FILE.test(name);
+  if (isVideo && !canSeeImages) throw new Error('Videos only help to make pictures and videos, and no model for that is installed.');
+  const text = image || isVideo ? undefined : await extractText(name, data);
+  if (!image && !isVideo && text === undefined && data.subarray(0, 8192).includes(0)) {
+    throw new Error('Only text, code, PDF, Word, pictures and videos can be read.');
   }
   const dir = path.join(UPLOADS_DIR, chatId);
   await mkdir(dir, { recursive: true });

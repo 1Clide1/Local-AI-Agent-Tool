@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentModel, betterModel, isTooWeak, mostHelpers } from '../src/shared/agents.js';
+import { agentModel, betterModel, canRunAgent, isTooWeak, mostHelpers } from '../src/shared/agents.js';
 import { accuracyOf, chanceOf, provenIn } from '../src/shared/reliability.js';
 
 const settings = { lowSpec: 'auto' as const, computer: { system: 'Windows', gpuGb: 8, ramGb: 32, cpu: '' }, agents: {} };
@@ -28,6 +28,20 @@ test('without an accurate team, the model that did the right thing most often wo
 test('a goal that got stuck goes to a model that is more reliable, if there is one', () => {
   const models = [model('quick', 14, 20), model('careful', 20, 20)];
   assert.deepEqual([betterModel(models, 'quick', settings)?.id, betterModel(models, 'careful', settings)], ['careful', undefined]);
+  // A long conversation has to fit into it.
+  assert.equal(betterModel(models, 'quick', settings, 10_000_000), undefined);
+});
+
+test('weak computers only have the Agents section if one agent runs well', () => {
+  const weak = { lowSpec: 'auto' as const, computer: { system: 'Windows', gpuGb: 0, ramGb: 8, cpu: '' } };
+  const small = { ...model('small', 19, 20, 18), sizeGb: 1.5 };
+  assert.equal(canRunAgent([small], weak), true);
+  assert.equal(canRunAgent([], weak), false);
+  assert.equal(canRunAgent([{ ...small, speed: 'slow' as const }], weak), false);
+  assert.equal(canRunAgent([{ ...small, reliability: { right: 2, of: 20 } }], weak), false);
+  assert.equal(canRunAgent([{ ...small, sizeGb: 9 }], weak), false);
+  // The main app always has it.
+  assert.equal(canRunAgent([], settings), true);
 });
 
 test('the app never takes a model by itself that leaves too little RAM', () => {

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isLowSpec } from '../shared/lowSpec.js';
 import type { Mission, MissionState } from '../shared/agents.js';
 import { applyEvent, snapshot } from '../shared/transcript.js';
-import type { Chat, ChatMessage, Status, UndoPoint, UserPrompt } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, Settings, Status, UndoPoint, UserPrompt } from '../shared/types.js';
 import { Button, Input } from './ui/index.js';
 import { Loader } from './Loader.js';
 import { Markdown } from './Markdown.js';
 import { Message } from './Message.js';
+import { AttachButtons, AttachedFiles } from './AttachBar.js';
+import { SkillPicker } from './SkillPicker.js';
 import { MicButton } from './MicButton.js';
 import { Prompt } from './Prompt.js';
 import { SilentHint } from './SilentHint.js';
@@ -15,6 +18,7 @@ import { Narrator } from '../shared/narrate.js';
 import { chooseVoice, forgetSaid, isSpeaking, speakAnswer, stopSpeaking, unlockVoice } from './voicePlayer.js';
 import { api } from './api.js';
 import { callForAnswer } from './notifications.js';
+import { englishLocale } from '../shared/understanding.js';
 
 export const MISSION_LABELS: Record<MissionState, string> = { waiting: 'Waits for its turn', working: 'Working', 'needs-you': 'Needs you', done: 'Goal reached', paused: 'Paused' };
 const RECONNECT_MS = 1_500;
@@ -40,11 +44,12 @@ interface Props {
   onChanged: () => void;
   /** Tokens that the main agent's conversation takes. */
   onUsage: (tokens: number) => void;
+  onSkills: (skills: Settings['skills']) => void;
   onError: (e: Error) => void;
 }
 
 /** One mission: its goal, what the agents did, their questions, and the way back. */
-export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, onChanged, onUsage, onError }: Props) {
+export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, onChanged, onUsage, onSkills, onError }: Props) {
   const [chat, setChat] = useState<Chat>();
   const [mission, setMission] = useState<Mission>();
   const [live, setLive] = useState<ChatMessage>();
@@ -56,6 +61,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
   /** Goals that were spoken are also explained aloud. The button changes it for all. */
   const [isReadAloud, setReadAloud] = useState(() => wasSpoken || localStorage.getItem(READ_ALOUD) === 'on');
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<Attachment[]>([]);
   const [points, setPoints] = useState<UndoPoint[]>();
   /** Changes when the agents go on, to watch them again. */
   const [round, setRound] = useState(0);
@@ -189,14 +195,16 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
   const isWorking = mission.state === 'working';
   const isWaiting = mission.state === 'waiting';
   const prompt = prompts[0];
+  const attach = (picked: File[]) => picked.forEach((file) => void api.upload(id, file).then((saved) => setFiles((list) => [...list.filter((x) => x.path !== saved.path), saved]), onError));
   const goOn = (message: string) => {
     forgetSaid();
     if (isWorking) {
       api.continueAgents(id, message).then(() => setText(''), onError);
       return;
     }
-    api.continueAgents(id, message).then(() => {
+    api.continueAgents(id, message, files).then(() => {
       setText('');
+      setFiles([]);
       setPoints(undefined);
       pinned.current = true;
       setRound((n) => n + 1);
@@ -221,7 +229,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
       {points && (
         <ol className="undo-points small">
           {points.length === 0 && <li className="muted">There are no saved points for this folder.</li>}
-          {points.map((p) => <li key={p.id}><span>{p.label} <span className="muted">{new Date(p.time).toLocaleString()}</span></span><Button variant="outline" className="small" onClick={() => goBack(p)}>Go back to this</Button></li>)}
+          {points.map((p) => <li key={p.id}><span>{p.label} <span className="muted">{new Date(p.time).toLocaleString(englishLocale(navigator.language))}</span></span><Button variant="outline" className="small" onClick={() => goBack(p)}>Go back to this</Button></li>)}
         </ol>
       )}
       {isWorking && live && <TeamPanel live={live} prompt={prompt} news={news} isReadAloud={isReadAloud} onReadAloud={readAloud} />}
@@ -233,7 +241,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
         lastTop.current = el.scrollTop;
       }}>
         <div ref={followEnd}>
-          {chat.messages.map((m, i) => <Message key={i} message={m} chatId={id} />)}
+          {chat.messages.map((m, i) => <Message key={i} message={m} chatId={id} isDone />)}
           {live && <Message message={live} chatId={id} />}
           {isWorking && !prompt && <Loader words={progress ? [progress] : WORDS} label={progress || 'Working'} />}
           {prompt && <Prompt key={prompt.id} prompt={prompt} onError={onError} />}
@@ -254,13 +262,15 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
         </div>
       </div>
       <SilentHint isReadAloud={isReadAloud || speaker.isOn} />
-      {!isWaiting && <TurnLine status={status} id={id} />}
+      {!isWaiting && <TurnLine status={status} id={id} isWorking={isWorking} />}
       {!isWaiting && (
         <form className="composer mission-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim() || !isWorking) goOn(text.trim() || 'Go on.'); }}>
           <Input type="text" value={text} maxLength={20_000} placeholder={prompt?.options.length === 0 ? 'Write or say "done" when you are finished in the browser' : isWorking ? 'Answer, add or correct something while they work' : mission.state === 'done' ? 'Ask for a change, or something more' : 'Answer or correct the agents, or just continue'} aria-label="Message to the agents" onChange={(e) => setText(e.target.value)} />
           {status.speech && status.settings.voice && (isWorking || (isModelReady && !isModelBusy)) && (
             <MicButton onText={(said) => { onSpoken(); markSpoken(); goOn(said); }} onError={onError} />
           )}
+          {!isWorking && <><AttachedFiles files={files} onChange={setFiles} /><AttachButtons onFiles={attach} /></>}
+          <SkillPicker skills={status.settings.skills} kinds={isLowSpec(status.settings) ? ['text'] : ['text', 'image', 'video']} onChange={onSkills} onError={onError} />
           <Button variant="primary" disabled={(!isWorking && status.model.state === 'starting') || ((isWorking || mission.state === 'done') && !text.trim())}>{text.trim() || isWorking ? 'Send' : 'Continue'}</Button>
         </form>
       )}

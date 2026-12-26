@@ -59,6 +59,20 @@ export class SaidOnce {
   }
 }
 
+/** Shorter than this, a sentence is over before the next one is made, and the voice would stumble. */
+const SHORT = 28;
+const LONGEST_TOGETHER = 180;
+/** "Hello! This is how I sound." is said in one go, as people do. */
+export function joinShort(sentences: string[]): string[] {
+  const joined: string[] = [];
+  for (const sentence of sentences) {
+    const last = joined.at(-1);
+    if (last !== undefined && last.length < SHORT && last.length + sentence.length < LONGEST_TOGETHER) joined[joined.length - 1] = `${last} ${sentence}`;
+    else joined.push(sentence);
+  }
+  return joined;
+}
+
 /**
  * Cuts an answer that is still being written into sentences, so that speaking can start before it is finished. Give it the whole
  * text so far every time. It returns only what is new and complete.
@@ -77,9 +91,10 @@ export class SentenceReader {
     const ready = rest.slice(0, end);
     this.spoken += end;
     const sentences = ready.match(/.+?(?:[.!?]+(?=\s|$)|$)/g)?.map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s)).flatMap(cut) ?? [];
-    if (this.spoken <= MAX_CHARS || sentences.length === 0) return sentences;
+    const together = joinShort(sentences);
+    if (this.spoken <= MAX_CHARS || together.length === 0) return together;
     this.isFull = true;
-    return [...sentences, REST];
+    return [...together, REST];
   }
 }
 

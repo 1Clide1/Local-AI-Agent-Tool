@@ -32,6 +32,28 @@ need action from you the first one.
 - Chat and Agents show whose turn it is: loading, answering, checking, waiting for you or finished, with the time that the model worked.
 - Phones show a small hint about silent mode on the message box while reading aloud is on. It can be dragged, and stays away once it is closed.
 - Move models to any drive or folder, add folders that the app always reads, and delete models into the recycle bin of the computer. Chat and Agents do it when you ask, and also find and download models.
+- The search finds every kind of model on Hugging Face, forgives typing mistakes, and says why a model cannot run here. Models that are too large for the computer cannot be downloaded.
+- Download models for pictures and videos, with everything they need: Z-Image, FLUX.2 klein 4B, Stable Diffusion XL, FastWan and Wan 2.2 TI2V 5B Turbo.
+- Attach photos, videos or a whole folder as help for a picture or video, with every model for them. A sentence alone is still enough.
+- New feature "Look at photos": Qwen 3.5 4B sees the photos that you add, in the chat and as help for pictures and videos.
+- Videos from a photo: if the wish needs another place, the app first puts the subject there and then brings the picture to life.
+- Videos are steadier: one movement in an even rhythm with sounds that follow it, no still beginning, fire, rain and snow that always move, and a normal volume.
+- "Is this what you wanted?" under a picture or video: the app remembers what you liked, and makes it again with your correction if something was not right.
+- Low-spec mode no longer shows what a weak computer cannot do. If you ask for it, the app says what your computer has and what is recommended.
+- A button for skills from GitHub in the message boxes of Chat and Agents. Skills for pictures and videos also count with attached photos.
+- Snow to play with: it stays on the message box, and the mouse rolls snowballs. The original holiday pictures stay as a choice.
+- The weather outside in the greeting, with sun, moon, stars, clouds, fog, rain, snow and thunderstorms, and many more greetings.
+- A new voice, a tiny villain, and a voice that tells when the chat changes to photos or videos.
+- Attach files and folders in Agents too. The app looks at pictures for them.
+- Weak computers have instructions of their own, and no longer show anything that they cannot run. Without a model that can lead an agent, there is no Agents section.
+- The app always answers in English for now. Some models changed the language by themselves.
+- Agents that build a web app are only done once the app has opened the page itself and it works.
+- Agents can no longer stop all Node.js programs at once, which would also stop this app.
+- Agents know by themselves how to set up a web app, draw graphs, and which free sources for prices and weather really answer. They may not finish with made-up data.
+- Agents remember much more of large projects, and no longer lose their connection in long rounds.
+- The RAM limit now also holds for very large models: 5 GB of 32 GB stay free, whatever they would like to take.
+- Photo mode and video mode: the chat changes its colour and background when a model for pictures or videos runs.
+- Agents make pictures and videos with the models for them, and no longer try to draw with a program.
 - The list of models shows the model ID on Hugging Face that a download came from.
 - Models that are too weak for agents cannot be chosen there.
 - Models for pictures and videos can be chosen in the menu of the Chat, below those for text.

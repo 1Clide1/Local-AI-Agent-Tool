@@ -5,13 +5,13 @@ import { contextFor } from '../shared/types.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { modelToUse } from './llama/describe.js';
 import type { Model } from './llama/models.js';
-import { MODEL_NAMES, isModelInstalled, type MediaModel } from './media/mediaModels.js';
+import { nameOf, usualModel, type MediaModel } from './media/mediaModels.js';
 import type { MediaServer, Progress } from './media/mediaServer.js';
 
 /** The conversation and the work space of the small model. */
 const HELPER_EXTRA_GB = 2;
 
-type Chat = Pick<LlamaServer, 'state' | 'detail' | 'model' | 'contextTokens' | 'start' | 'stop'> & Partial<Pick<LlamaServer, 'isShortOfMemory'>>;
+type Chat = Pick<LlamaServer, 'state' | 'detail' | 'model' | 'contextTokens' | 'start' | 'stop'> & Partial<Pick<LlamaServer, 'isShortOfMemory' | 'hasEyes'>>;
 type Media = Pick<MediaServer, 'state' | 'detail' | 'model' | 'start' | 'stop' | 'create'>;
 
 /**
@@ -20,11 +20,8 @@ type Media = Pick<MediaServer, 'state' | 'detail' | 'model' | 'start' | 'stop' |
  */
 export class Engines {
   active: EngineId = 'chat';
-  /** Video has two models. The one used last comes back when the user returns to video. */
-  private readonly lastMedia: Record<MediaKind, MediaModel> = {
-    image: 'image',
-    video: isModelInstalled('silentVideo') ? 'silentVideo' : 'soundVideo',
-  };
+  /** The one used last comes back when the user returns to pictures or videos. */
+  private readonly lastMedia: Partial<Record<MediaKind, MediaModel>> = {};
 
   /** The user picked this one in the menu, so messages are wishes for it. */
   picked?: MediaModel;
@@ -41,12 +38,12 @@ export class Engines {
   /** The active engine and the model it runs. */
   status(): Status['model'] {
     const detail = this.current.detail ? { detail: this.current.detail } : {};
-    if (this.active !== 'chat') return { state: this.media.state, id: this.media.model && MODEL_NAMES[this.media.model], ...detail };
+    if (this.active !== 'chat') return { state: this.media.state, id: this.media.model && nameOf(this.media.model), ...detail };
     return { state: this.chat.state, id: this.chat.model?.id, contextTokens: this.chat.contextTokens, ...(this.chat.isShortOfMemory ? { isShortOfMemory: true } : {}), ...detail };
   }
 
   /** Turns off whatever runs and starts a chat model. */
-  async startChat(model: Model, signal?: AbortSignal): Promise<void> {
+  async startChat(model: Model, signal?: AbortSignal, hasEyes = false): Promise<void> {
     this.picked = undefined;
     await this.stop();
     if (signal?.aborted) return;
@@ -54,7 +51,7 @@ export class Engines {
     // The small one goes first, because the engine then fits the large one into what is left.
     const reservedGb = await this.startHelper(model, signal);
     if (signal?.aborted) return;
-    this.chat.start(model, contextFor(model, this.settings()), reservedGb);
+    this.chat.start(model, contextFor(model, this.settings()), reservedGb, hasEyes);
   }
 
   /** Starts the model of the sub-agents, if they have their own. Returns the graphics memory that it needs. */
@@ -80,9 +77,21 @@ export class Engines {
       const model = modelToUse(await this.installed(), this.settings());
       if (model) return this.startChat(model, signal);
     }
-    if (id !== 'chat') return this.startMedia(id, this.lastMedia[id], signal);
+    if (id !== 'chat') return this.startMedia(id, this.lastMedia[id] ?? usualModel(id) ?? (id === 'image' ? 'image' : 'silentVideo'), signal);
     await this.stop();
     if (!signal?.aborted) this.active = 'chat';
+  }
+
+  /** Loads the running chat model again with the part that looks at pictures, if it has one and it is not loaded yet. */
+  async openEyes(signal: AbortSignal): Promise<void> {
+    const { model } = this.chat;
+    if (!model?.vision || this.chat.hasEyes) return;
+    await this.startChat(model, signal, true);
+    while (this.current.state === 'starting') {
+      signal.throwIfAborted();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (this.current.state !== 'ready') throw new Error(this.current.detail ?? 'The model could not be loaded to look at the picture.');
   }
 
   /** Brings the chat model back if a picture or nothing was loaded, and waits until it can answer. */
@@ -128,19 +137,21 @@ export class Engines {
     onReady: () => void,
     signal: AbortSignal,
     references: Buffer[] = [],
+    /** Another size than the one in the settings. */
+    size?: [width: number, height: number],
   ): Promise<Buffer> {
     if (!this.isLoaded(model)) {
-      onProgress({ text: `Turning off ${this.status().id ?? 'the current model'} and loading ${MODEL_NAMES[model]}` });
+      onProgress({ text: `Turning off ${this.status().id ?? 'the current model'} and loading ${nameOf(model)}` });
       await this.startMedia(kind, model, signal);
       while (this.media.state === 'starting') {
         signal.throwIfAborted();
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       signal.throwIfAborted();
-      if (!this.isLoaded(model)) throw new Error(`${MODEL_NAMES[model]} could not start: ${this.media.detail ?? 'it was stopped'}`);
+      if (!this.isLoaded(model)) throw new Error(`${nameOf(model)} could not start: ${this.media.detail ?? 'it was stopped'}`);
     }
     onReady();
-    return this.media.create(prompt, this.mediaSettings, onProgress, signal, references);
+    return this.media.create(prompt, size ? { ...this.mediaSettings, image: { ...this.mediaSettings.image, size } } : this.mediaSettings, onProgress, signal, references);
   }
 
   private get mediaSettings(): MediaSettings {

@@ -189,8 +189,10 @@ export interface ChatModelChoice {
 }
 
 /** Downloads everything that the chosen packs still need. Runs in the background and reports to the download status. */
-export async function installPacks(ids: PackId[], model: ChatModelChoice | undefined, downloads: ModelDownloads = modelDownloads): Promise<void> {
-  const packs = ids.map((id) => PACKS[id]);
+export const installPacks = (ids: PackId[], model: ChatModelChoice | undefined, downloads?: ModelDownloads): Promise<void> => install(ids.map((id) => PACKS[id]), model, downloads);
+
+/** The same for engines and files of any kind. */
+export async function install(packs: Pick<Pack, 'engines' | 'files'>[], model: ChatModelChoice | undefined, downloads: ModelDownloads = modelDownloads, name = 'Setup'): Promise<void> {
   const engines = [...new Set(packs.flatMap((p) => p.engines))].map((id): Engine => ENGINES[id]).filter((e) => !e.isInstalled());
   const files = packs.flatMap((p) => p.files).filter((f) => !existsSync(f.to));
   await downloads.run('install', 'Looking up the downloads', 0, async (status, signal) => {
@@ -228,7 +230,7 @@ export async function installPacks(ids: PackId[], model: ChatModelChoice | undef
     for (const { source, to } of sources) await fetchModelFile(downloads, source, to, status, signal);
     const folder = path.join(MODELS_DIR, model ? path.posix.basename(model.repo) : '');
     for (const part of chatFiles) await fetchModelFile(downloads, part, path.join(folder, path.posix.basename(part.path)), status, signal);
-    status.name = 'Setup';
+    status.name = name;
   });
 }
 

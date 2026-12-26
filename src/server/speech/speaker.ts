@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { encodeWav } from '../../shared/wav.js';
 import type { VoiceKind } from '../../shared/types.js';
+import { VILLAIN_SPEED, toVillain, trimSilence } from './villain.js';
 import { modelDirs } from '../modelFolders.js';
 
 export const SPEAKER_FOLDER = 'speaker';
@@ -15,8 +16,8 @@ export const SPEAKER_FILES = [
 /** SAM needs no model and speaks in the browser. */
 type ModelVoice = Exclude<VoiceKind, 'sam'>;
 
-/** Two of the eight voices of Kitten TTS. */
-const VOICES: Record<ModelVoice, number> = { female: 3, male: 2 };
+/** Two of the eight voices of Kitten TTS. The villain is made from one of them. */
+const VOICES: Record<ModelVoice, number> = { female: 3, male: 2, villain: 2 };
 /** More than two hardly make it faster, and the chat model needs the others. */
 const THREADS = 2;
 /** It takes about 250 MB of RAM, so it goes after a while without use. */
@@ -69,8 +70,8 @@ export class Speaker {
     clearTimeout(this.timer);
     this.engine ??= this.start();
     try {
-      const { samples, sampleRate } = await this.engine.generateAsync({ text, sid: VOICES[voice], speed: 1, enableExternalBuffer: false });
-      return encodeWav(samples, sampleRate);
+      const { samples, sampleRate } = await this.engine.generateAsync({ text, sid: VOICES[voice], speed: voice === 'villain' ? VILLAIN_SPEED : 1, enableExternalBuffer: false });
+      return encodeWav(trimSilence(voice === 'villain' ? toVillain(samples, sampleRate) : samples, sampleRate), sampleRate);
     } finally {
       this.timer = setTimeout(() => (this.engine = undefined), KEEP_MS).unref();
     }

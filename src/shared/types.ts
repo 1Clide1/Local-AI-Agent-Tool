@@ -3,13 +3,15 @@ import type { MarketChart } from './market.js';
 import type { Phase, Turn } from './turn.js';
 import type { Reliability } from './reliability.js';
 import type { SkillKind } from './skillKind.js';
+import type { WeatherChoice } from './weather.js';
 import type { EngineId, MediaChoice, MediaKind, MediaSettings } from './media.js';
 
 /** Types shared by the server and the browser client. */
 
 /** SAM is a speaking program from 1982 that runs in the browser. The others need the voice model. */
-export type VoiceKind = 'female' | 'male' | 'sam';
-export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 'Male', sam: 'SAM, the robot from 1982' };
+export type WelcomeScene = 'auto' | 'snow' | 'holiday' | 'weather' | 'calm';
+export type VoiceKind = 'female' | 'male' | 'villain' | 'sam';
+export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 'Male', villain: 'Tiny villain, small with big plans', sam: 'SAM, the robot from 1982' };
 
 /** What the models remember about the user. */
 export interface MemoryInfo {
@@ -36,6 +38,10 @@ export interface Settings {
   seenVersion: string;
   /** Animations on the welcome screen: for holidays, and quiet ones on other days. */
   holidayAnimations: boolean;
+  /** Which animation plays: "auto" takes snow or pictures on holidays, then the weather, and else the quiet ones. */
+  welcomeScene: WelcomeScene;
+  /** The weather for the greeting, if the user wants it. */
+  weather: WeatherChoice;
   /** Pictures per second of the background animation. 0 follows the monitor. */
   animationFps: number;
   /** Saves work everywhere: small models, fewer tools at once, lighter animations. "auto" looks at the computer. */
@@ -175,7 +181,7 @@ export interface DownloadStatus {
   error?: string;
 }
 
-export type PackId = 'chat' | 'voice' | 'speaker' | 'image' | 'reference' | 'silentVideo' | 'soundVideo';
+export type PackId = 'chat' | 'voice' | 'speaker' | 'eyes' | 'image' | 'reference' | 'silentVideo' | 'soundVideo';
 
 /** One feature with everything that has to be downloaded for it. */
 export interface SetupPack {
@@ -242,6 +248,18 @@ export interface FoundModel {
   license?: string;
   /** The words of the user's description that its name or topics contain. */
   matches?: string[];
+}
+
+/** A model on Hugging Face that cannot be used here. */
+export interface OtherModel {
+  repo: string;
+  page: string;
+  downloads: number;
+  /** What it makes. */
+  purpose: string;
+  /** Why it cannot be downloaded. */
+  reason: string;
+  isMature?: boolean;
 }
 
 export interface SuggestedModel extends FoundModel {
@@ -380,7 +398,7 @@ export type MessagePart =
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
   /** `source` is the address of the web page if this is a screenshot. `isBlurred` hides it until the user clicks on it. */
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean; isGood?: boolean }
   | { type: 'helper'; helper: Helper }
   | { type: 'market'; chart: MarketChart }
   /** What the user said while the agents worked. */

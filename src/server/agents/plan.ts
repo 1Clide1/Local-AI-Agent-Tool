@@ -35,6 +35,13 @@ export function safeParts(parts: Part[], folder: string): Part[] {
   return parts.length > 1 ? parts : [];
 }
 
+const MADE_BY_A_MODEL = /\.(?:png|jpe?g|webp|gif|webm|mp4|mov)$/i;
+/** Only the main agent can use the models for pictures and videos, so it keeps these parts. A sub-agent would try to draw with a program. */
+export function withoutMedia(parts: Part[]): Part[] {
+  const rest = parts.filter(({ files }) => !files.some((file) => MADE_BY_A_MODEL.test(file)));
+  return rest.length > 1 ? rest : [];
+}
+
 /** Splits a goal for sub-agents. Small models forget to do this by themselves. Empty if one agent should do it alone. */
 export async function planParts(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal: string, folder: string, names: string[], signal: AbortSignal): Promise<Part[]> {
   const response = await fetch(`${llama.url}/v1/chat/completions`, {
@@ -49,5 +56,5 @@ export async function planParts(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal
   });
   if (!response.ok) throw new Error(`No plan (${response.status})`);
   const content = replySchema.parse(await response.json()).choices[0]?.message.content ?? '';
-  return safeParts(planSchema.parse(JSON.parse(content)).parts, folder);
+  return withoutMedia(safeParts(planSchema.parse(JSON.parse(content)).parts, folder));
 }

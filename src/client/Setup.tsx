@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isLowSpec } from '../shared/lowSpec.js';
 import type { Computer, PackId, SetupInfo, SetupPack, Status, SuggestedModel } from '../shared/types.js';
 import { Button, Check, Fieldset } from './ui/index.js';
 import { DownloadProgress } from './DownloadProgress.js';
@@ -13,6 +14,11 @@ const describe = ({ system, gpu, gpuGb, ramGb, cpu, isShared }: Computer) =>
 /** Why a feature cannot be downloaded here, if so. */
 const obstacle = (computer: Computer, { blocked, gpuGb = 0 }: SetupPack) =>
   blocked?.reason ?? (computer.gpuGb < gpuGb ? `Needs an NVIDIA graphics card with ${gpuGb} GB` : undefined);
+
+const NEEDS_POWER = new Set<PackId>(['eyes', 'image', 'reference', 'silentVideo', 'soundVideo']);
+/** What a computer is too weak for is not shown at all. With instructions, the user can still do something about it. */
+const canUse = (computer: Computer, pack: SetupPack, isLight: boolean): boolean =>
+  !(isLight && NEEDS_POWER.has(pack.id)) && (pack.isInstalled || pack.blocked !== undefined || computer.gpuGb >= (pack.gpuGb ?? 0));
 
 function Licenses({ packs }: { packs: SetupPack[] }) {
   const licenses = [...new Map(packs.flatMap((p) => p.licenses).map((l) => [l.name, l])).values()];
@@ -83,7 +89,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
       </div>
     );
   }
-  const missing = info.packs.filter((p) => !p.isInstalled);
+  const missing = info.packs.filter((p) => !p.isInstalled && canUse(info.computer, p, isLowSpec(status.settings)));
   const packs = missing.filter((p) => picked.includes(p.id) && !p.blocked);
   const model = models?.find((m) => m.repo === chosen);
   const total = packs.reduce((sum, p) => sum + p.sizeGb, 0) + (model?.bytes ?? 0) / GB;
@@ -155,7 +161,7 @@ export function SetupField({ status, onError }: { status: Status; onError: (e: E
       <span>Features on this computer</span>
       <p className="small muted">{describe(info.computer)}</p>
       <ul className="packs">
-        {info.packs.map((p) => (
+        {info.packs.filter((p) => canUse(info.computer, p, isLowSpec(status.settings))).map((p) => (
           <li key={p.id}>
             <span>{p.name} <span className="small muted">{p.detail}</span></span>
             {p.isInstalled

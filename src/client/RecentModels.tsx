@@ -1,4 +1,5 @@
 import type { Status } from '../shared/types.js';
+import { englishLocale } from '../shared/understanding.js';
 
 /** The models used most recently, also those that have been deleted since. */
 export function RecentModels({ status }: { status: Status }) {
@@ -12,7 +13,7 @@ export function RecentModels({ status }: { status: Status }) {
         {recent.map(({ id, usedAt }) => (
           <li key={id}>
             {id} {!installed.has(id) && <span className="muted">(deleted) </span>}
-            <span className="muted">{new Date(usedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+            <span className="muted">{new Date(usedAt).toLocaleString(englishLocale(navigator.language), { dateStyle: 'medium', timeStyle: 'short' })}</span>
           </li>
         ))}
       </ul>

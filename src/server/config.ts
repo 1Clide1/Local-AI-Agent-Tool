@@ -84,6 +84,8 @@ const DEFAULTS: Settings = {
   // A new installation has no news.
   seenVersion: VERSION,
   holidayAnimations: true,
+  welcomeScene: 'auto',
+  weather: { isOn: false, isAsked: false },
   animationFps: 60,
   lowSpec: 'auto',
   modelDrives: [],
@@ -94,7 +96,7 @@ const DEFAULTS: Settings = {
   wifi: false,
   phoneAsked: false,
   blurMature: 'ask',
-  pictures: { interpret: true, askReference: true },
+  pictures: { interpret: true, askReference: false },
   media: DEFAULT_MEDIA,
   contexts: {},
   recentModels: [],

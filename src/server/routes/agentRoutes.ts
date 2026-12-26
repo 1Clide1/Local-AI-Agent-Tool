@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Express } from 'express';
+import express, { type Express } from 'express';
 import { z } from 'zod';
 import { nextGoal, type Mission } from '../../shared/agents.js';
 import type { Chat } from '../../shared/types.js';
@@ -11,6 +11,9 @@ import { UndoPoints } from '../agents/undo.js';
 import type { WaitingLine } from '../agents/waitingLine.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import type { ChatStore } from '../chats/chatStore.js';
+import { errorText } from '../../shared/errors.js';
+import { ownAttachments } from '../agents/attached.js';
+import { saveUpload } from '../chats/uploads.js';
 import { HttpError } from '../httpError.js';
 
 interface Options {
@@ -31,6 +34,7 @@ interface Options {
 
 const KEEP_ALIVE_MS = 25_000;
 const goal = z.string().trim().min(1).max(20_000);
+const attachments = z.array(z.object({ name: z.string(), path: z.string(), size: z.number() })).max(60).default([]);
 
 /** Agents mode: starting work, watching it, and going back to before it. */
 export function addAgentRoutes(app: Express, { chats, missions, log, line, findChat, checkFolder, isIdle, hasModel, llama, prepare }: Options): void {
@@ -75,12 +79,22 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
     return { ...chat, mission: chat.mission };
   };
 
+  /** Files for agents that do not exist yet. They start with this ID. */
+  app.post('/api/agents/:id/files', express.raw({ type: () => true, limit: '200mb' }), async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
+    const saved = await saveUpload(id, z.string().max(300).default('file').parse(req.query.name), req.body, true).catch((error: unknown) => {
+      throw new HttpError(422, errorText(error));
+    });
+    res.status(201).json(saved);
+  });
+
   app.post('/api/agents', async (req, res) => {
-    const input = z.object({ goal, folder: z.string().min(1), check: z.string().trim().max(500).default('') }).parse(req.body);
+    const input = z.object({ goal, folder: z.string().min(1), check: z.string().trim().max(500).default(''), id: z.uuid().optional(), attachments }).parse(req.body);
     if (input.check) assertHarmless(input.check);
     const folder = await checkFolder(input.folder);
-    const mission: Mission = { goal: input.goal, state: 'working', round: 0, ...(input.check ? { check: input.check } : {}) };
-    const chat = Object.assign(await chats.create(folder), { title: input.goal.replace(/\s+/g, ' ').slice(0, 60), mission });
+    const mission: Mission = { goal: input.goal, state: 'working', round: 0, ...(input.id && input.attachments.length > 0 ? { attached: ownAttachments(input.id, input.attachments) } : {}), ...(input.check ? { check: input.check } : {}) };
+    const chat = Object.assign(await chats.create(folder, input.id), { title: input.goal.replace(/\s+/g, ' ').slice(0, 60), mission });
     await chats.save(chat);
     if (!(await go(chat, input.goal, true, false))) await begin(chat, input.goal);
     res.status(201).json(chat);
@@ -88,7 +102,7 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
 
   /** Goes on, with a correction or an answer of the user. Agents that work right now hear it after their next step. */
   app.post('/api/agents/:id/messages', async (req, res) => {
-    const { text } = z.object({ text: goal }).parse(req.body);
+    const { text, attachments: files } = z.object({ text: goal, attachments }).parse(req.body);
     if (missions.activeId === req.params.id) {
       const { folder } = await findChat(req.params.id);
       const place = await placeFor(text, folder, false);
@@ -99,6 +113,7 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
     const found = await findMission(req.params.id);
     keepAnswer(found);
     const chat = { ...found, mission: nextGoal(found.mission, text) };
+    chat.mission.attached = files.length > 0 ? ownAttachments(chat.id, files) : undefined;
     if (!(await go(chat, text, false, chat.mission === found.mission && chat.messages.length > 0))) await begin(chat, text);
     res.status(202).end();
   });

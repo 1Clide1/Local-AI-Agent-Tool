@@ -9,11 +9,13 @@ import { featuresOf, type Switches } from './features.js';
 import { isOrdinaryOutside, isReallyInside, judgeCommand, onlyMakesFiles, mayHoldSecrets, runsHarmfulScript, withoutNewFiles } from './guardrails.js';
 import { PREFIX, realCall } from './moreTools.js';
 import type { Run } from './run.js';
+import { isOwnSkill } from './skills.js';
 import type { TimedPass } from './timedPass.js';
 import { textOf } from '../../shared/textOf.js';
 import { hook } from './hook.js';
 import { YESES_FOR_GOOD } from '../../shared/agents.js';
 import { ACTION_NAMES, type AgentPolicy } from '../agents/policy.js';
+import { strayHint, strayPlace } from '../agents/stray.js';
 
 const TITLES: Record<string, string> = {
   mcp__harness__create_media: 'Make a picture or video?',
@@ -96,6 +98,7 @@ const DENIED =
 
 /** Small models sometimes ask for the same thing forever. After this many refusals in a row, the answer is stopped. */
 const MAX_REFUSALS = 4;
+const MOST_STRAYS = 6;
 
 export interface Asking {
   run: Run;
@@ -104,13 +107,15 @@ export interface Asking {
   pass: TimedPass;
   /** For new files and small edits outside the chosen folder. */
   outsidePass: TimedPass;
+  /** Where the files are that the user added to this chat. Adding one is a yes to reading it. */
+  added?: string;
   /** Only in agents mode, where the user can allow kinds of actions for good. */
   policy?: AgentPolicy;
   onDecided?: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
 }
 
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission({ run, folder, switches, pass, outsidePass, policy, onDecided }: Asking): CanUseTool {
+export function askForPermission({ run, folder, switches, pass, outsidePass, added, policy, onDecided }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
   let refusals = 0;
@@ -157,6 +162,16 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, pol
     const { tool, input } = realCall(name, given);
     await policy?.hold?.();
     if (ASKS_ITSELF.includes(tool)) return { behavior: 'allow', updatedInput: given };
+    if (tool === 'Skill' && isOwnSkill(textOf(input.skill))) return { behavior: 'allow', updatedInput: given };
+    // The folder only exists once something was added.
+    if (tool === 'Read' && added && existsSync(added) && (await isReallyInside(added, textOf(input.file_path)))) return { behavior: 'allow', updatedInput: given };
+    // Corrected at once a few times. After that it is no mistake, and the user decides.
+    const stray = policy && policy.strays < MOST_STRAYS ? strayPlace(tool, input, folder) : undefined;
+    if (policy && stray) {
+      policy.strays++;
+      onDecided?.(tool, input, false);
+      return { behavior: 'deny', message: strayHint(stray, folder) };
+    }
     const { title, warning: found, isOutside, replaces } = await questionFor(tool, input, folder);
     const decided = policy?.decide(tool, input);
     // Permanent rule: replacing a file is like deleting it, so it asks. Only what the agents made during this work is their own.

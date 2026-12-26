@@ -12,7 +12,12 @@ const WHOLE_PLACES = [
 ].join('|');
 
 /** Never run, even if the user agrees: these can make the computer unusable or destroy a whole drive. */
+/** Programs that this app itself consists of. Stopping them by name would stop the app and everything else that uses Node.js. */
+const OWN_PROGRAMS = String.raw`(?:node|npm|llama-server|sd-server|sd-cli)(?:\.exe)?\b`;
+const STOPS_ALL = 'stops every program with this name, also this app. To stop one server, look up its process id with "netstat -ano", and stop only that id';
 const BLOCKED: [RegExp, string][] = [
+  [new RegExp(String.raw`\b(?:taskkill|pkill|killall|stop-process|kill)\b[^;&|\n]*\b${OWN_PROGRAMS}`, 'i'), STOPS_ALL],
+  [new RegExp(String.raw`\b(?:get-process|gps|ps|pgrep|tasklist|wmic)\b[^;&\n]*\b${OWN_PROGRAMS}[^;&\n]*(?:\|[^;&\n]*\b(?:stop-process|kill|taskkill)\b|\bdelete\b)`, 'i'), STOPS_ALL],
   [/(^|[\s;&|"'(/\\])(format(\.com)?["']?\s+[a-z]:|diskpart|bcdedit|bootrec|mkfs\S*)/i, 'changes disks or startup settings'],
   [/\b(clear-disk|format-volume|initialize-disk|remove-partition)\b/i, 'erases a disk'],
   [/\bvssadmin\b.*\bdelete\b|\bwbadmin\b.*\bdelete\b/i, 'deletes backups'],
@@ -149,9 +154,13 @@ const SCRIPT_FILE = /[^\s"';&|=]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)\b|"[^"]+\.(?
 const HARMFUL_CODE =
   /\b(unlink|rm|rmdir|rmtree|removedirs|rimraf|truncate)(Sync)?\s*\(|\bos\.remove\s*\(|\bremove-item\b|\brm\s+-|\b(del|rd|rmdir|erase)\s+["'/\w.*]|\bshutdown\b|\btaskkill\b|\breg\s+(delete|add)\b|\bformat\s+[a-z]:/i;
 
+/** Commands that show, delete or move a script, but do not run it. Deleting and moving have warnings of their own. */
+const DOES_NOT_RUN = /^\s*(?:rm|del|erase|mv|move|cp|copy|cat|head|tail|less|more|type|grep|rg|wc|ls|dir|file|stat|diff|sed\s+-n)\s/i;
+
 /** True if a command runs a script that contains code for deleting files or changing the system. */
 export async function runsHarmfulScript(folder: string, command: string): Promise<boolean> {
-  const names = (command.match(SCRIPT_FILE) ?? []).map((name) => name.replace(/^["']|["']$/g, ''));
+  const runs = command.split(/&&|\|\||[;|\n]/).filter((part) => !DOES_NOT_RUN.test(part) || /\$\(|`|<\(/.test(part)).join('\n');
+  const names = (runs.match(SCRIPT_FILE) ?? []).map((name) => name.replace(/^["']|["']$/g, ''));
   // Git Bash writes drives as /c/ instead of C:/.
   const files = names.map((name) => path.resolve(folder, name.replace(/^\/([a-z])\//i, '$1:/')));
   const contents = await Promise.all(files.map((file) => readFile(file, 'utf8').catch(() => '')));

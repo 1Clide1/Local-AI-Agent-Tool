@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { Run } from '../src/server/agent/run.js';
 import { UPLOADS_DIR } from '../src/server/config.js';
 import { createMedia, type Assistant } from '../src/server/media/createMedia.js';
-import { Interpreter } from '../src/server/media/interpret.js';
+import { Interpreter, planOf } from '../src/server/media/interpret.js';
 import { judgePrompt } from '../src/server/media/mature.js';
 import { isModelInstalled } from '../src/server/media/mediaModels.js';
 import type { Model } from '../src/server/llama/models.js';
@@ -93,4 +93,10 @@ test('reference pictures are asked for first, and only files of this chat are re
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test('hears whether several subjects are together or become one', () => {
+  assert.deepEqual([planOf('combine both into one new character', 2), planOf('they are morphed into one', 2), planOf('they high five in a playground', 2), planOf('both walk through a forest', 2)], ['fusion', 'fusion', 'together', 'one']);
+  // One photo cannot be combined with anything.
+  assert.equal(planOf('a mixed salad', 1), 'one');
 });

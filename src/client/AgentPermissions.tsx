@@ -1,6 +1,5 @@
-import { LOW_SPEC_REASONS, type AgentAction, type AgentPermission, type AgentSettings } from '../shared/agents.js';
+import { type AgentAction, type AgentPermission, type AgentSettings } from '../shared/agents.js';
 import { Select } from './ui/index.js';
-import { Unavailable } from './Unavailable.js';
 
 const ROWS: { id: AgentAction; label: string; detail: string }[] = [
   { id: 'read', label: 'Read files', detail: 'Look through the chosen folder.' },
@@ -38,7 +37,7 @@ export function AgentPermissions({ value, isLowSpec, onChange }: Props) {
             </Select>
           </label>
         );
-        return isLowSpec && (id === 'browser' || id === 'media') ? <Unavailable key={id} reason={LOW_SPEC_REASONS[id]}>{row}</Unavailable> : <div key={id}>{row}</div>;
+        return isLowSpec && (id === 'browser' || id === 'media') ? null : <div key={id}>{row}</div>;
       })}
       <p className="small muted">{ALWAYS_ASKS}</p>
     </div>

@@ -1,9 +1,13 @@
-import { open, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isProtectedPlace } from '../agent/guardrails.js';
+import { madeUpIn } from './madeUp.js';
+import { hasTrialsLeft } from './tried.js';
 
 const MOST_FILES = 6;
 const FILE_CHARS = 1_800;
+const MOST_LOOKED_AT = 40;
+const LARGEST_CHARS = 200_000;
 
 /** What is in a file now, or undefined if it is no text. Only the start is read, however large it is. */
 async function startOf(file: string): Promise<string | undefined> {
@@ -32,4 +36,23 @@ export async function filesNow(folder: string, names: string[]): Promise<string>
     return `${name}:\n${text.length > FILE_CHARS ? `${text.slice(0, FILE_CHARS)} [shortened]` : text}`;
   }));
   return texts.length > 0 ? `\n\nHow the changed files look right now. This is the best proof:\n${texts.join('\n---\n')}` : '';
+}
+
+/** Changed files that make up data, and the name that gives it away. */
+export async function withMadeUp(folder: string, names: string[]): Promise<{ file: string; what: string }[]> {
+  const found = await Promise.all(names.slice(-MOST_LOOKED_AT).map(async (file) => {
+    const text = await readFile(path.resolve(folder, file), 'utf8').catch(() => '');
+    const what = text.length < LARGEST_CHARS ? madeUpIn(file, text) : undefined;
+    return what ? [{ file, what }] : [];
+  }));
+  return found.flat().slice(0, 4);
+}
+
+/** Changed files that print something whenever another file loads them. */
+export async function withTrialsLeft(folder: string, names: string[]): Promise<string[]> {
+  const found = await Promise.all(names.slice(-MOST_LOOKED_AT).map(async (name) => {
+    const text = await readFile(path.resolve(folder, name), 'utf8').catch(() => '');
+    return text.length < LARGEST_CHARS && hasTrialsLeft(path.basename(name), text) ? [name] : [];
+  }));
+  return found.flat();
 }

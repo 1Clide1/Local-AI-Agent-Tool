@@ -157,4 +157,11 @@ test('looks inside scripts before they run', async (t) => {
   assert.equal(await runsHarmfulScript(dir, 'cd x && python tidy.py --all'), true);
   assert.equal(await runsHarmfulScript(dir, `node ${path.join(dir, 'tidy.py').replace(/^([A-Z]):/i, '/$1').replaceAll('\\', '/')}`), true);
   assert.equal(await runsHarmfulScript(dir, 'node hello.js && node missing.js'), false);
+  // Deleting a script is not running it, and has a warning of its own. Something nested does run.
+  assert.equal(await runsHarmfulScript(dir, 'rm tidy.py; ls'), false);
+  assert.equal(await runsHarmfulScript(dir, 'rm $(python tidy.py)'), true);
+  assert.equal(await runsHarmfulScript(dir, 'rm a.txt && python tidy.py'), true);
+  // Reading it does nothing.
+  assert.equal(await runsHarmfulScript(dir, 'cat tidy.py | head -50'), false);
+  assert.equal(await runsHarmfulScript(dir, 'cat hello.js && python tidy.py'), true);
 });
