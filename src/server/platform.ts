@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 export type System = 'windows' | 'linux' | 'mac';
 
@@ -12,6 +13,15 @@ export const hasScreen = (): boolean => SYSTEM !== 'linux' || !!(process.env.DIS
 /** File name of a program, such as "llama-server.exe" on Windows. */
 export const programName = (name: string): string => (SYSTEM === 'windows' ? `${name}.exe` : name);
 
-const LINUX_BROWSERS = ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge'];
-/** Windows always has Edge. Servers and containers usually have no browser, and then websites are only read as text. */
-export const hasBrowser = (): boolean => SYSTEM !== 'linux' || LINUX_BROWSERS.some((file) => existsSync(file));
+/** Where Google Chrome is installed on each system. */
+const CHROME: Record<System, string[]> = {
+  windows: [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter((folder) => folder !== undefined).map((folder) => path.join(folder, 'Google/Chrome/Application/chrome.exe')),
+  linux: ['/opt/google/chrome/chrome'],
+  mac: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+};
+
+/** Agents and screenshots use Google Chrome. Edge is only for tests, on computers that do not have Chrome. */
+export const BROWSER_CHANNEL: 'chrome' | 'msedge' = process.env.TEST_BROWSER === 'msedge' ? 'msedge' : 'chrome';
+
+/** Without Chrome, websites are only read as text. Servers and containers usually have none. */
+export const hasBrowser = (): boolean => BROWSER_CHANNEL === 'msedge' || CHROME[SYSTEM].some((file) => existsSync(file));

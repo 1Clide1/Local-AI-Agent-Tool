@@ -78,11 +78,26 @@ export async function turnOffNotifications(): Promise<void> {
   await subscription.unsubscribe();
 }
 
+const SAME_CALL_MS = 10_000;
+let soundAt = 0;
+/** The user is in another tab, window or program. */
+export const isAway = (): boolean => document.hidden || !document.hasFocus();
+
+/** Somebody has to answer, or the work stands still. The sound plays even without permission for notifications. */
+export async function callForAnswer(): Promise<void> {
+  if (!isAway()) return;
+  if (notifyChoice().hasSound && Date.now() - soundAt > SAME_CALL_MS) {
+    soundAt = Date.now();
+    playSound();
+  }
+  await notify('Your approval is needed', 'Open the app to allow or refuse an action. The work waits for you.', true);
+}
+
 /** Shows a notification from the open page, with the sound. The same tag keeps it from appearing twice. */
-export async function notify(title: string, body: string): Promise<void> {
+export async function notify(title: string, body: string, wasHeard = false): Promise<void> {
   const { isOn, hasSound } = notifyChoice();
   if (!isOn) return;
-  if (hasSound) playSound();
+  if (hasSound && !wasHeard) playSound();
   if (!canNotify() || Notification.permission !== 'granted') return;
   const registration = await navigator.serviceWorker.ready;
   await registration.showNotification(title, { body, tag: 'local-ai-agent', icon: 'icons/192.png', silent: hasSound && audio?.state === 'running' });

@@ -31,13 +31,13 @@ const derive = (password: string, salt: string): Promise<Buffer> =>
 const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /**
- * The password of the app, who is signed in, and the addresses it may be reached at. Without a password there is no
- * login, and the app only answers on its own computer.
+ * The password of the app, who is signed in, and the addresses it may be reached at. Without a password, only this
+ * computer and phones that scanned the QR code get in.
  */
 export class Login {
   private saved?: SavedLogin;
   /** Only fingerprints of the tokens. Restarting the app signs everyone out. */
-  private readonly sessions = new Map<string, { since: number; usedAt: number }>();
+  private readonly sessions = new Map<string, { since: number; usedAt: number; isPhone: boolean }>();
   private wrong = 0;
   private lockedUntil = 0;
   private pendingSecret?: string;
@@ -140,14 +140,16 @@ export class Login {
     return this.newSession();
   }
 
-  newSession(): string {
+  /** Phones that scanned the QR code need no password, so they are kept apart and leave when the link is closed. */
+  newSession(isPhone = false): string {
     const token = randomBytes(32).toString('base64url');
-    this.sessions.set(fingerprint(token), { since: this.now(), usedAt: this.now() });
+    this.sessions.set(fingerprint(token), { since: this.now(), usedAt: this.now(), isPhone });
     return token;
   }
 
-  isSignedIn(token: string | undefined): boolean {
-    if (!this.isOn) return true;
+  /** Without a password, everybody at this computer is signed in, but nobody who comes from somewhere else. */
+  isSignedIn(token: string | undefined, isLocal: boolean): boolean {
+    if (!this.isOn && isLocal) return true;
     if (!token) return false;
     const key = fingerprint(token);
     const session = this.sessions.get(key);
@@ -163,6 +165,10 @@ export class Login {
 
   signOut(token: string | undefined): void {
     if (token) this.sessions.delete(fingerprint(token));
+  }
+
+  signOutPhones(): void {
+    for (const [key, { isPhone }] of this.sessions) if (isPhone) this.sessions.delete(key);
   }
 
   signOutEveryone(): void {

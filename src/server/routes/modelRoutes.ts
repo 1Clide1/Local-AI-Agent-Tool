@@ -1,20 +1,22 @@
 import { mkdirSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { isInUse, type PackId } from '../../shared/types.js';
-import { MODELS_DIR, loadSettings, saveSettings } from '../config.js';
+import { MODELS_DIR } from '../config.js';
 import type { Engines } from '../engines.js';
 import { HttpError } from '../httpError.js';
 import { downloadModel } from '../hub/downloadModel.js';
 import { modelDownloads, modelIdOf } from '../hub/modelDownloads.js';
 import { findModels, whyNothing } from '../hub/suggest.js';
 import type { Model } from '../llama/models.js';
-import { MOVED_FOLDER } from '../modelFolders.js';
-import { deleteFiles, listAllModels, planMove, storedModels, type StoredModel } from '../modelList.js';
+import { forgetModelsDir, rememberModelsDir } from '../modelFolders.js';
+import { moveModel } from '../moveModel.js';
+import { deleteFiles, listAllModels, recycleFiles, storedModels, type StoredModel } from '../modelList.js';
 import { openFolder } from '../openWith.js';
 import { PACKS } from '../setup/packs.js';
-import { installPacks, readMachine, recommendModels, setupInfo } from '../setup/setup.js';
+import { installPacks, modelsWithSpeed, readMachine, recommendModels, setupInfo } from '../setup/setup.js';
 import { errorText } from '../../shared/errors.js';
 
 interface Options {
@@ -48,8 +50,12 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
   /** Quantized models on Hugging Face that run on this computer. Without words, the ones that the app recommends. */
   app.get('/api/models/search', async (req, res) => {
-    const { q } = z.object({ q: z.string().max(200).default('') }).parse(req.query);
+    const { q, atLeast } = z.object({ q: z.string().max(200).default(''), atLeast: z.coerce.number().min(0).max(1000).default(0) }).parse(req.query);
     const machine = await readMachine();
+    if (atLeast > 0) {
+      res.json({ models: await modelsWithSpeed(machine, atLeast) });
+      return;
+    }
     const models = q.trim() ? await findModels(q, machine) : await recommendModels(machine);
     res.json({ models, ...(models.length === 0 ? { reason: await whyNothing(q, machine) } : {}) });
   });
@@ -70,28 +76,39 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
     openFolder(MODELS_DIR);
     res.status(204).end();
   });
-  /** The window asks the user before it calls this. */
-  app.delete('/api/models/:id', async (req, res) => {
-    await deleteFiles((await findUnused(req.params.id)).files);
+  /** From now on, every model in this folder is read, also those that the user puts there later. */
+  app.post('/api/models/folders', async (req, res) => {
+    const folder = z.object({ folder: z.string().trim().min(3).max(400) }).parse(req.body).folder;
+    const isFolder = path.isAbsolute(folder) && (await stat(folder).then((s) => s.isDirectory(), () => false));
+    if (!isFolder) throw new HttpError(400, 'That folder does not exist');
+    rememberModelsDir(folder);
     forgetModels();
     res.status(204).end();
   });
+  /** Only stops reading it. The files stay. */
+  app.delete('/api/models/folders', (req, res) => {
+    forgetModelsDir(z.object({ folder: z.string() }).parse(req.body).folder);
+    forgetModels();
+    res.status(204).end();
+  });
+  /** The window asks the user before it calls this. */
+  app.delete('/api/models/:id', async (req, res) => {
+    const isForGood = z.object({ forever: z.string().optional() }).parse(req.query).forever === 'yes';
+    const { files } = await findUnused(req.params.id);
+    // For good only if the user said so, after hearing that the recycle bin cannot take it.
+    const result = isForGood ? await deleteFiles(files).then(() => ({ isDone: true as const })) : await recycleFiles(files);
+    forgetModels();
+    res.json(result);
+  });
   /** Runs in the background. The status reports the progress, and the original goes last. */
   app.post('/api/models/:id/move', async (req, res) => {
-    const { root } = z.object({ root: z.string() }).parse(req.body);
+    const { place } = z.object({ place: z.string().min(2).max(400) }).parse(req.body);
     const model = await findUnused(req.params.id);
     requireNoDownload();
-    const moves = await planMove(model, root).catch((error: unknown) => {
+    const folder = await moveModel(model, place, { onChange: forgetModels, isLoaded: () => isLoaded(model) }).catch((error: unknown) => {
       throw new HttpError(400, errorText(error));
     });
-    void modelDownloads.move(model.name, moves, async () => {
-      if (moves[0]) rememberDrive(moves[0].to);
-      forgetModels();
-      if (isLoaded(model)) throw new Error('The model was started during the move. It is on both drives now.');
-      await deleteFiles(model.files);
-      forgetModels();
-    });
-    res.status(202).end();
+    res.status(202).json({ folder });
   });
 
   app.get('/api/setup', async (_req, res) => void res.json(await setupInfo((await listModels()).length > 0)));
@@ -110,10 +127,3 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   });
 }
 
-/** Adds the drive of a moved file to the places where the app looks for models. */
-function rememberDrive(file: string): void {
-  const settings = loadSettings();
-  const drive = path.parse(file).root;
-  const isOutside = file.includes(`${path.sep}${MOVED_FOLDER}${path.sep}`);
-  if (isOutside && !settings.modelDrives.includes(drive)) saveSettings({ ...settings, modelDrives: [...settings.modelDrives, drive] });
-}

@@ -36,7 +36,7 @@ export async function findAddress(networks = os.networkInterfaces(), usual = usu
 
 interface Options {
   port: number;
-  /** The user turned it on, and there is a password. */
+  /** The user turned it on. */
   isAllowed: () => boolean;
   find?: () => Promise<string | undefined>;
   kindOf?: (address: string) => Promise<Network>;
@@ -44,7 +44,7 @@ interface Options {
 
 /**
  * A second entrance for phones on the same Wi-Fi. It only listens on the address of the home network, only while the user wants
- * it, and only with a password, because the app can read files and run commands.
+ * it, and only for phones that scanned the QR code or know the password, because the app can read files and run commands.
  */
 export class Wifi {
   address?: string;

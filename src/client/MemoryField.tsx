@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { MemoryInfo } from '../shared/types.js';
+import { Icon } from './ui/Icon.js';
+import { Button, Check, Input } from './ui/index.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
@@ -15,6 +17,19 @@ export function MemoryField({ isOn, onChange, onError }: Props) {
   useEffect(() => {
     api.memory().then(setMemory, onError);
   }, [onError]);
+  const [rule, setRule] = useState('');
+  const addRule = (e: SyntheticEvent) => {
+    e.preventDefault();
+    api.addRule(rule).then((next) => { setMemory(next); setRule(''); }, onError);
+  };
+  const rules = memory?.notes.filter(({ kind }) => kind === 'rule') ?? [];
+  const facts = memory?.notes.filter(({ kind }) => kind !== 'rule') ?? [];
+  const line = (note: MemoryInfo['notes'][number]) => (
+    <li key={note.id}>
+      <span>{note.text} <span className="muted">{note.folder !== undefined && `only in ${note.folder.split(/[\\/]/).at(-1) ?? note.folder}, `}{new Date(note.date).toLocaleDateString()}, {note.from}</span></span>
+      <Button className="small" aria-label={`Forget "${note.text}"`} title="Forget this" onClick={() => void api.forget(note.id).then(setMemory, onError)}><Icon name="close" /></Button>
+    </li>
+  );
   const forgetAll = () => {
     if (confirm('Forget everything about you? This cannot be undone. Your chats stay.')) api.forgetEverything().then(setMemory, onError);
   };
@@ -28,22 +43,20 @@ export function MemoryField({ isOn, onChange, onError }: Props) {
             words from those chats are kept in short form. Everything stays on this computer and takes at most 5 MB.
           </p>
         </span>
-        <input type="checkbox" checked={isOn} onChange={(e) => onChange(e.target.checked)} />
+        <Check type="checkbox" checked={isOn} onChange={(e) => onChange(e.target.checked)} />
       </label>
       {memory && (
         <>
+          <form className="rules" onSubmit={addRule}>
+            <label htmlFor="new-rule"><b>Your rules</b> <span className="small muted">They always apply, in Chat and for all agents. You can also just tell the model, such as: from now on, always answer in short sentences. Or: in this project, use tabs.</span></label>
+            <div className="pair"><Input id="new-rule" type="text" value={rule} maxLength={300} disabled={!isOn} placeholder="For example: Answer in short sentences." onChange={(e) => setRule(e.target.value)} /><Button variant="outline" disabled={!isOn || !rule.trim()}>Add</Button></div>
+          </form>
+          {rules.length > 0 && <ul className="notes small">{rules.map(line)}</ul>}
           <p className="small">
-            {memory.notes.length} {memory.notes.length === 1 ? 'note' : 'notes'}, words from {memory.pastChats} deleted {memory.pastChats === 1 ? 'chat' : 'chats'}, {formatBytes(memory.bytes)}{' '}
-            {(memory.notes.length > 0 || memory.pastChats > 0) && <button className="small outline" onClick={forgetAll}>Forget everything</button>}
+            {facts.length} {facts.length === 1 ? 'note' : 'notes'}, words from {memory.pastChats} deleted {memory.pastChats === 1 ? 'chat' : 'chats'}, {formatBytes(memory.bytes)}{' '}
+            {(memory.notes.length > 0 || memory.pastChats > 0) && <Button variant="outline" className="small" onClick={forgetAll}>Forget everything</Button>}
           </p>
-          <ul className="notes small">
-            {memory.notes.map((note) => (
-              <li key={note.id}>
-                <span>{note.text} <span className="muted">{new Date(note.date).toLocaleDateString()}, {note.from}</span></span>
-                <button className="small" aria-label={`Forget "${note.text}"`} title="Forget this" onClick={() => void api.forget(note.id).then(setMemory, onError)}>✕</button>
-              </li>
-            ))}
-          </ul>
+          {facts.length > 0 && <ul className="notes small">{facts.map(line)}</ul>}
         </>
       )}
     </div>

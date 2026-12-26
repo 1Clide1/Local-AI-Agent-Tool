@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { toError } from '../shared/errors.js';
 
@@ -29,14 +30,14 @@ export function DesktopField({ onError }: { onError: (e: Error) => void }) {
               : 'Adds a shortcut that starts the app without a terminal, and lets the "Start the harness" button do the same when the app is off.'}
           </p>
         </span>
-        <button className="outline" disabled={isSaved === undefined} onClick={() => change(!isSaved)}>{isSaved ? 'Remove' : 'Save to desktop'}</button>
+        <Button variant="outline" disabled={isSaved === undefined} onClick={() => change(!isSaved)}>{isSaved ? 'Remove' : 'Save to desktop'}</Button>
       </div>
       <div className="field">
         <span>
           Turn off
           <p className="small muted">Stops the app and frees the memory that the model uses.</p>
         </span>
-        <button className="outline" onClick={turnOff}>Turn off</button>
+        <Button variant="outline" onClick={turnOff}>Turn off</Button>
       </div>
     </>
   );

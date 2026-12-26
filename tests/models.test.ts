@@ -84,9 +84,9 @@ test('keeps recently used models in order, without doubles', () => {
 test('the default context is the largest that keeps a model fully on the graphics card', () => {
   const llama = { id: 'Llama-3.2-3B', sizeGb: 2.46, fitsGpu: true, maxContext: 131072, bytesPerToken: 60_928 };
   // Measured on an RTX 3070: quick with 32K, and three times slower with 64K.
-  assert.equal(defaultContext(llama, 8), 49152);
-  assert.equal(defaultContext({ id: 'Qwen3.5-4B', sizeGb: 2.55, fitsGpu: true, maxContext: 262144, bytesPerToken: 17_408 }, 8), 131072);
-  assert.equal(defaultContext({ id: 'Qwen4-35B-A3B', sizeGb: 29.8, fitsGpu: false, maxContext: 262144 }, 8), 131072);
+  assert.equal(defaultContext(llama, 8), 32768); // more would fill the graphics card above 75 percent
+  assert.equal(defaultContext({ id: 'Qwen3.5-4B', sizeGb: 2.55, fitsGpu: true, maxContext: 262144, bytesPerToken: 17_408 }, 8), 65536);
+  assert.equal(defaultContext({ id: 'Qwen4-35B-A3B', sizeGb: 29.8, fitsGpu: false, maxContext: 262144 }, 8), 65536); // more would take room from the model itself
   assert.equal(defaultContext(llama, 0), 32768);
   assert.equal(defaultContext({ ...llama, sizeGb: 5.9 }, 8), 32768);
 });

@@ -1,4 +1,5 @@
 import type { Browser } from 'playwright-core';
+import { BROWSER_CHANNEL } from '../platform.js';
 import { assertPublicUrl } from './guard.js';
 import { startProxy, type Proxy } from './publicProxy.js';
 
@@ -21,9 +22,7 @@ async function launch(): Promise<{ browser: Browser; proxy: Proxy }> {
     args: ['--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
   };
   try {
-    const browser = await chromium
-      .launch({ ...options, channel: 'msedge' })
-      .catch(() => chromium.launch({ ...options, channel: 'chrome' }));
+    const browser = await chromium.launch({ ...options, channel: BROWSER_CHANNEL });
     return { browser, proxy };
   } catch (error) {
     proxy.close();
@@ -31,7 +30,7 @@ async function launch(): Promise<{ browser: Browser; proxy: Proxy }> {
   }
 }
 
-/** Takes full-page pictures with the Edge or Chrome that is already installed. */
+/** Takes full-page pictures with the Google Chrome that is already installed. */
 export class SnapshotTaker {
   private launched?: ReturnType<typeof launch>;
 

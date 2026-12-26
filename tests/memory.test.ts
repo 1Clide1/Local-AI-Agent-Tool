@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { searchChats } from '../src/server/chats/chatSearch.js';
+import { ruleIn } from '../src/server/memory/ruleIn.js';
 import { Memory } from '../src/server/memory/memory.js';
 import type { Chat } from '../src/shared/types.js';
 
@@ -56,4 +57,34 @@ test("the user's words from deleted chats can still be found, and the oldest mak
   assert.ok(small.info().bytes < 51_000, String(small.info().bytes));
   assert.ok(small.info().pastChats > 15 && small.info().pastChats < 40);
   assert.match(JSON.stringify(small.pastChats().at(-1)), /59 0 word/);
+});
+
+test('rules always apply, those of a project only there, and more of them fit into a large context', async () => {
+  const file = path.join(await mkdtemp(path.join(os.tmpdir(), 'rules-')), 'memory.json');
+  const memory = new Memory(file);
+  const [shop, blog] = [path.resolve('shop'), path.resolve('blog')];
+  memory.remember('Always answer in short sentences.', 'Settings', { kind: 'rule' });
+  memory.remember('Use tabs in this project.', 'a chat', { kind: 'rule', folder: shop });
+  memory.remember('The user has a dog.', 'a chat');
+  assert.match(memory.rules(shop, 65_536), /short sentences[\s\S]*Use tabs/);
+  assert.doesNotMatch(memory.rules(blog, 65_536), /tabs|dog/);
+  assert.match(memory.rules(path.join(shop, 'src'), 65_536), /tabs/);
+  assert.match(memory.reminder(shop), /short sentences.*tabs/);
+  assert.doesNotMatch(memory.reminder(blog), /tabs/);
+  // A rule is no fact, and is not told twice.
+  assert.match(memory.about('hello', 1_000), /dog/);
+  assert.doesNotMatch(memory.about('hello', 1_000), /short sentences/);
+  for (let i = 0; i < 30; i++) memory.remember(`Rule number ${i}: ${'keep this in mind '.repeat(12)}`, 'Settings', { kind: 'rule' });
+  const [small, large] = [memory.rules(blog, 8_192), memory.rules(blog, 65_536)];
+  assert.ok(small.length < 1_100 && large.length > 4 * small.length && large.length < 9_000, `${small.length} ${large.length}`);
+  // Saved, and read again after a start.
+  assert.equal(new Memory(file).rules(blog, 65_536), large);
+  assert.throws(() => memory.remember('The password is: hunter22', 'Settings', { kind: 'rule' }), /never remembered/);
+});
+
+test('hears a rule in what the user says, and nothing else', () => {
+  assert.deepEqual(ruleIn('from now on always end every answer with the word BANANA'), { text: 'Always end every answer with the word BANANA', isHere: false });
+  assert.deepEqual(ruleIn('Always answer in short sentences. Now tell me about Rome.'), { text: 'Always answer in short sentences.', isHere: false });
+  assert.deepEqual(ruleIn('In this project, never use semicolons.'), { text: 'Never use semicolons.', isHere: true });
+  for (const text of ['Never mind', 'Why is it always raining?', 'Build a page that always shows the time', 'What is a rule of thumb', 'the lamp is always on']) assert.equal(ruleIn(text), undefined, text);
 });

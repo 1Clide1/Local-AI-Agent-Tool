@@ -1,6 +1,7 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import { MEDIA_WORDS } from '../shared/media.js';
 import type { MessagePart } from '../shared/types.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 
 interface Props {
@@ -33,35 +34,35 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
     <figure className={source ? 'creation screenshot' : 'creation'}>
       <div className={isHidden ? 'blurred' : undefined} onContextMenu={openMenu}>
         {kind === 'image' ? <img src={url} alt={prompt} /> : <video src={url} controls={!isHidden} loop aria-label={prompt} />}
-        {isHidden && <button className="primary" onClick={() => setHidden(false)}>Show {word}</button>}
+        {isHidden && <Button variant="primary" onClick={() => setHidden(false)}>Show {word}</Button>}
       </div>
       <div ref={menu} popover="auto" className="menu">
         {onSave && (
-          <button onClick={() => { closeMenu(); onSave(name, true); }}>Save {word}</button>
+          <Button onClick={() => { closeMenu(); onSave(name, true); }}>Save {word}</Button>
         )}
         <a href={url} download={name} onClick={closeMenu}>Download {word}</a>
       </div>
       <figcaption className="small">
         {source && <a className="muted" href={source} target="_blank" rel="noreferrer">{new URL(source).hostname}</a>}
         {hasSound !== undefined && <span className="muted">{hasSound ? 'With sound' : 'Without sound'}</span>}
-        {isBlurred && !isHidden && <button className="outline small" onClick={() => setHidden(true)}>Blur</button>}
+        {isBlurred && !isHidden && <Button variant="outline" className="small" onClick={() => setHidden(true)}>Blur</Button>}
         {hasSound && onMute && (
-          <button className="outline small" disabled={isMuting} onClick={() => { setMuting(true); void onMute(name).finally(() => setMuting(false)); }}>
+          <Button variant="outline" className="small" disabled={isMuting} onClick={() => { setMuting(true); void onMute(name).finally(() => setMuting(false)); }}>
             Also without sound
-          </button>
+          </Button>
         )}
         {saved === undefined && onSave && (
           <>
             <span>Save this {word}?</span>
-            <button className="outline small" onClick={() => onSave(name, true)}>Save</button>
-            <button className="outline small" onClick={() => onSave(name, false)}>No thanks</button>
+            <Button variant="outline" className="small" onClick={() => onSave(name, true)}>Save</Button>
+            <Button variant="outline" className="small" onClick={() => onSave(name, false)}>No thanks</Button>
           </>
         )}
         {saved === false && <span className="muted">Not saved. Right-click the {word} to save it.</span>}
         {saved && (
           <>
             <span className="muted">Saved in the creations folder</span>
-            <button className="outline small" onClick={() => void api.openCreationsFolder().catch(console.error)}>Open folder</button>
+            <Button variant="outline" className="small" onClick={() => void api.openCreationsFolder().catch(console.error)}>Open folder</Button>
           </>
         )}
       </figcaption>

@@ -4,6 +4,13 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { AgentBrowser } from '../src/server/agents/browser.js';
 
+const LOGIN = `<title>Trade</title><button onclick="d.showModal()">Start</button><dialog id="d"><h2>Log In</h2><input type="email" placeholder="Email"><input type="password" placeholder="Secret"></dialog>`;
+/** Without any role, like on real trading sites. */
+const BOXES = '<title>Coins</title><button>Start</button><div class="overlay"><h2>Welcome</h2><input placeholder="Enter email"><button>Continue with Google</button></div>';
+const CHECK = '<title>Just a moment...</title><h1>Verify you are human</h1><label><input type="checkbox"> I am a person</label>';
+/** The person in front of the computer passed the check. */
+let hasPassed = false;
+let giveBack: () => void = () => undefined;
 const PAGE = `<!doctype html><title>Shop</title>
 <a href="/about">About us</a>
 <button type="button" onclick="setTimeout(() => { location.href = '/later'; }, 150)">Next page</button>
@@ -23,17 +30,24 @@ const asked: { title: string; isCritical: boolean }[] = [];
 let answers: string[] = [];
 let browser: AgentBrowser;
 let text = '';
+/** Everything the agent has read, latest first. After an action it only gets what changed, and remembers the rest. */
+let seen = '';
 
 before(async () => {
   server = createServer((req, res) => {
     visits.push(`${req.method} ${req.url}`);
     res.setHeader('content-type', 'text/html');
-    res.end(PAGE);
+    res.end(req.url === '/trade' ? LOGIN : req.url === '/boxes' ? BOXES : req.url === '/checked' && !hasPassed ? CHECK + '<script>setTimeout(() => location.reload(), 500)</script>' : PAGE);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   address = `http://localhost:${(server.address() as AddressInfo).port}/`;
   browser = new AgentBrowser(async (title, _body, _options, warning) => {
     asked.push({ title, isCritical: warning !== undefined });
+    if (title.includes('that you are a person')) {
+      hasPassed = true;
+      await new Promise((resolve) => setTimeout(resolve, 900)); // a person takes a moment
+    }
+    if (title.endsWith('the browser window is yours')) return new Promise((resolve) => (giveBack = () => resolve('done')));
     return answers.shift() ?? 'deny';
   }, undefined, true);
 });
@@ -44,14 +58,15 @@ after(async () => {
 
 const use = async (call: Parameters<AgentBrowser['use']>[0]) => {
   ({ text } = await browser.use(call));
+  seen = `${text}\n${seen}`;
   return text;
 };
 /** The ref of an element, as the agent reads it from the page. */
-const ref = (role: string, name: string) => new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(text)?.[1] ?? assert.fail(`${role} ${name} is not in:\n${text}`);
+const ref = (role: string, name: string) => new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(seen)?.[1] ?? assert.fail(`${role} ${name} is not in:\n${seen}`);
 
 test('the agent opens, reads, types and clicks by itself', async () => {
   assert.match(await use({ action: 'open', url: address }), /^Shop\nhttp/);
-  assert.match(text, /asks for a password/);
+  assert.match(text, /asks to sign in/);
   await use({ action: 'click', ref: ref('link', 'About us') });
   await use({ action: 'type', ref: ref('searchbox', 'Find'), text: 'shoes' });
   await use({ action: 'press', text: 'Enter' });
@@ -59,8 +74,94 @@ test('the agent opens, reads, types and clicks by itself', async () => {
   assert.deepEqual([visits.includes('GET /about'), visits.includes('GET /find?q=shoes'), asked.length], [true, true, 0]);
 });
 
+test('a sub-agent has a tab of its own in the same window, and starts where the main agent is', async () => {
+  await use({ action: 'open', url: `${address}about` });
+  const tab = browser.tab(async () => undefined);
+  assert.match((await tab.use({ action: 'read' })).text, /\/about[^]*asks to sign in/);
+  assert.equal(await tab.needsUser(), true);
+  await tab.use({ action: 'open', url: address });
+  assert.match(await use({ action: 'read' }), /\/about/);
+  await tab.close();
+  // The main agent goes on where it was.
+  assert.match(await use({ action: 'read' }), /\/about/);
+});
+
+test('a login window goes to the user at once, and the agent cannot fill it in', async () => {
+  await use({ action: 'open', url: `${address}trade` });
+  asked.length = 0;
+  answers = ['no'];
+  assert.match(await use({ action: 'click', ref: ref('button', 'Start') }), /does not want to sign in/);
+  assert.match(asked[0]?.title ?? '', /Your turn: sign in to/);
+  await assert.rejects(use({ action: 'type', ref: ref('textbox', 'Email'), text: 'made@up.example' }), /logins belong to the user/);
+  // Not again on the same website.
+  await use({ action: 'read' });
+  assert.equal(asked.length, 1);
+});
+
+test('recognises a login made of plain boxes, and leaves it alone completely', async () => {
+  const own = new AgentBrowser(async (title) => {
+    asked.push({ title, isCritical: true });
+    return 'no';
+  }, undefined, true);
+  try {
+    asked.length = 0;
+    const page = (await own.use({ action: 'open', url: `${address}boxes` })).text;
+    assert.equal(asked.length, 1);
+    const start = /button "Start" \[ref=(\w+)\]/.exec(page)?.[1] ?? '';
+    await assert.rejects(own.use({ action: 'click', ref: start }), /logins belong to the user/);
+  } finally {
+    await own.close();
+  }
+});
+
+test('waits while the user has the window', async () => {
+  await use({ action: 'open', url: address });
+  browser.takeOver();
+  let isDone = false;
+  const reading = use({ action: 'read' }).then(() => (isDone = true));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(isDone, false);
+  giveBack();
+  await reading;
+  assert.equal(isDone, true);
+});
+
+test('a check for people goes to the user, and the agent goes on when the user says so', async () => {
+  asked.length = 0;
+  answers = ['done'];
+  const page = await use({ action: 'open', url: `${address}checked` });
+  assert.match(page, /passed the check[^]*Shop/);
+  assert.deepEqual(asked.map(({ title }) => title), ['Your turn: show localhost that you are a person']);
+  asked.length = 0;
+  await use({ action: 'open', url: address });
+});
+
 test('after a click it reads the new page, also when the website takes a moment to leave', async () => {
   assert.match(await use({ action: 'click', ref: ref('button', 'Next page') }), /^Shop\n\S+\/later/);
+});
+
+test('does several known steps in one go, and stops when another page opens', async () => {
+  await use({ action: 'open', url: address });
+  visits.length = 0;
+  await use({ action: 'type', ref: ref('searchbox', 'Find'), text: 'boots', then: [{ action: 'press', text: 'Enter' }] });
+  assert.ok(visits.includes('GET /find?q=boots'));
+  const answer = await use({ action: 'click', ref: ref('link', 'About us'), then: [{ action: 'click', ref: 'e1' }] });
+  assert.match(answer, /Another page opened after step 1 of 2/);
+  // What asks, still asks in the middle of several steps.
+  asked.length = 0;
+  assert.match(await use({ action: 'type', ref: ref('textbox', 'Note'), text: 'hi', then: [{ action: 'click', ref: ref('button', 'Buy now') }] }), /Step 2 of 2 failed: .*did not allow/);
+  assert.equal(asked.splice(0).length, 1);
+});
+
+test('after an action on the same page it only reads what changed', async () => {
+  const whole = await use({ action: 'open', url: address });
+  const button = ref('button', 'Count');
+  assert.match(await use({ action: 'click', ref: button }), /Nothing on the page changed/);
+  assert.match(await use({ action: 'type', ref: /textbox "Note"[^\n]*\[ref=(\w+)\]/.exec(whole)?.[1] ?? '', text: 'new words' }), /New or changed on this page:[\s\S]*new words/);
+  assert.match(await use({ action: 'read' }), /Buy now/);
+  assert.match(await use({ action: 'find', text: 'about' }), /link "About us" \[ref=\w+\]/);
+  assert.match(await use({ action: 'find', text: 'zebra' }), /Nothing on this page contains/);
+  await use({ action: 'read' });
 });
 
 test('buttons that send something always ask', async () => {
@@ -71,7 +172,7 @@ test('buttons that send something always ask', async () => {
   // Messengers send with Enter, and some buttons only have an icon.
   await use({ action: 'type', ref: ref('textbox', 'Message'), text: 'hi' });
   await assert.rejects(use({ action: 'press', text: 'Enter' }), /did not allow/);
-  const icon = /button \[ref=(\w+)\]/.exec(text)?.[1];
+  const icon = /button \[ref=(\w+)\]/.exec(seen)?.[1];
   await assert.rejects(use({ action: 'click', ref: icon }), /did not allow/);
   assert.doesNotMatch(await use({ action: 'read' }), /^sent/);
   assert.deepEqual(asked.splice(0).map((a) => a.isCritical), [true, true, true, true]);
@@ -83,9 +184,9 @@ test('buttons that send something always ask', async () => {
 
 test('only the user types passwords and card numbers', async () => {
   for (const [role, name] of [['textbox', 'Password'], ['textbox', 'Card']] as const) await assert.rejects(use({ action: 'type', ref: ref(role, name), text: 'x' }), /never type passwords/);
-  answers = ['yes', 'done'];
+  answers = ['done'];
   assert.match(await use({ action: 'login' }), /Shop/);
-  assert.match(asked[0]?.title ?? '', /sign in to localhost/);
+  assert.match(asked[0]?.title ?? '', /Your turn: sign in to localhost/);
   answers = ['no'];
   assert.match(await use({ action: 'login' }), /does not want to sign in/);
   await use({ action: 'read' });

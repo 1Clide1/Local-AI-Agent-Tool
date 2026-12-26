@@ -9,8 +9,13 @@ export function deviceName(userAgent = navigator.userAgent, touchPoints = naviga
   return undefined;
 }
 
+/** The look belongs to the device: glass only on Apple, One UI as on a Galaxy phone on Android, and neobrutalism on every computer. */
+export const lookOf = (device: string | undefined): 'glass' | 'galaxy' | 'neo' => (device === undefined ? 'neo' : device.startsWith('Android') ? 'galaxy' : 'glass');
+
 /** Runs from the home screen or in its own window, and not in a browser tab. */
 export const isInstalled = (): boolean => matchMedia('(display-mode: standalone)').matches;
 
-/** The page is open on the computer that runs the app. Only there can the app be started, turned off and put on the desktop. */
-export const isOnThisComputer = (hostname = location.hostname): boolean => hostname === 'localhost' || hostname === '127.0.0.1';
+/** The page is open on the computer that runs the app, and not on a phone that reaches it through a cable or tunnel. Only there can the app be started, turned off and put on the desktop. */
+export function isOnThisComputer(hostname = location.hostname, device = typeof navigator === 'undefined' ? undefined : deviceName()): boolean {
+  return (hostname === 'localhost' || hostname === '127.0.0.1') && device === undefined;
+}

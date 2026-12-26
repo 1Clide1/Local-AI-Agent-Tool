@@ -21,6 +21,8 @@ const { metafile } = await build({
   outdir: OUT,
   entryNames: '[name]-[hash]',
   metafile: true,
+  // Only the tools for developers load them.
+  sourcemap: true,
 });
 const builtFrom = (source) => {
   const file = Object.entries(metafile.outputs).find(([, output]) => output.entryPoint === source)?.[0];
@@ -29,7 +31,7 @@ const builtFrom = (source) => {
 };
 const page = readFileSync('public/index.html', 'utf8').replace('build/main.js', builtFrom('src/client/main.tsx')).replace('styles.css', builtFrom('public/styles.css'));
 
-const files = readdirSync(OUT);
+const files = readdirSync(OUT).filter((file) => !file.endsWith('.map'));
 for (const file of files) {
   const content = readFileSync(path.join(OUT, file));
   if (content.length > PACK_FROM_BYTES) writeFileSync(path.join(OUT, `${file}.br`), brotliCompressSync(content));

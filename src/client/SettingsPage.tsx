@@ -4,7 +4,9 @@ import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import { toError } from '../shared/errors.js';
 import { isLowSpec, isWeak } from '../shared/lowSpec.js';
 import { contextFor, type Feature, type Settings, type Status } from '../shared/types.js';
+import { Button, Check, Select, Slider } from './ui/index.js';
 import { AccessField } from './AccessField.js';
+import { SpeedWishField } from './SpeedWishField.js';
 import { PhoneLink } from './PhoneLink.js';
 import { AgentsField } from './AgentsField.js';
 import { ContextField } from './ContextField.js';
@@ -21,9 +23,10 @@ import { SkillsField } from './SkillsField.js';
 import { Unavailable } from './Unavailable.js';
 import { VoiceFields } from './VoiceFields.js';
 import { api } from './api.js';
-import { isOnThisComputer } from './device.js';
+import { DesignField } from './DesignField.js';
+import { deviceName, isOnThisComputer } from './device.js';
 import { useRefreshRate } from './frameRate.js';
-import { applyTheme } from './theme.js';
+import { applyTerminal, applyTheme } from './theme.js';
 
 const SECTIONS = [
   { id: 'general', label: 'General' },
@@ -52,19 +55,39 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
   const monitor = useRefreshRate();
   return (
     <>
+      {deviceName() === undefined && <DesignField settings={settings} save={save} />}
       <label className="field">
         <span>
           Theme
-          <p className="small muted">Both use purple accents.</p>
+          <p className="small muted">Every design comes in dark and light.</p>
         </span>
-        <select value={settings.theme} onChange={(e) => {
+        <Select value={settings.theme} onChange={(e) => {
           const theme = e.target.value as Settings['theme'];
           applyTheme(theme); // at once, without waiting for the next status
           save({ theme });
         }}>
           <option value="dark">Dark</option>
           <option value="light">Light</option>
-        </select>
+        </Select>
+      </label>
+      {deviceName() !== undefined && (
+        <label className="field">
+          <span>
+            Terminal theme
+            <p className="small muted">The whole app looks like a classic terminal, with animations made of text. Goes with dark and light.</p>
+          </span>
+          <Check type="checkbox" checked={settings.terminalStyle} onChange={(e) => {
+            applyTerminal(e.target.checked);
+            save({ terminalStyle: e.target.checked });
+          }} />
+        </label>
+      )}
+      <label className="field">
+        <span>
+          Cursor and trail
+          <p className="small muted">A cursor of its own with a trail behind the mouse, different in every theme. It rests while the mouse does.</p>
+        </span>
+        <Check type="checkbox" checked={settings.cursorEffects} onChange={(e) => save({ cursorEffects: e.target.checked })} />
       </label>
       <NotificationField onError={onError} />
       <MemoryField isOn={settings.memory} onChange={(memory) => save({ memory })} onError={onError} />
@@ -76,18 +99,18 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
             next time a model starts.
           </p>
         </span>
-        <select value={settings.lowSpec} onChange={(e) => save({ lowSpec: e.target.value as Settings['lowSpec'] })}>
+        <Select value={settings.lowSpec} onChange={(e) => save({ lowSpec: e.target.value as Settings['lowSpec'] })}>
           <option value="auto">Automatic ({settings.computer && isWeak(settings.computer) ? 'on' : 'off'} for this computer)</option>
           <option value="on">On</option>
           <option value="off">Off</option>
-        </select>
+        </Select>
       </label>
       <label className="field">
         <span>
           Welcome animations
           <p className="small muted">Holidays have their own greeting and moving pictures. On other days, ten quiet animations take turns.</p>
         </span>
-        <input type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
+        <Check type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
       </label>
       {settings.holidayAnimations && (
         <label className="field">
@@ -95,11 +118,11 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
             Animation speed
             <p className="small muted">{monitor ? `Your screen shows ${monitor} pictures per second. ` : ''}Fewer pictures leave more of the graphics card for the model.</p>
           </span>
-          <select value={settings.animationFps} onChange={(e) => save({ animationFps: Number(e.target.value) })}>
+          <Select value={settings.animationFps} onChange={(e) => save({ animationFps: Number(e.target.value) })}>
             <option value={30}>30 fps</option>
             <option value={60}>60 fps</option>
             {((monitor ?? 0) > 60 || settings.animationFps === 0) && <option value={0}>Screen ({monitor} fps)</option>}
-          </select>
+          </Select>
         </label>
       )}
       <div className="field">
@@ -107,7 +130,7 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
           Intro
           <p className="small muted">The logo at the start. Move the mouse or a finger through it.</p>
         </span>
-        <button className="outline" onClick={onPlayIntro}>Play again</button>
+        <Button variant="outline" onClick={onPlayIntro}>Play again</Button>
       </div>
       <InstallField />
       {isOnThisComputer() && <DesktopField onError={onError} />}
@@ -132,9 +155,8 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
         <label htmlFor="allow-minutes">
           Allow everything, then ask again after: <b>{allowTime}</b>
         </label>
-        <input
+        <Slider
           id="allow-minutes"
-          type="range"
           min={0}
           max={ALLOW_STEPS.length - 1}
           step={1}
@@ -153,10 +175,10 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
             {label}
             <p className="small muted">{detail}</p>
           </span>
-          <select value={settings.features[id]} onChange={(e) => save({ features: { ...settings.features, [id]: e.target.value } })}>
+          <Select value={settings.features[id]} onChange={(e) => save({ features: { ...settings.features, [id]: e.target.value } })}>
             <option value="ask">Ask first</option>
             <option value="off">Off</option>
-          </select>
+          </Select>
         </label>
       ))}
       {isLowSpec(settings) ? <Unavailable reason={LOW_SPEC_REASONS.media}>{pictures}</Unavailable> : pictures}
@@ -165,7 +187,7 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           Reason before answering
           <p className="small muted">Better on hard tasks, but answers take longer. Also counts for agents.</p>
         </span>
-        <input type="checkbox" checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
+        <Check type="checkbox" checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
       </label>
       {model && (
         <ContextField key={model.id} model={model} saved={contextFor(model, settings)} onApply={(tokens) => save({ contexts: { ...settings.contexts, [model.id]: tokens } })} />
@@ -175,35 +197,28 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           Links to Google, Bing and Yandex
           <p className="small muted">Searches use DuckDuckGo, Wikipedia and Reddit. This also shows links to open the same search on engines that do not let programs search.</p>
         </span>
-        <input type="checkbox" checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
+        <Check type="checkbox" checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
       </label>
       <label className="field">
         <span>
           Understand my words for pictures
           <p className="small muted">Works out what you mean before a picture or video is made, and asks if something important is open. Takes about 5 seconds. Off uses your words exactly.</p>
         </span>
-        <input type="checkbox" checked={settings.pictures.interpret} onChange={(e) => save({ pictures: { ...settings.pictures, interpret: e.target.checked } })} />
+        <Check type="checkbox" checked={settings.pictures.interpret} onChange={(e) => save({ pictures: { ...settings.pictures, interpret: e.target.checked } })} />
       </label>
       <label className="field">
         <span>
           Ask for reference pictures
           <p className="small muted">The first question for every new picture. You can always attach pictures to your message instead.</p>
         </span>
-        <input type="checkbox" checked={settings.pictures.askReference} onChange={(e) => save({ pictures: { ...settings.pictures, askReference: e.target.checked } })} />
+        <Check type="checkbox" checked={settings.pictures.askReference} onChange={(e) => save({ pictures: { ...settings.pictures, askReference: e.target.checked } })} />
       </label>
       <label className="field">
         <span>
           Blur 18+ and suggestive pictures
           <p className="small muted">Hides such pictures and videos until you click on them. {settings.blurMature === 'ask' ? 'The app asks once, the first time it matters.' : 'Content with minors or real people is never made, whatever you choose.'}</p>
         </span>
-        <input type="checkbox" checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
-      </label>
-      <label className="field">
-        <span>
-          Terminal style
-          <p className="small muted">Shows the chat like a classic terminal. The &gt;_ button above the chat does the same.</p>
-        </span>
-        <input type="checkbox" checked={settings.terminalStyle} onChange={(e) => save({ terminalStyle: e.target.checked })} />
+        <Check type="checkbox" checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
       </label>
       <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
     </>
@@ -235,7 +250,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
       <h1>Settings</h1>
       <div className="settings-tabs" role="tablist" aria-label="Sections of the settings">
         {SECTIONS.map(({ id, label }) => (
-          <button key={id} role="tab" aria-selected={section === id} className="small" onClick={() => onSection(id)}>{label}</button>
+          <Button key={id} role="tab" aria-selected={section === id} className="small" onClick={() => onSection(id)}>{label}</Button>
         ))}
       </div>
       <div role="tabpanel" aria-label={SECTIONS.find((s) => s.id === section)?.label}>
@@ -245,6 +260,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
         {section === 'voice' && <VoiceFields status={status} settings={settings} onChange={save} onError={onError} />}
         {section === 'models' && (
           <>
+            <SpeedWishField status={status} wish={settings.speedWish} onChange={(speedWish) => save({ speedWish })} onError={onError} />
             <SetupField status={status} onError={onError} />
             <ModelSearchField status={status} onError={onError} />
             <ModelListField status={status} onError={onError} />
@@ -254,10 +270,12 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
         )}
         {section === 'remote' && (
           <>
-            <section className="field stack">
-              <span>On your Wi-Fi</span>
-              <PhoneLink onError={onError} />
-            </section>
+            {deviceName() === undefined && (
+              <section className="field stack">
+                <span>On your Wi-Fi</span>
+                <PhoneLink onError={onError} />
+              </section>
+            )}
             <AccessField onError={onError} />
           </>
         )}

@@ -1,4 +1,5 @@
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isInside } from './guardrails.js';
 import { hook } from './hook.js';
@@ -15,8 +16,8 @@ const OTHER_WEBSITE = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)
 
 const refuse = (permissionDecisionReason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason } });
 
-/** Prices change by themselves, and work can be handed out twice. */
-const ALWAYS_NEW = new Set([`${PREFIX}delegate`, `${PREFIX}report`]);
+/** Work can be handed out twice, and reports can be corrected. */
+const ALWAYS_NEW = new Set([`${PREFIX}delegate`, `${PREFIX}team`, `${PREFIX}report`]);
 /** After these, the same call can have another result. */
 const CHANGES_THINGS = new Set(['Write', 'Edit', 'Bash']);
 
@@ -58,24 +59,42 @@ export function noRepeats(folder?: string): HookCallback {
   });
 }
 
+/** So many useless calls in one round, and the model will not find a way out by itself. */
+const MOST_REFUSALS = 4;
+/** Writing the same text again changes nothing. */
+function holdsAlready(file: string, content: string): boolean {
+  try {
+    return readFileSync(file, 'utf8') === content;
+  } catch {
+    return false; // it is not there yet
+  }
+}
+
 /** A second look is fine, and a third one can be. After that, it is a circle. */
 const FREE_REPEATS = 3;
 /** The longest pattern of calls that is recognised, such as read, test, read, test. */
 const LONGEST_PATTERN = 4;
 /** These wait for something, or change a page that looks the same from the outside. */
-const MAY_REPEAT = new Set([...ALWAYS_NEW, `${PREFIX}browser`, `${PREFIX}make_media`]);
+const MAY_REPEAT = new Set([...ALWAYS_NEW, `${PREFIX}browser`, `${PREFIX}coins`, `${PREFIX}make_media`]);
 
 /**
- * For capable models: notices the same call again and again, also as part of a pattern, while no file was changed. It never ends the
- * work. It tells the model how often it did the same, so that it changes its approach. The idea comes from Hermes Agent by Nous Research.
+ * For capable models: notices the same call again and again, also as part of a pattern, while no file was changed. It tells the model
+ * how often it did the same, so that it changes its approach. A model that goes on like that is reported with `onStuck`. The idea
+ * comes from Hermes Agent by Nous Research.
  */
-export function noCircles(): HookCallback {
+export function noCircles(onStuck?: () => void): HookCallback {
   let calls: string[] = [];
+  let refusals = 0;
+  const refuseAndCount = (reason: string) => {
+    if (++refusals >= MOST_REFUSALS) onStuck?.();
+    return refuse(reason);
+  };
   return hook((input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     const call = realCall(input.tool_name, input.tool_input);
     if (MAY_REPEAT.has(call.tool)) return {};
     const key = JSON.stringify(call.tool === 'Bash' ? { tool: call.tool, command: call.input.command } : call);
+    if (call.tool === 'Write' && holdsAlready(textOf(call.input.file_path), textOf(call.input.content))) return refuseAndCount('This file already contains exactly this text, so there is nothing to write. This part is finished. Go on with the next part of the goal, or report.');
     // The same edit twice is a circle. A new one can change every result after it.
     if ((call.tool === 'Write' || call.tool === 'Edit') && !calls.includes(key)) calls = [];
     calls = [...calls, key].slice(-LONGEST_PATTERN * (FREE_REPEATS + 1));
@@ -84,7 +103,7 @@ export function noCircles(): HookCallback {
       const laps = FREE_REPEATS + 1;
       const recent = calls.slice(-length * laps);
       if (recent.length === length * laps && recent.every((c, i) => c === pattern[i % length])) {
-        return refuse(`You did exactly this ${FREE_REPEATS} times already, and nothing was changed in between, so the result stays the same. Try another way, change something first, or finish with what you know.`);
+        return refuseAndCount(`You did exactly this ${FREE_REPEATS} times already, and nothing was changed in between, so the result stays the same. Try another way, change something first, or finish with what you know.`);
       }
     }
     return {};

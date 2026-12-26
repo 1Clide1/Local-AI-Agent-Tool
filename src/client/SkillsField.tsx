@@ -1,5 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Settings, Skill, SkillSource } from '../shared/types.js';
+import { SKILL_KINDS, type SkillKind } from '../shared/skillKind.js';
+import { Button, Check, Details, Input, Select, Summary } from './ui/index.js';
 import { api } from './api.js';
 
 interface Props {
@@ -50,23 +52,23 @@ export function SkillsField({ skills, onChange, onError }: Props) {
     <div className="field stack">
       <label className="heading">
         <span>Skills</span>
-        <input type="checkbox" checked={skills.isOn} onChange={(e) => onChange({ ...skills, isOn: e.target.checked })} />
+        <Check type="checkbox" checked={skills.isOn} onChange={(e) => onChange({ ...skills, isOn: e.target.checked })} />
       </label>
       <p className="small muted">
-        Skills are written instructions for certain kinds of work, such as finding bugs. The model picks one when it fits, and asks you
-        first. Every skill that is on makes the first answer of a new chat a little slower.
+        Skills are written instructions for certain kinds of work, such as finding bugs. Chat and Agents both use them, and pick one when it fits.
+        Skills for pictures and video shape the descriptions that those models get. Chat asks you first. Every skill that is on makes the first answer of a new chat a little slower.
       </p>
       {skills.isOn && (
         <>
           <form className="add-skills" onSubmit={lookUp}>
-            <input
+            <Input
               type="text"
               aria-label="GitHub link with skills"
               placeholder="Paste a GitHub link, such as https://github.com/owner/skills"
               value={link}
               onChange={(e) => { setLink(e.target.value); setFound(undefined); }}
             />
-            <button className="outline" disabled={!link.trim() || !!busy}>Find skills</button>
+            <Button variant="outline" disabled={!link.trim() || !!busy}>Find skills</Button>
           </form>
           {busy && <p className="small muted" role="status">{busy}</p>}
           {found && !busy && (
@@ -74,31 +76,34 @@ export function SkillsField({ skills, onChange, onError }: Props) {
               <b>{found.length === 0 ? 'The model cannot use any skill there' : `Add ${found.length === 1 ? 'this skill' : `these ${found.length} skills`}?`}</b>
               <p className="small muted">The model follows what a skill says, so only add skills from people you trust. Every action still asks you.</p>
               <ul className="small">
-                {found.map((s) => <li key={s.id}><b>{s.name}</b> <span className="muted">{s.description}</span></li>)}
+                {found.map((s) => <li key={s.id}><b>{s.name}</b> <span className="muted">({SKILL_KINDS[s.kind]})</span> <span className="muted">{s.description}</span></li>)}
               </ul>
-              {found.length > 0 && <button className="primary" onClick={() => void add()}>Add</button>}
-              <button className="outline" onClick={() => setFound(undefined)}>Cancel</button>
+              {found.length > 0 && <Button variant="primary" onClick={() => void add()}>Add</Button>}
+              <Button variant="outline" onClick={() => setFound(undefined)}>Cancel</Button>
             </div>
           )}
           {sources.map((source) => {
             const ids = source.skills.map((s) => s.id);
             const count = ids.filter((id) => !skills.off.includes(id)).length;
             return (
-              <details key={source.id} className="skills">
-                <summary><b>{source.name}</b> <span className="muted">{count} of {ids.length} on</span></summary>
+              <Details key={source.id} className="skills">
+                <Summary><b>{source.name}</b> <span className="muted">{count} of {ids.length} on</span></Summary>
                 <div className="skill-actions">
-                  <button className="outline small" onClick={() => toggle(ids, true)}>All on</button>
-                  <button className="outline small" onClick={() => toggle(ids, false)}>All off</button>
-                  {source.url && <button className="outline small" onClick={() => remove(source)}>Remove</button>}
+                  <Button variant="outline" className="small" onClick={() => toggle(ids, true)}>All on</Button>
+                  <Button variant="outline" className="small" onClick={() => toggle(ids, false)}>All off</Button>
+                  {source.url && <Button variant="outline" className="small" onClick={() => remove(source)}>Remove</Button>}
                   {source.url && <a className="small" href={source.url} target="_blank" rel="noopener noreferrer">GitHub</a>}
                 </div>
                 {source.skills.map((s) => (
                   <label key={s.id} className="skill">
-                    <input type="checkbox" checked={!skills.off.includes(s.id)} onChange={(e) => toggle([s.id], e.target.checked)} />
+                    <Check type="checkbox" checked={!skills.off.includes(s.id)} onChange={(e) => toggle([s.id], e.target.checked)} />
                     <span>{s.name} <span className="small muted">{s.description}</span></span>
+                    <Select aria-label={`What ${s.name} is for`} value={skills.kinds?.[s.id] ?? s.kind} onChange={(e) => onChange({ ...skills, kinds: { ...skills.kinds, [s.id]: e.target.value as SkillKind } })}>
+                      {Object.entries(SKILL_KINDS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+                    </Select>
                   </label>
                 ))}
-              </details>
+              </Details>
             );
           })}
         </>

@@ -39,7 +39,7 @@ interface Options {
   chat: Chat;
   attachments: Attachment[];
   run: Run;
-  engines: Pick<Engines, 'active' | 'status'>;
+  engines: Pick<Engines, 'active' | 'status' | 'picked'>;
   interpreter?: Interpreter;
 }
 
@@ -48,6 +48,9 @@ interface Options {
  * conversation. Otherwise the small reader does, before anything large is loaded. Undefined if the user cancelled.
  */
 export async function decideKind({ text, chat, attachments, run, engines, interpreter }: Options): Promise<Decision | undefined> {
+  // A model from the menu is a clear wish. Only a message that plainly wants words goes to the chat.
+  const own = engines.picked === undefined ? undefined : engines.picked === 'image' || engines.picked === 'reference' ? 'image' : 'video';
+  if (own && (!interpreter?.isAvailable || isLowSpec(loadSettings()))) return { kind: own };
   const isChatOn = engines.active === 'chat' && engines.status().state === 'ready';
   if (isChatOn || !interpreter?.isAvailable || isLowSpec(loadSettings()) || !(isInstalled('image') || isInstalled('video'))) return { kind: 'chat' };
   const { before, picture } = whatCameBefore(chat);
@@ -56,7 +59,7 @@ export async function decideKind({ text, chat, attachments, run, engines, interp
   let decision: Decision | undefined;
   try {
     const { kind, changesLast } = await interpreter.route(text + files, before, run.abort.signal);
-    const wanted = kind === 'unclear' ? await askForKind(run, text) : kind;
+    const wanted = own && kind !== 'text' ? own : kind === 'unclear' ? await askForKind(run, text) : kind;
     if (wanted === undefined) decision = undefined;
     else if (wanted === 'text') decision = { kind: 'chat' };
     else {
@@ -67,7 +70,7 @@ export async function decideKind({ text, chat, attachments, run, engines, interp
     run.abort.signal.throwIfAborted();
     console.warn('Could not read the message:', error);
     // The user knows best when the app does not.
-    const wanted = await askForKind(run, text);
+    const wanted = own ?? (await askForKind(run, text));
     decision = wanted && { kind: wanted === 'text' ? 'chat' : wanted };
   } finally {
     // For a picture or video, it goes on with the description.

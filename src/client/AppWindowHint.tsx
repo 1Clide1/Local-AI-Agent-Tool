@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { isInstalled, isOnThisComputer } from './device.js';
 import { toError } from '../shared/errors.js';
@@ -30,10 +31,10 @@ export function AppWindowHint({ onError }: { onError: (e: Error) => void }) {
       ) : (
         <>
           <span><b>Better in its own window:</b> more room, an icon of its own, and closing it turns everything off.</span>
-          <button className="small primary" disabled={state === 'opening'} onClick={open}>{state === 'opening' ? 'Opening…' : 'Open the app window'}</button>
+          <Button variant="primary" className="small" disabled={state === 'opening'} onClick={open}>{state === 'opening' ? 'Opening…' : 'Open the app window'}</Button>
         </>
       )}
-      <button className="small outline" onClick={stay}>{state === 'opened' ? 'OK' : 'Stay in this tab'}</button>
+      <Button variant="outline" className="small" onClick={stay}>{state === 'opened' ? 'OK' : 'Stay in this tab'}</Button>
     </div>
   );
 }

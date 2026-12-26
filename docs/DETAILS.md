@@ -11,8 +11,8 @@ Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 
 | Context size | Writes | Reads | Compared with the fastest |
 | --- | --- | --- | --- |
 | 32K | 56 tokens per second | 1,460 per second | |
-| 64K | 55 | 1,480 | 2% slower |
-| **128K (default)** | **48** | **1,250** | **13% slower, four times the memory of 32K** |
+| **64K (default)** | **55** | **1,480** | **2% slower** |
+| 128K | 48 | 1,250 | 13% slower, four times the memory of 32K |
 | 160K | 44 | 1,290 | 22% slower |
 | 192K | 38 | 570 | 33% slower |
 | 256K | 19 | 130 | 67% slower |
@@ -20,8 +20,8 @@ Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 
 These speeds are for writing code. Ordinary text is written more slowly, at about 32 instead of 47 tokens per second with 128K, because
 its next words are harder to guess (see below).
 
-Every size gave the right answer to all test questions. After 128K, speed drops faster than memory grows, so that is the default
-for long coding sessions.
+Every size gave the right answer to all test questions. 64K is the default, because it is almost as quick as the smallest size.
+For long coding sessions, 128K is worth it. After that, speed drops faster than memory grows.
 
 **What makes it fast**
 
@@ -278,6 +278,10 @@ need action from the user.
 ### Folders
 
 ```
+src/server/access    password, QR code and the link for the Wi-Fi
+src/server/agents    agents mode: rounds, team, browser, folders and undo
+src/server/memory    notes that chats and agents share
+src/server/notify    notifications
 src/server/llama     starts and watches llama.cpp
 src/server/agent     agent, tools and permission questions
 src/server/speech    voice input

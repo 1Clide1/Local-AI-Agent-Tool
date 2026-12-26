@@ -79,6 +79,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
   terminalStyle: false,
+  design: 'neo',
   desktopAsked: false,
   // A new installation has no news.
   seenVersion: VERSION,
@@ -86,7 +87,10 @@ const DEFAULTS: Settings = {
   animationFps: 60,
   lowSpec: 'auto',
   modelDrives: [],
+  modelFolders: [],
   browserLinks: 'ask',
+  speedWish: 0,
+  cursorEffects: true,
   wifi: false,
   phoneAsked: false,
   blurMature: 'ask',

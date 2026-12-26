@@ -6,12 +6,13 @@ import type { PromptOption } from '../../shared/types.js';
 import { formatMinutes } from '../../shared/duration.js';
 import { ROOT } from '../config.js';
 import { featuresOf, type Switches } from './features.js';
-import { isOrdinaryOutside, isReallyInside, judgeCommand, mayHoldSecrets, runsHarmfulScript, withoutNewFiles } from './guardrails.js';
+import { isOrdinaryOutside, isReallyInside, judgeCommand, onlyMakesFiles, mayHoldSecrets, runsHarmfulScript, withoutNewFiles } from './guardrails.js';
 import { PREFIX, realCall } from './moreTools.js';
 import type { Run } from './run.js';
 import type { TimedPass } from './timedPass.js';
 import { textOf } from '../../shared/textOf.js';
 import { hook } from './hook.js';
+import { YESES_FOR_GOOD } from '../../shared/agents.js';
 import { ACTION_NAMES, type AgentPolicy } from '../agents/policy.js';
 
 const TITLES: Record<string, string> = {
@@ -66,11 +67,12 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
   const title = TITLES[tool] ?? `Use ${tool}?`;
   if (tool === 'Bash') {
     const command = textOf(input.command);
-    const verdict = judgeCommand(withoutNewFiles(command, folder));
-    if (verdict.kind !== 'normal') return { title, warning: verdict.reason };
+    // A script that deletes comes first, whatever else the command does.
     if (await runsHarmfulScript(folder, command)) {
       return { title, warning: 'This script contains code that deletes files or changes the system.' };
     }
+    const verdict = judgeCommand(withoutNewFiles(command, folder));
+    if (verdict.kind !== 'normal' && !(await onlyMakesFiles(command, folder))) return { title, warning: verdict.reason };
     return { title, warning: mayHoldSecrets(input) ? SECRETS : undefined };
   }
   if (tool in LOOKING && mayHoldSecrets(input)) return { title, warning: SECRETS };
@@ -79,8 +81,8 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
     const file = path.resolve(folder, target);
     const isOutside = !(await isReallyInside(folder, target));
     const where = isOutside ? ' It is outside the chosen folder.' : '';
-    if (tool === 'Write' && existsSync(file)) return { title: 'Replace a file?', warning: `This replaces everything in an existing file.${where}`, ...(isOutside ? {} : { replaces: file }) };
-    if (tool === 'Edit' && (await replacesMost(file, input))) return { title, warning: `This replaces most of the file.${where}`, ...(isOutside ? {} : { replaces: file }) };
+    if (tool === 'Write' && existsSync(file)) return { title: 'Replace a file?', warning: `What is in ${path.basename(file)} now will be deleted, and this replaces everything in it.${where}`, ...(isOutside ? {} : { replaces: file }) };
+    if (tool === 'Edit' && (await replacesMost(file, input))) return { title, warning: `Most of what is in ${path.basename(file)} now will be deleted and replaced.${where}`, ...(isOutside ? {} : { replaces: file }) };
     if (isOutside) {
       if (await isOrdinaryOutside(folder, target, ROOT)) return { title, warning: 'This file is outside the chosen folder.', isOutside };
       return { title, warning: 'This file is outside the chosen folder, in a place that needs care.' };
@@ -144,17 +146,22 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, pol
     if (rules.decide(tool, input).permission === 'allow') return true; // answered while this one waited
     const label = rules.grantLabel(tool, input);
     const answer = await run.ask(title, describe(input), [...(label ? [{ value: 'grant', label, detail: 'Deleting, installing and other critical actions still ask.' }] : []), ONCE, DENY]);
+    if (answer !== 'grant' && answer !== 'allow') return false;
     if (answer === 'grant') rules.grant(tool, input);
-    return answer === 'grant' || answer === 'allow';
+    const forGood = rules.countYes(tool, input).map((action) => ACTION_NAMES[action].toLowerCase());
+    if (forGood.length > 0) run.emit({ type: 'notice', text: `You said yes ${YESES_FOR_GOOD} times, so this stays allowed from now on: ${forGood.join(', ')}. Critical actions still ask. You can change it in Settings > Agents.` });
+    return true;
   };
 
   return async (name, given) => {
     const { tool, input } = realCall(name, given);
+    await policy?.hold?.();
     if (ASKS_ITSELF.includes(tool)) return { behavior: 'allow', updatedInput: given };
     const { title, warning: found, isOutside, replaces } = await questionFor(tool, input, folder);
-    // Nothing of the user is lost when agents rewrite what they made themselves.
-    const usual = replaces && policy?.ownFiles.isUntouched(replaces) ? undefined : found;
     const decided = policy?.decide(tool, input);
+    // Permanent rule: replacing a file is like deleting it, so it asks. Only what the agents made during this work is their own.
+    const isSafe = replaces !== undefined && policy !== undefined && (policy.ownFiles.isUntouched(replaces) || (decided?.permission === 'allow' && (await policy.isMadeNow(replaces)) && (await policy.keepCopies?.([replaces])) === true));
+    const usual = isSafe ? undefined : found;
     if (decided?.off) {
       onDecided?.(tool, input, false);
       return { behavior: 'deny', message: `The user turned this off for agents: ${ACTION_NAMES[decided.off]}. Do not look for a way around it. Continue without it, or report that you need it.` };
@@ -193,7 +200,7 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, pol
 }
 
 /** These show their own question before they do anything. Turning a feature off needs none. */
-export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'change_feature', 'remember', 'change_voice'].map((name) => PREFIX + name);
+export const ASKS_ITSELF = ['web_scrape', 'image_save', 'model_download', 'model_delete', 'model_move', 'change_feature', 'remember', 'change_voice'].map((name) => PREFIX + name);
 
 /** Sends every other tool to `askForPermission`. Without this, reading inside the chosen folder would never ask. */
 export const alwaysAsk = hook((input) => {

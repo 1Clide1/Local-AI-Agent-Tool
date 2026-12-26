@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { DownloadStatus } from '../shared/types.js';
+import { Icon } from './ui/Icon.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
@@ -15,7 +17,7 @@ function timeLeft(seconds: number): string {
 
 /** Small cubes that fall into a tray while something is downloaded, and a tick that draws itself at the end. */
 function DownloadPicture({ state }: { state: DownloadStatus['state'] }) {
-  if (state === 'done') return <svg className="tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M7 12.5l3.4 3.4L17 9" /></svg>;
+  if (state === 'done') return <Icon name="done" className="tick" />;
   if (state !== 'running') return null;
   return <span className="falling" aria-hidden="true"><i /><i /><i /></span>;
 }
@@ -50,7 +52,7 @@ export function DownloadProgress({ download, onError }: { download: DownloadStat
               : isPreparing ? 'Looking up the files…' : `${formatBytes(receivedBytes)} of ${formatBytes(totalBytes)}`}
             {!!bytesPerSecond && !isPreparing && `, ${formatBytes(bytesPerSecond)} per second, ${timeLeft((totalBytes - receivedBytes) / bytesPerSecond)}`}
           </span>
-          <button className="outline small" onClick={() => void api.cancelDownload().catch(onError)}>{isMove ? 'Cancel move' : 'Cancel'}</button>
+          <Button variant="outline" className="small" onClick={() => void api.cancelDownload().catch(onError)}>{isMove ? 'Cancel move' : 'Cancel'}</Button>
         </>
       ) : (
         <>
@@ -60,8 +62,8 @@ export function DownloadProgress({ download, onError }: { download: DownloadStat
             {state === 'error' && `: ${error}`}
           </span>
           <span className="download-actions">
-            {state === 'done' && modelId && <button className="primary small" onClick={() => { setHidden(id); api.startModel(modelId).catch(onError); }}>Use it now</button>}
-            <button className="outline small" onClick={() => setHidden(id)}>Hide</button>
+            {state === 'done' && modelId && <Button variant="primary" className="small" onClick={() => { setHidden(id); api.startModel(modelId).catch(onError); }}>Use it now</Button>}
+            <Button variant="outline" className="small" onClick={() => setHidden(id)}>Hide</Button>
           </span>
         </>
       )}

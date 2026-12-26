@@ -6,9 +6,20 @@ const MAX_SENTENCE = 400;
 /** Cuts sentences that are too long for one go, between words. */
 const cut = (sentence: string): string[] => sentence.match(new RegExp(`.{1,${MAX_SENTENCE - 1}}(?:\\s|$)|\\S{${MAX_SENTENCE - 1}}`, 'g'))?.map((part) => part.trim()) ?? [];
 
+/** Signs that people say as words, or leave out. */
+const SAID: [sign: RegExp, words: string][] = [
+  // A long path is only noise. The last part is what matters.
+  [/\b[a-z]:[\\/](?:[^\\/\n"'<>|:*?]+[\\/])*([^\\/\n"'<>|:*?\s,;]+)/gi, '$1'],
+  [/\be\.g\.,?/gi, 'for example'], [/\bi\.e\.,?/gi, 'that is'], [/\betc\./gi, 'and so on'], [/\bvs\.?(?=\s)/gi, 'versus'],
+  [/([\w-])\.(txt|md|json|js|jsx|ts|tsx|py|css|html?|csv|pdf|docx?|xlsx?|png|jpe?g|log|yml|yaml|toml|sh|bat)\b/gi, '$1 dot $2'],
+  [/(\w)[_](?=\w)/g, '$1 '], [/(?<=\s)&(?=\s)/g, 'and'], [/\s(?:->|→|=>)\s/g, ', then '], [/(\d)\s*%/g, '$1 percent'], [/(\d)\s*[×x*]\s*(?=\d)/g, '$1 times '], [/(\d)\s*=\s*(?=\d)/g, '$1 equals '], [/(\d)\s*\+\s*(?=\d)/g, '$1 plus '], [/(\d)\s?GB\b/g, '$1 gigabytes'],
+  // A thought in brackets or after a dash is a short pause.
+  [/\s+[–—-]\s+/g, ', '], [/\s*\(([^()]*)\)/g, ', $1,'],
+];
+
 /** Turns an answer into something that sounds right: no code, tables, links or signs for formatting. */
 export function toSpeech(markdown: string): string {
-  return markdown
+  const plain = markdown
     .replace(/```[\s\S]*?(```|$)/g, ' The code is on the screen. ')
     .replace(/^\s*\|.*\|\s*$/gm, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
@@ -17,12 +28,35 @@ export function toSpeech(markdown: string): string {
     .replace(/`([^`]*)`/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+(.*)$/gm, '$1.')
     .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '')
+    .replace(/\*\*|__|~~/g, '');
+  return SAID.reduce((text, [sign, words]) => text.replace(sign, words), plain)
     .replace(/[*_~>#|]+/g, '')
+    .replace(/,\s*(?=[.,!?;:])/g, '')
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
     .replace(/([^.!?:;,\s])\s*\n+/g, '$1. ')
     .replace(/\.{2,}/g, '.')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** How long a person would wait after a sentence: a little longer after a question, and when a new thought begins. */
+export const breathAfter = (sentence: string): number => (sentence.endsWith('?') ? 450 : sentence.endsWith(':') ? 260 : sentence.length < 25 ? 220 : 340);
+
+const REMEMBERED = 40;
+/** Models and steps repeat themselves. Said once is enough, so this knows what was said lately. */
+export class SaidOnce {
+  private lately: string[] = [];
+
+  isNew(sentence: string): boolean {
+    const words = sentence.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (words === '' || this.lately.includes(words)) return false;
+    this.lately = [...this.lately, words].slice(-REMEMBERED);
+    return true;
+  }
+
+  forget(): void {
+    this.lately = [];
+  }
 }
 
 /**

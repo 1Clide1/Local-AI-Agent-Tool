@@ -1,7 +1,7 @@
 # Use the app from your phone or on a server
 
 The app listens on its own computer only. A private tunnel brings it to your other devices, with HTTPS, and a password keeps everyone
-else out. For a phone on the same Wi-Fi there is also a quick link with a QR code, under **Use on your phone** in the sidebar. It is not encrypted,
+else out. For a phone on the same Wi-Fi there is also a quick link with a QR code, under **Settings > Phone and remote**. It is not encrypted,
 so leave it off on a server.
 
 ```

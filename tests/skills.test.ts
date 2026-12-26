@@ -61,9 +61,9 @@ test('gives the model only the skills that are on', async () => {
     const sources = skillSources(dir).filter((s) => s.id === 'me--mine');
     assert.equal(sources[0]?.url, 'https://github.com/me/mine');
     assert.deepEqual(sources[0]?.skills.map((s) => s.id), ['mine:one', 'mine:two']);
-    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:two'] }, sources), { ids: ['mine:one'], folders: [sources[0]?.path] });
-    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:one', 'mine:two'] }, sources), { ids: [], folders: [] });
-    assert.deepEqual(activeSkills({ isOn: false, off: [] }, sources), { ids: [], folders: [] });
+    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:two'] }, ['text'], sources), { ids: ['mine:one'], folders: [sources[0]?.path] });
+    assert.deepEqual(activeSkills({ isOn: true, off: ['mine:one', 'mine:two'] }, ['text'], sources), { ids: [], folders: [] });
+    assert.deepEqual(activeSkills({ isOn: false, off: [] }, ['text'], sources), { ids: [], folders: [] });
 
     await assert.rejects(removeSkills('../me--mine', dir), /Unknown/);
     await removeSkills('me--mine', dir);

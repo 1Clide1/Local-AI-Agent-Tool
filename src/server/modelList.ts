@@ -5,7 +5,10 @@ import { MEDIA_FOLDER, type Model } from './llama/models.js';
 import { writableDrives } from './library/drives.js';
 import { SYSTEM } from './platform.js';
 import { MODEL_NAMES, modelFiles, type MediaModel } from './media/mediaModels.js';
-import { modelDirs, modelsDirOn } from './modelFolders.js';
+import { loadSettings } from './config.js';
+import { modelDirs, modelsDirAt } from './modelFolders.js';
+import { sourceOf } from './modelSources.js';
+import { recycle, type Recycled } from './recycle.js';
 import { SPEECH_FOLDER, findSpeechModel } from './speech/whisper.js';
 
 const GB = 1024 ** 3;
@@ -47,7 +50,8 @@ async function describe({ files, id, name, use, kind, isShared }: StoredModel): 
   const real = (await Promise.all(files.map((f) => realpath(f).catch(() => undefined)))).filter((f) => f !== undefined);
   if (!real[0]) return undefined;
   const sizes = await Promise.all(real.map((f) => stat(f).then((s) => s.size, () => 0)));
-  return { id, name, use, kind, isShared, sizeGb: sizes.reduce((a, b) => a + b, 0) / GB, drive: path.parse(real[0]).root };
+  const source = sourceOf(name)?.repo;
+  return { id, name, use, kind, isShared, sizeGb: sizes.reduce((a, b) => a + b, 0) / GB, drive: path.parse(real[0]).root, folder: path.dirname(real[0]), ...(source ? { source } : {}) };
 }
 
 /** Every model on this computer that the app can use, with its size and drive. */
@@ -60,7 +64,7 @@ export async function listAllModels(chatModels: ChatModel[]): Promise<ModelList>
     return { root, freeGb: (disk.bavail * disk.bsize) / GB };
   }));
   // Only Windows has separate drives to choose from.
-  return { models, drives, targets: SYSTEM !== 'windows' ? [] : writable.map(({ root, freeGb }) => ({ root, freeGb: (freeGb * 1e9) / GB })) };
+  return { models, drives, folders: loadSettings().modelFolders, targets: SYSTEM !== 'windows' ? [] : writable.map(({ root, freeGb }) => ({ root, freeGb: (freeGb * 1e9) / GB })) };
 }
 
 export interface FileMove {
@@ -70,19 +74,35 @@ export interface FileMove {
   bytes: number;
 }
 
-/** Works out where the files of a model go on another drive. Changes nothing. */
-export async function planMove(model: StoredModel, root: string): Promise<FileMove[]> {
-  const drive = (await writableDrives()).find((d) => d.root.toLowerCase() === root.toLowerCase());
-  if (!drive) throw new Error('That drive is not available');
-  const dir = path.join(modelsDirOn(drive.root), model.folder);
+/** Folders of the system and of programs. A model there could be lost with an update, or needs the rights of an administrator. */
+const BELONGS_TO_SYSTEM = /^[a-z]:\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information)(\\|$)|^\/(etc|usr|bin|sbin|lib\w*|boot|dev|proc|sys)(\/|$)/i;
+
+/** The free space on the drive of a folder that may not exist yet. */
+async function freeAt(dir: string): Promise<number> {
+  for (let place = dir; ; place = path.dirname(place)) {
+    const disk = await statfs(place).catch(() => undefined);
+    if (disk) return (disk.bavail * disk.bsize) / GB;
+    if (path.dirname(place) === place) throw new Error('That drive is not available');
+  }
+}
+
+/** Works out where the files of a model go: to a drive, or into any folder that the user names. Only makes the folder. */
+export async function planMove(model: StoredModel, place: string): Promise<FileMove[]> {
+  if (!/^[a-z]:$/i.test(place) && !path.isAbsolute(place)) throw new Error('Give a drive such as D:\\ or the whole path of a folder');
+  const target = modelsDirAt(place);
+  if (BELONGS_TO_SYSTEM.test(target) || target.startsWith('\\\\')) throw new Error('Models cannot go into a folder of the system or on another computer');
+  const dir = path.join(target, model.folder);
   const moves = await Promise.all(model.files.map(async (file): Promise<FileMove> => {
     const from = await realpath(file);
-    if (path.parse(from).root.toLowerCase() === drive.root.toLowerCase()) throw new Error(`The model is already on ${drive.root}`);
-    return { from, to: path.join(dir, path.basename(file)), bytes: (await stat(from)).size };
+    const to = path.join(dir, path.basename(file));
+    if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase() || path.dirname(from).toLowerCase() === target.toLowerCase()) throw new Error(`The model is already in ${target}`);
+    return { from, to, bytes: (await stat(from)).size };
   }));
   const neededGb = moves.reduce((sum, m) => sum + m.bytes, 0) / GB + RESERVE_GB;
-  if ((drive.freeGb * 1e9) / GB < neededGb) throw new Error(`${drive.root} needs ${neededGb.toFixed(1)} GB of free space for this`);
-  await mkdir(dir, { recursive: true });
+  if ((await freeAt(dir)) < neededGb) throw new Error(`${path.parse(dir).root} needs ${neededGb.toFixed(1)} GB of free space for this`);
+  await mkdir(dir, { recursive: true }).catch(() => {
+    throw new Error(`The app may not write to ${target}`);
+  });
   return moves;
 }
 
@@ -95,8 +115,23 @@ export async function deleteFiles(files: string[]): Promise<void> {
     await rm(data, { force: true });
     if (data !== file) await rm(file, { force: true });
   }
+  await removeEmptyFolder(files);
+}
+
+async function removeEmptyFolder(files: string[]): Promise<void> {
   if (files[0] === undefined) return;
   const folder = path.resolve(path.dirname(files[0]));
   // Only succeeds if nothing else is in it.
   if (!modelDirs().some((dir) => path.resolve(dir) === folder)) await rmdir(folder).catch(() => undefined);
+}
+
+/** Moves a model to the recycle bin of the device. If the bin cannot take it, nothing changes, and the user has to decide. */
+export async function recycleFiles(files: string[]): Promise<Recycled> {
+  const data = await Promise.all(files.map((file) => realpath(file)));
+  const result = await recycle(data);
+  if (!result.isDone) return result;
+  // Hugging Face's folder holds links, which lead nowhere now.
+  await Promise.all(files.map((file) => rm(file, { force: true })));
+  await removeEmptyFolder(files);
+  return result;
 }

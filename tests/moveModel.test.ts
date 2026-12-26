@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { ModelDownloads } from '../src/server/hub/modelDownloads.js';
-import { MOVED_FOLDER, modelsDirOn } from '../src/server/modelFolders.js';
+import { MODELS_FOLDER, modelsDirAt } from '../src/server/modelFolders.js';
 import { deleteFiles, planMove, storedModels } from '../src/server/modelList.js';
 import { MODELS_DIR } from '../src/server/config.js';
+import { rememberSource, sourceOf } from '../src/server/modelSources.js';
 import { isInUse } from '../src/shared/types.js';
 
 let dir: string;
@@ -62,14 +63,29 @@ test('keeps the original when the move is cancelled or fails', async () => {
   assert.deepEqual((await readdir(to)).filter((f) => f.endsWith('.part') || f.startsWith('missing')), []);
 });
 
-test('refuses the same drive and unknown drives', { skip: process.platform !== 'win32' && 'only Windows has drive letters' }, async () => {
+test('a model goes to a drive or into any folder, but not where it is already or where the system is', async () => {
   const file = await original('here');
   const [model] = storedModels([{ id: 'here', parts: [file.from], isShared: false }]);
   assert.equal(model?.id, 'chat:here');
-  await assert.rejects(planMove(model, path.parse(file.from).root), /already on/);
-  await assert.rejects(planMove(model, 'relative'), /not available/);
-  assert.equal(modelsDirOn(path.parse(MODELS_DIR).root), MODELS_DIR);
-  assert.ok(modelsDirOn('Q:\\').endsWith(MOVED_FOLDER));
+  const place = path.join(dir, 'some where', 'My Models');
+  const [move] = await planMove(model, place);
+  assert.equal(move?.to, path.join(place, 'here', 'model.gguf'));
+  await assert.rejects(planMove(model, path.dirname(file.from)), /already in/);
+  await assert.rejects(planMove(model, 'relative'), /whole path/);
+  await assert.rejects(planMove(model, process.platform === 'win32' ? 'C:\\Windows\\Models' : '/usr/models'), /system/);
+});
+
+test('a drive alone means the folder Models on it', { skip: process.platform !== 'win32' && 'only Windows has drive letters' }, () => {
+  assert.equal(modelsDirAt(path.parse(MODELS_DIR).root), MODELS_DIR);
+  for (const drive of ['Q:', 'Q:\\']) assert.equal(modelsDirAt(drive), `Q:\\${MODELS_FOLDER}`);
+  assert.equal(modelsDirAt('Q:\\AI\\big ones'), 'Q:\\AI\\big ones');
+});
+
+test('remembers from which ID a model came', () => {
+  const file = path.join(dir, 'sources.json');
+  assert.equal(sourceOf('Qwen3.5-4B-Q4_K_M', file), undefined);
+  rememberSource('Qwen3.5-4B-Q4_K_M', 'unsloth/Qwen3.5-4B-GGUF', file);
+  assert.equal(sourceOf('Qwen3.5-4B-Q4_K_M', file)?.repo, 'unsloth/Qwen3.5-4B-GGUF');
 });
 
 test('knows which models are in use', () => {

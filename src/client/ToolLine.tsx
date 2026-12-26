@@ -1,9 +1,11 @@
 import type { Helper } from '../shared/agents.js';
 import { textOf } from '../shared/textOf.js';
 import type { ToolCall } from '../shared/types.js';
+import { Details, Summary } from './ui/index.js';
+import { Pre } from './Pre.js';
 import { EngineNames, FoundPages, SearchElsewhere } from './SearchedWith.js';
 
-const TOOL_LABELS: Record<string, string> = {
+export const TOOL_LABELS: Record<string, string> = {
   Read: 'Read', Write: 'Write', Edit: 'Edit', Glob: 'Find files', Grep: 'Search in files', Bash: 'Run', Skill: 'Use skill',
   mcp__harness__web_search: 'Search the web',
   mcp__harness__image_search: 'Search for images',
@@ -22,6 +24,12 @@ const TOOL_LABELS: Record<string, string> = {
   mcp__harness__remember: 'Remember',
   mcp__harness__change_voice: 'Change the voice',
   mcp__harness__delegate: 'Hand out work',
+  mcp__harness__team: 'Lead the team',
+  mcp__harness__ask_user: 'Ask you',
+  mcp__harness__find_folder: 'Find a folder',
+  mcp__harness__go_to_folder: 'Go to a folder',
+  mcp__harness__coins: 'Look up coins',
+  mcp__harness__web_collect: 'Collect from the web',
   mcp__harness__report: 'Report',
   mcp__harness__make_media: 'Make a picture or video',
 };
@@ -43,7 +51,7 @@ export function shortResult({ name, result, isError }: ToolCall): string {
   if (name === 'Read') return `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`;
   if (name === 'Write') return 'Written';
   if (name === 'Edit') return 'Changed';
-  if (name === 'mcp__harness__web_search' || name === 'mcp__harness__delegate' || name === 'mcp__harness__browser') return 'Done';
+  if (name === 'mcp__harness__web_search' || name === 'mcp__harness__delegate' || name === 'mcp__harness__team' || name === 'mcp__harness__browser') return 'Done';
   const first = lines[0]?.replace(/^<outside[^>]*>$/, '') ?? '';
   return ((first === '' ? lines[1] : first) ?? 'Done').slice(0, MAX_CHARS) + (lines.length > 1 ? ` … ${lines.length - 1} more` : '');
 }
@@ -54,14 +62,14 @@ export function ToolLine({ call }: { call: ToolCall }) {
   const state = call.result === undefined ? 'running' : call.isError ? 'failed' : 'done';
   return (
     <>
-      <details className={`step ${state}`}>
-        <summary>
+      <Details className={`step ${state}`}>
+        <Summary>
           <span className="line"><span className="dot" aria-label={state} role="img" /> <b>{TOOL_LABELS[call.name] ?? call.name}</b> {search && <EngineNames search={search} />} <span className="target">{toolTarget(call.input)}</span></span>
           <span className="branch">{shortResult(call)}</span>
-        </summary>
-        <pre>{JSON.stringify(call.input, null, 2)}</pre>
-        {call.result !== undefined && <pre className={call.isError ? 'error' : ''}>{call.result}</pre>}
-      </details>
+        </Summary>
+        <Pre label="Details of the step">{JSON.stringify(call.input, null, 2)}</Pre>
+        {call.result !== undefined && <Pre label="Details of the step" className={call.isError ? 'error' : ''}>{call.result}</Pre>}
+      </Details>
       {search && call.result && <FoundPages result={call.result} />}
       {search?.query && call.result && <SearchElsewhere query={search.query} />}
     </>
@@ -79,13 +87,13 @@ export function HelperTree({ helpers }: { helpers: Helper[] }) {
       <ul>
         {helpers.map((helper) => (
           <li key={helper.id}>
-            <details className={`step helper ${helper.state === 'working' ? 'running' : helper.state}`}>
-              <summary>
+            <Details className={`step helper ${helper.state === 'working' ? 'running' : helper.state}`}>
+              <Summary>
                 <span className="line"><span className="dot" aria-label={STATES[helper.state]} role="img" /> <b>{helper.title}</b> <span className="tag">{helper.kind === 'research' ? 'Web' : 'Code'}</span> <span className="target">{helper.steps > 0 && `${helper.steps} ${helper.steps === 1 ? 'step' : 'steps'}`}</span></span>
                 <span className="branch" key={helper.activity}>{helper.activity ?? STATES[helper.state]}</span>
-              </summary>
-              <pre>{helper.result ?? 'No report yet.'}</pre>
-            </details>
+              </Summary>
+              <Pre label="Details of the step">{helper.result ?? 'No report yet.'}</Pre>
+            </Details>
           </li>
         ))}
       </ul>

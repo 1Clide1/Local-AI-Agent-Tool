@@ -1,4 +1,5 @@
 import type { Status } from '../shared/types.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 
 /** Shows where models are kept and opens that folder, so that downloaded models can be dropped in. */
@@ -7,7 +8,7 @@ export function ModelsField({ status, onError }: { status: Status; onError: (e: 
     <div className="field stack">
       <div className="heading">
         <span>Models folder</span>
-        <button className="outline" onClick={() => void api.openModelsFolder().catch(onError)}>Open folder</button>
+        <Button variant="outline" onClick={() => void api.openModelsFolder().catch(onError)}>Open folder</Button>
       </div>
       <code className="path">{status.modelsFolder}</code>
       <p className="small muted">

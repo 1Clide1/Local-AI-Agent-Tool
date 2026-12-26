@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { contextFacts } from '../shared/contextSpeed.js';
 import { CONTEXT, compactAtPercent, type ModelInfo } from '../shared/types.js';
+import { Button, Progress, Slider } from './ui/index.js';
 
 interface Props {
   model: ModelInfo;
@@ -24,9 +25,8 @@ export function ContextField({ model, saved, onApply }: Props) {
       <label htmlFor="context">
         Context size for {model.id}: <b>{size / 1024}K tokens</b>
       </label>
-      <input
+      <Slider
         id="context"
-        type="range"
         min={CONTEXT.min}
         max={model.maxContext}
         step={CONTEXT.step}
@@ -37,23 +37,23 @@ export function ContextField({ model, saved, onApply }: Props) {
       />
       <div className="presets">
         {PRESETS.filter((p) => p.size <= model.maxContext).map((p) => (
-          <button key={p.size} className={p.size === size ? 'chip on' : 'chip'} aria-pressed={p.size === size} onClick={() => setSize(p.size)}>
+          <Button key={p.size} className={p.size === size ? 'chip on' : 'chip'} aria-pressed={p.size === size} onClick={() => setSize(p.size)}>
             {p.label} <span className="muted">{p.size / 1024}K</span>
-          </button>
+          </Button>
         ))}
       </div>
       <div id="context-facts" className="context-facts small">
         {speed !== undefined && slower !== undefined && (
           <>
             <span>Speed</span>
-            <progress value={100 - slower} max={100} aria-label="Speed" />
+            <Progress value={100 - slower} max={100} aria-label="Speed" />
             <span>
               About {speed} tokens per second{slower > 0 ? `, ${slower}% slower than the fastest size` : ', the fastest size'}
             </span>
           </>
         )}
         <span>Memory</span>
-        <progress value={room} max={most} aria-label="Memory" />
+        <Progress value={room} max={most} aria-label="Memory" />
         <span>
           Keeps about {(room / 1000).toFixed(0)}K tokens word for word, roughly {linesOfCode.toLocaleString()} lines of code
         </span>
@@ -65,7 +65,7 @@ export function ContextField({ model, saved, onApply }: Props) {
       </p>
       {size !== saved && (
         <div>
-          <button className="primary" onClick={() => onApply(size)}>Apply and reload the model</button>
+          <Button variant="primary" onClick={() => onApply(size)}>Apply and reload the model</Button>
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { Status } from '../shared/types.js';
+import { Button } from './ui/index.js';
 
 const EXAMPLES = [
   { title: 'Explain something', text: 'Explain in simple words how ' },
@@ -15,7 +16,7 @@ export function Examples({ status, onPick }: { status?: Status; onPick: (text: s
     <>
       <p className="muted">Ask a question, attach files, or choose a folder to work in.{(image || video) && ' For a picture or video, just describe it.'}</p>
       <div className="examples">
-        {[...EXAMPLES, ...(image ? [PICTURE] : []), ...(video ? [VIDEO] : [])].map(({ title, text }) => <button key={title} className="outline small" title={text} onClick={() => onPick(text)}>{title}</button>)}
+        {[...EXAMPLES, ...(image ? [PICTURE] : []), ...(video ? [VIDEO] : [])].map(({ title, text }) => <Button key={title} variant="outline" className="small" title={text} onClick={() => onPick(text)}>{title}</Button>)}
       </div>
     </>
   );

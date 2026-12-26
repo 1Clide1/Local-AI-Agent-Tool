@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Settings } from '../shared/types.js';
+import { Button, Dialog } from './ui/index.js';
 import { api } from './api.js';
 import { toError } from '../shared/errors.js';
 
@@ -28,24 +29,24 @@ export function DesktopOffer({ onAnswered, onError }: Props) {
   };
   if (!state) return null;
   return (
-    <dialog ref={dialog} className="offer" aria-labelledby="offer-title" onClose={close}>
+    <Dialog ref={dialog} className="offer" aria-labelledby="offer-title" onClose={close}>
       <img src="icon.svg" alt="" width="72" height="72" />
       {state === 'saved' ? (
         <>
           <h2 id="offer-title">It is on your desktop</h2>
           <p>Double-click <b>Local AI Agent</b> there to start everything next time. Closing its window turns everything off.</p>
-          <button className="primary" autoFocus onClick={close}>Continue</button>
+          <Button variant="primary" autoFocus onClick={close}>Continue</Button>
         </>
       ) : (
         <>
           <h2 id="offer-title">Put Local AI Agent on your desktop?</h2>
           <p>One double-click then starts the app in its own window, without a terminal. You can change this in Settings.</p>
           <div>
-            <button className="primary" autoFocus disabled={state === 'saving'} onClick={save}>{state === 'saving' ? 'Saving…' : 'Save to desktop'}</button>
-            <button className="outline" disabled={state === 'saving'} onClick={close}>Not now</button>
+            <Button variant="primary" autoFocus disabled={state === 'saving'} onClick={save}>{state === 'saving' ? 'Saving…' : 'Save to desktop'}</Button>
+            <Button variant="outline" disabled={state === 'saving'} onClick={close}>Not now</Button>
           </div>
         </>
       )}
-    </dialog>
+    </Dialog>
   );
 }

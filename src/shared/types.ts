@@ -1,5 +1,9 @@
 import type { AgentSettings, Helper, Mission, MissionState } from './agents.js';
-import type { EngineId, MediaKind, MediaSettings } from './media.js';
+import type { MarketChart } from './market.js';
+import type { Phase, Turn } from './turn.js';
+import type { Reliability } from './reliability.js';
+import type { SkillKind } from './skillKind.js';
+import type { EngineId, MediaChoice, MediaKind, MediaSettings } from './media.js';
 
 /** Types shared by the server and the browser client. */
 
@@ -10,7 +14,7 @@ export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 
 /** What the models remember about the user. */
 export interface MemoryInfo {
   /** Newest first. `from` is the chat it comes from. */
-  notes: { id: string; text: string; from: string; date: string }[];
+  notes: { id: string; text: string; from: string; date: string; /** Always applies, and is not only used where it fits. */ kind?: 'rule' | undefined; /** Only for this project. */ folder?: string | undefined }[];
   /** Chats that were deleted for good, of which the user's own words are kept in short form. */
   pastChats: number;
   bytes: number;
@@ -23,6 +27,8 @@ export interface Settings {
   theme: 'dark' | 'light';
   /** Shows the chat as plain lines, like a classic terminal. */
   terminalStyle: boolean;
+  /** The look on computers. Phones have the look of their system. */
+  design: 'neo' | 'y2k' | 'classic';
   /** Greeting and moving pictures on the welcome screen on holidays. */
   /** The app asked whether to put it on the desktop. */
   desktopAsked: boolean;
@@ -36,11 +42,17 @@ export interface Settings {
   lowSpec: 'auto' | 'on' | 'off';
   /** Drives that the user moved models to, such as "D:\\". */
   modelDrives: string[];
+  /** Folders anywhere that the user moved models to. */
+  modelFolders: string[];
   /** What the app found out about this computer, for recommending models. */
   computer?: Computer;
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Hide pictures and videos with mature content until they are clicked. Asked once, and then remembered. */
+  /** Tokens per second that the user wants at least, or 0 for no wish. */
+  speedWish: 0 | 50 | 80 | 100 | 150;
+  /** Moving light behind the mouse, and a cursor of its own. */
+  cursorEffects: boolean;
   /** Phones on the same Wi-Fi may open the app. Only the computer itself can change this. */
   wifi: boolean;
   /** The app offered its use on a phone. */
@@ -71,7 +83,7 @@ export interface Settings {
   /** Chats and agents share notes about the user. */
   memory: boolean;
   /** `off` lists the skills the user turned off. New ones start turned on. */
-  skills: { isOn: boolean; off: string[] };
+  skills: { isOn: boolean; off: string[]; /** What the user says a skill is for, if the app guessed wrong. */ kinds?: Record<string, SkillKind> };
   /** Nothing can be allowed for good. Only the timed permission skips questions. */
   features: { web: 'ask' | 'off'; files: 'ask' | 'off'; commands: 'ask' | 'off' };
   /** Agents mode has rules of its own. */
@@ -133,6 +145,10 @@ export interface ModelInfo {
   /** How much it writes on this computer: measured once it was used, and estimated before. */
   tokensPerSecond: number;
   isMeasured: boolean;
+  /** Its way of writing messages knows tools. Without them it can only talk: no files, no web, no skills and no agents. */
+  canUseTools: boolean;
+  /** How often it did what was asked, in tests and on this computer. */
+  reliability: Reliability;
   speed: Speed;
 }
 
@@ -240,6 +256,8 @@ export interface Skill {
   id: string;
   name: string;
   description: string;
+  /** Which kind of model uses it. */
+  kind: SkillKind;
 }
 
 /** Skills that came together, for example from one GitHub repository. */
@@ -264,6 +282,10 @@ export interface ListedModel {
   sizeGb: number;
   /** Such as "C:\\". */
   drive: string;
+  /** The folder that it is in. */
+  folder: string;
+  /** Its ID on Hugging Face, if the app downloaded it and the fingerprint was right. */
+  source?: string;
 }
 
 export interface ModelList {
@@ -271,6 +293,8 @@ export interface ModelList {
   drives: { root: string; freeGb: number }[];
   /** Drives that a model can move to. */
   targets: { root: string; freeGb: number }[];
+  /** Folders anywhere whose models the app reads, besides its own. */
+  folders: string[];
 }
 
 /** Whether a model is loaded or loading, so that its files cannot move or go away. */
@@ -286,6 +310,8 @@ export interface Status {
   /** The engine for chat models is on this computer. */
   chatInstalled: boolean;
   mediaInstalled: Record<MediaKind, boolean>;
+  /** Models for pictures and videos that are on this computer. */
+  mediaModels: MediaChoice[];
   /** `id` is the model that is loaded or loading. */
   model: { state: ModelState; id?: string; contextTokens?: number; detail?: string; isShortOfMemory?: true };
   models: ModelInfo[];
@@ -294,15 +320,21 @@ export interface Status {
   /** Where the user can put more models. */
   modelsFolder: string;
   settings: Settings;
+  /** How quickly the agents write right now, together. */
+  live?: { tokensPerSecond: number; writing: number };
   /** Id of the mission that the agents work on now. */
   mission?: string;
+  /** Goals that wait until the model is free. */
+  waitingGoals: number;
   /** Id of the chat that is being answered now, on any device. */
   answering?: string;
+  /** The latest request in Chat or Agents, and where the model is with it. */
+  turn?: Turn;
   /** The agents wait for an answer of the user. */
   missionAsks?: boolean;
   /** Folder used by chats where the user has not chosen one. */
   defaultFolder: string;
-  /** Chrome or Edge is on this computer. Without one, the agents only read websites as text. */
+  /** Google Chrome is on this computer. Without one, the agents only read websites as text. */
   hasBrowser: boolean;
   /** Voice input is installed. The user can still have it turned off. */
   speech: boolean;
@@ -342,13 +374,17 @@ export interface ToolCall {
 }
 
 export type MessagePart =
-  | { type: 'text'; text: string }
+  /** `isAnswer` is a message of the main agent to the user: before it starts, or as a reply while it works. */
+  | { type: 'text'; text: string; isAnswer?: boolean }
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
   /** `source` is the address of the web page if this is a screenshot. `isBlurred` hides it until the user clicks on it. */
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean }
   | { type: 'helper'; helper: Helper }
+  | { type: 'market'; chart: MarketChart }
+  /** What the user said while the agents worked. */
+  | { type: 'said'; text: string }
   | { type: 'notice'; text: string; details?: string; isError?: boolean };
 
 export interface ChatMessage {
@@ -413,6 +449,8 @@ export interface UserPrompt {
   options: PromptOption[];
   /** The user may tick several options. */
   multiple?: boolean;
+  /** Any words are an answer too, typed or said. */
+  takesText?: boolean;
 }
 
 export type RunEvent =
@@ -420,8 +458,14 @@ export type RunEvent =
   | { type: 'thinking'; text: string }
   | { type: 'tool'; call: ToolCall }
   | { type: 'tool_result'; id: string; result: string; isError: boolean }
+  /** The main agent says something to the user, apart from its work. */
+  | { type: 'answer'; text: string }
+  /** What the user said while the agents work. */
+  | { type: 'said'; text: string }
   /** A sub-agent started, did something or ended. */
   | { type: 'helper'; helper: Helper }
+  /** Numbers that the agents watched on a page. */
+  | { type: 'market'; chart: MarketChart }
   | { type: 'prompt'; prompt: UserPrompt }
   | { type: 'prompt_closed'; id: string }
   /** The user picked another voice for spoken answers. */
@@ -430,6 +474,8 @@ export type RunEvent =
   | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean }
   /** What is happening right now. Not kept in the chat. */
   | { type: 'progress'; text: string; share?: number }
+  /** Loading, checking and so on. What follows from other events is worked out by the app. */
+  | { type: 'phase'; phase: Phase }
   | { type: 'usage'; contextUsed: number }
   | { type: 'error'; message: string }
   | { type: 'done' };

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from '../src/server/llama/hostWeights.js';
+import { hostWeightsIn, knownHostWeights, mustStayLight, rememberHostWeights, shouldPin } from '../src/server/llama/hostWeights.js';
 import { readAhead } from '../src/server/llama/readAhead.js';
 
 test('reads files in order and stops at the limit or when the model stops', async () => {
@@ -33,4 +33,11 @@ test('remembers the size of every model', async () => {
   rememberHostWeights('b', 9, file);
   assert.deepEqual([knownHostWeights('a', file), knownHostWeights('b', file), knownHostWeights('c', file)], [17.1, 9, undefined]);
   await rm(file);
+});
+
+test('a large model never takes the RAM that keeps the computer stable', () => {
+  assert.equal(mustStayLight(20, 30, 23, 5), true); // only 3 GB would be left
+  assert.equal(mustStayLight(20, 30, 28, 5), false);
+  assert.equal(mustStayLight(undefined, 30, 23, 5), true); // not measured yet
+  assert.equal(shouldPin(17.1, 21, 5), false);
 });

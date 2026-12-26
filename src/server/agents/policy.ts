@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { AgentAction, AgentSettings } from '../../shared/agents.js';
+import { YESES_FOR_GOOD, type AgentAction, type AgentSettings } from '../../shared/agents.js';
 import { featuresOf } from '../agent/features.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { textOf } from '../../shared/textOf.js';
@@ -13,6 +14,8 @@ export const ACTION_NAMES: Record<AgentAction, string> = {
 /** What a tool call needs. A command that goes to the internet needs two. */
 export function actionsOf(tool: string, input: Record<string, unknown>): AgentAction[] {
   if (tool === `${PREFIX}browser`) return ['browser'];
+  if (tool === `${PREFIX}web_collect`) return ['browser', 'files'];
+  if (tool === `${PREFIX}coins`) return ['web'];
   if (tool === `${PREFIX}make_media`) return ['media'];
   const features = featuresOf(tool, input);
   return features.length > 0 ? features : ['read'];
@@ -40,18 +43,24 @@ export function riskOf(command: string, folder: string, hasReadWeb: boolean): st
 /** The rules for one mission. Shared by the main agent and its sub-agents. */
 export class AgentPolicy {
   hasReadWeb = false;
+  private readonly startedAt = Date.now();
   readonly ownFiles = new OwnFiles();
+  /** Keeps copies of files before they are replaced, so that nothing is lost. */
+  keepCopies?: (files: string[]) => Promise<boolean>;
   /** A website tried to give orders. From then on, every action asks. */
   isWary = false;
   /** Kinds of actions that the user allowed until the work ends. */
   private readonly granted = new Set<AgentAction>();
 
-  constructor(private readonly settings: () => AgentSettings) {}
+  /** Ends when all agents may go on. They wait while the user does something in the browser. */
+  hold?: () => Promise<void>;
+
+  constructor(private readonly settings: () => AgentSettings, private readonly save?: (settings: AgentSettings) => void) {}
 
   /** What the user decided for a tool call: the strictest of everything that it needs. */
   decide(tool: string, input: Record<string, unknown>): { permission: 'ask' | 'allow' | 'off'; off?: AgentAction } {
     // Handing out work and reporting change nothing. What a sub-agent does is checked by itself.
-    if (tool === `${PREFIX}delegate` || tool === `${PREFIX}report` || tool === `${PREFIX}remember`) return { permission: 'allow' };
+    if (tool === `${PREFIX}delegate` || tool === `${PREFIX}team` || tool === `${PREFIX}report` || tool === `${PREFIX}ask_user` || tool === `${PREFIX}go_to_folder` || tool === `${PREFIX}remember`) return { permission: 'allow' };
     const { permissions } = this.settings();
     const actions = actionsOf(tool, input);
     const off = actions.find((action) => permissions[action] === 'off');
@@ -59,9 +68,27 @@ export class AgentPolicy {
     return { permission: !this.isWary && actions.every((action) => permissions[action] === 'allow' || this.granted.has(action)) ? 'allow' : 'ask' };
   }
 
+  /** The file did not exist when this work began, such as one that "npm init" made. */
+  async isMadeNow(file: string): Promise<boolean> {
+    return stat(file).then(({ birthtimeMs }) => birthtimeMs > this.startedAt, () => false);
+  }
+
   /** One answer for a whole kind of action, so that the user is not asked for every single one. */
   grant(tool: string, input: Record<string, unknown>): void {
     for (const action of actionsOf(tool, input)) this.granted.add(action);
+  }
+
+  /** Counts a yes of the user. Returns what stays allowed for good from now on, because it was a yes often enough. */
+  countYes(tool: string, input: Record<string, unknown>): AgentAction[] {
+    if (this.isWary || !this.save) return [];
+    const now = this.settings();
+    const open = [...new Set(actionsOf(tool, input))].filter((action) => now.permissions[action] === 'ask');
+    if (open.length === 0) return [];
+    const yeses = { ...now.yeses };
+    for (const action of open) yeses[action] = (yeses[action] ?? 0) + 1;
+    const forGood = open.filter((action) => (yeses[action] ?? 0) >= YESES_FOR_GOOD);
+    this.save({ ...now, yeses, permissions: { ...now.permissions, ...Object.fromEntries(forGood.map((action) => [action, 'allow' as const])) } });
+    return forGood;
   }
 
   /** Such as "Allow running commands until this work ends". Not offered once a website tried to give orders. */

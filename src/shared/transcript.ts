@@ -1,3 +1,4 @@
+import { mergeCharts } from './market.js';
 import type { ChatMessage, MessagePart, RunEvent } from './types.js';
 
 /** Folds a streamed event into the message being built. Shared, so saved and live chats look the same. */
@@ -6,8 +7,14 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
   switch (event.type) {
     case 'text':
     case 'thinking':
-      if (last?.type === event.type) last.text += event.text;
+      if (last?.type === event.type && !(last.type === 'text' && last.isAnswer)) last.text += event.text;
       else message.parts.push({ type: event.type, text: event.text });
+      break;
+    case 'answer':
+      message.parts.push({ type: 'text', text: event.text, isAnswer: true });
+      break;
+    case 'said':
+      message.parts.push({ type: 'said', text: event.text });
       break;
     case 'tool':
       message.parts.push({ type: 'tool', call: { ...event.call } });
@@ -29,6 +36,12 @@ export function applyEvent(message: ChatMessage, event: RunEvent): void {
     case 'media':
       message.parts.push({ ...event });
       break;
+    case 'market': {
+      const known = message.parts.find((part) => part.type === 'market' && part.chart.source === event.chart.source);
+      if (known?.type === 'market') known.chart = mergeCharts(known.chart, event.chart);
+      else message.parts.push({ type: 'market', chart: event.chart });
+      break;
+    }
     case 'notice':
       message.parts.push({ type: 'notice', text: event.text, ...(event.details ? { details: event.details } : {}) });
       break;
@@ -48,6 +61,8 @@ function stateOf(part: MessagePart): string {
       return part.call.result === undefined ? 'running' : 'done';
     case 'helper':
       return `${part.helper.state} ${part.helper.steps} ${part.helper.activity ?? ''}`;
+    case 'market':
+      return part.chart.rows.map(({ points }) => points.length).join(' ');
     default:
       return '';
   }

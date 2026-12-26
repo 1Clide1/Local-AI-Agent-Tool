@@ -137,7 +137,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
     deleting, and protected places still ask every time (item 35).
 92. While the model works, more messages can be sent, also in other chats. They wait in a queue and are answered one after another,
     so that the model keeps working. A stop or an error pauses the queue. Each message can be removed.
-93. The intro shows the logo for about 5 seconds. Parts that the mouse touches fly off the screen. Settings can play it again.
+93. The intro shows only the logo, for 3 seconds. Parts that the mouse touches fly off the screen. Settings can play it again.
 94. Models to download are searched live on Hugging Face. Anyone who quantizes models counts, and Unsloth's versions come first.
     The app and the chat model find models by a description, and always say which person or group quantized them.
 95. Download links are kept in a file. Each leads to one exact version, and is checked for size and fingerprint before use.
@@ -186,15 +186,76 @@ What the owner asked for, in the order it was asked. Later items override earlie
 129. Docker runs without root, open ports, extra rights and a browser, and is only reachable through Tailscale.
 130. The README starts with the version and what is new, then explains the app, how to install and use it, and the server options.
 131. Models are only searched and downloaded on Hugging Face, by name, link or description. A search without a result says why. "Fast" means at least 80 tokens per second.
-132. Every model starts with the largest context that keeps it fully on the graphics card, at most 128K. Models that share RAM start with 128K.
+132. Every model starts with the largest context that keeps it fully on the graphics card, at most 128K. Models that share RAM start with 64K.
 133. Text, pictures and videos share one chat. A running chat model decides by itself, otherwise a small reader does, and the user is asked if it is unclear.
 134. Before a picture the app asks for reference pictures, works out the meaning of the words, and asks about important gaps. Settings can turn both off.
 135. The question about blurring suggestive pictures comes once and is saved. Content with minors or real people is never made.
 136. Actions in the chat ask with a timer of 10 minutes by default. Agents ask once for general actions. Critical actions always ask.
 137. Before a model starts, the app says how much memory is free and suggests closing other programs. It never closes them.
-138. The default model is the most capable one with at least 50 tokens per second and a large context, or else one with at least 40 and 128K. The user's own choice always comes first.
+138. The default model is the most capable one with at least 50 tokens per second and a large context, or else one with at least 40 and 64K. The user's own choice always comes first.
 139. Every installed model shows its speed, its drawback, and which one is best for speed. Models that are too slow are marked before a download.
 140. Models on the graphics card serve four agents at once and keep conversations in free RAM. Models that share RAM serve one at a time.
 141. No agent may repeat the same calls or text without end. Ideas for this come from Hermes Agent (MIT licence), without its code.
-142. Phones on the same Wi-Fi open the app with a link and a QR code. It is off by default, only the computer itself can turn it on, it always needs the password, and it only listens on the address of the home network. On a network that is not marked as private it stays closed until the user allows it. The app never changes the firewall.
-143. The app offers its use on a phone once, after the first answer, and always has it in the sidebar.
+142. Phones on the same Wi-Fi open the app with a link and a QR code. It is off by default, only the computer itself can turn it on, it needs the QR code or a password, and it only listens on the address of the home network. On a network that is not marked as private it stays closed until the user allows it. The app never changes the firewall.
+143. The app offers its use on a phone once, in a small window after the first request, and always has it in Settings.
+144. The main agent leads its sub-agents: it hands out several jobs from one prompt, goes on itself, sees how far they are, corrects and stops them.
+145. Sub-agents work at the same time and know of each other. Every file belongs to one of them, and nobody else in the team can change it.
+146. Goals that are added while the agents work wait in line. Each gets a main agent and sub-agents of its own. "Stop" lets nothing else start.
+147. Chat and Agents show the live speed in tokens per second. The user can wish for a speed, and the app offers an installed model or a download.
+148. Agents control Chrome by default. Edge is only used by the tests. Human checks and logins are done by the user, who says when the agents go on. Protection against controlled browsers is never bypassed.
+149. The terminal theme is a setting for the whole app.
+150. Cursor and animations differ in the dark, light and terminal theme, draw nothing while the mouse rests, and can be turned off. All text has a contrast of at least 4.5.
+151. The first use on a phone asks whether there should be a password. Without one, the QR code signs in, once and for a few minutes. Nobody else on the Wi-Fi gets in.
+152. Sub-agents only exist where they really work at the same time: up to 5, by default 2, with a model that fits on the graphics card. Otherwise the main agent works alone.
+153. The app picks the model of the agents. When it gets stuck, a more reliable installed one goes on, once per goal. The model of the chat stays the user's.
+154. One prompt is enough. The main agent hands out independent parts by itself, and the app shows, explains and reads aloud what the team does.
+155. The user can write or say something at any time. After a goal is reached, the agents suggest how to go on and wait for the next prompt.
+156. Chat and Agents use the same skills from GitHub. Every skill belongs to text, pictures or video, and is only used with such a model.
+157. Memory is shared by Chat and Agents. Earlier work is only added by itself if it clearly belongs to the prompt and makes the answer quicker.
+158. The speed in tokens per second is shown in Chat and Agents, with details on a click.
+159. Lists with live numbers and coins are shown with graphs. The app gives no advice to buy or sell.
+160. The default in Chat is the quickest model that remembers long chats. The default of the agents is the most reliable one, by results from tests and from goals on this computer, also if it has no sub-agents. The user can always switch.
+161. Every model in the menu says how it performs on this computer. For agents, the most reliable come first, and those without sub-agents say that the main agent works alone.
+162. Agents work at most about 75 percent of the time on long jobs, and models that fit on the graphics card use at most 75 percent of its memory by default. Larger ones also need more of it.
+163. The app helps the agents where small models fail: it hands logins to the user, calculates changes, collects data from pages, and says which programs exist.
+164. Replacing a file is like deleting it: it always asks, with a warning, and no setting turns that off. Only files that the agents made during the same work are free.
+165. Every prompt can be copied, in the chat and in the history.
+166. Every request ends with an answer. The main agent first says what it understood and where it works, answers at once when the user says something meanwhile, and ends with the result, the files and their folder. Then it asks for the next request in words that fit, and waits. This goes on for as long as the user likes.
+167. If a goal names a folder, the app goes there at once and proves it with what is in it. "Go to the coding folder" is a whole request. It only asks if several folders have the name, or if a model picked a folder that the user did not name.
+168. Agents that repeat themselves or give no sign of life are stopped and get a hint. If that does not help, a more reliable model goes on, or they ask the user.
+169. "Read aloud" answers at once and follows what the team does, also on an iPhone with the silent switch on.
+170. A kind of action asks at first use. After three yeses it stays allowed for good, until the user changes it in Settings. Critical actions never do.
+171. A critical action shows a warning in a window of its own above the question, in a soft warning colour and with a small animation. It says what could happen. "Read aloud" reads it.
+172. If a question is open while the user is in another tab or program, a sound plays, also without notifications. It can be turned off.
+173. Questions can be answered with a click, in text or by voice. Critical ones need a click for yes. While the user does something in the browser, all agents wait.
+174. Chat and Agents work out what the user wants from unclear prompts, with typos, wrongly heard words and references to earlier messages. The model that answers does this itself, because a small extra one would understand less. If it was not obvious, it says how it understood it. The agents say it first and keep to it in every round.
+175. Sub-agents may use tabs of the same browser window, for example to follow one list each. Logins stay with the user. This extends item 102.
+176. Chat and Agents are an endless conversation. The model answers as well as it can, looks whether something is still missing and does it by itself, and then leads on to the next request in its own words. Fixed sentences are only used if no model runs. The app supplies checked facts, such as what is in a folder.
+177. The app always knows in which phase the model is: loading, answering, checking, waiting for the user, finished or stopped. Chat and Agents show it above the message box, each in its own words. The guardrails of both sections stay as they are.
+178. While reading aloud is on, phones and tablets show a small hint that silent mode can mute it. It sits on the message box, blocks nothing, can be dragged with a finger, and never comes back on this device once it was closed. The app knows whether it is an iPhone, an iPad or Android and says what to do there. Pages cannot see the switch itself.
+179. "Read aloud" sounds like a person: pauses between sentences, files, paths and signs in words, and nothing that repeats is said twice. A question interrupts it, and the answer ends the reading of the question.
+180. The look follows the device: neobrutalism on computers, glass only on detected Apple devices, and the style of a classic Galaxy phone on Android. All use the same purple colours in dark and light. The terminal theme wins over all of them, and whoever asks an Apple device for less transparency gets solid panes.
+181. Buttons, fields, selections, tick boxes and windows are shared building blocks made with Chakra UI, in `src/client/ui`. Pages use only these.
+182. The README starts with the new features, then says how the app works, and then how to use it on a computer or a server. It has a very small section about the design, and is reworked after larger changes.
+183. The memory holds rules besides facts. Rules always apply, in Chat and for all agents, are part of the instructions of the model, and outlast long conversations. Some are only for the project in one folder. The larger the context, the more of them are read, up to about 3 percent of it. The user adds them in Settings or by saying so, sees them all and can remove each.
+184. The app reaches at least 90 of 100 in every category of Lighthouse on computers and phones, and passes the checks of axe for WCAG 2.2 AA in every look. What is not needed at once loads later, so that the page is quick on weak hardware.
+185. Phones and tablets do not offer the QR code for phones, because they are one. Windows above the page never fill the whole width, and are easy to read and to tap.
+186. Pages such as Settings open and close with a short movement, and their parts follow one after another. Buttons, fields and the message box light up under the mouse. All of it only moves what the graphics card does alone, and stops for people who prefer less motion.
+187. On computers, the user chooses the design in Settings from a menu like in a game: neobrutalism, which is the default, Y2K, soft purple or the terminal. A large preview stands in the middle, with an arrow button on each side. The buttons, the arrow keys and the dots turn it, and an arrow key presses its button on the screen. The whole app changes at once, and the choice is kept. Phones and tablets keep the look of their system.
+188. The menu of the Chat has the models for text first, and then those for pictures and for videos. A picture or video model that the user picks takes every message as a wish for it, unless the message plainly wants words. Text stays the main thing of the Chat.
+189. Every model for text shows how accurate it is, in words and with a colour: green from 95 percent, yellow from 80, red below, and grey with fewer than 8 jobs. The numbers come from the same small jobs for every model, checked by a script and not by a model, and from goals on this computer. The app never claims more than it has tested.
+190. Agents only use models that can use tools and read skills. Other models say in the menu that they only talk.
+191. The app looks whether a goal has parts that do not need each other. If so, sub-agents build them at the same time, each with files of its own, and the main agent checks everything. It does not depend on the model to think of this.
+192. The second look sees the present content of the files that were changed, without files that may hold passwords.
+193. For pictures and videos, one main agent works alone, because these models leave no room for others.
+194. On computers, buttons are square with a few corners that are rounded by chance. The arrows of the design menu are chrome buttons with an arrow of pixels.
+195. Icons are Heroicons on computers and Google's Material icons on phones and tablets. They are part of the app, and no page loads them from elsewhere.
+196. Agents cannot finish with code that nobody has run. The app sends them back once, to run it with the examples from the goal and with unusual input.
+197. Agents start with a model that is accurate (at least 90 percent in at least 8 jobs) and can lead at least one sub-agent: the one that can lead the most, and the quicker one if they are equal. If there is none, the most accurate one works alone, and the menu says so. Every model shows its accuracy, its speed in tok/s and how many sub-agents are possible, from 0 to the most, with colours.
+198. A sub-agent manages with 80 percent of the memory that would be best for it, so that more of them fit.
+199. The app uses at most about 75 percent of the graphics card. By itself it only chooses models that leave enough RAM free: about 15 percent, which is 5 GB of 32 and never less there, so that browsers with many tabs still have room. Larger ones are the choice of the user.
+200. The menu rates the RAM usage of every model as light, medium or heavy, and says how much stays free. The user sets the most sub-agents on the page for agents. While less RAM than this limit is free, the next sub-agent waits until another one has finished.
+201. In Settings, in the Chat and for agents, the user can find a model on Hugging Face, download it, move it to any drive or folder, and delete it. The search only offers quantized models that can use tools and so read skills. The list names the ID on Hugging Face of every model that the app downloaded, after its fingerprint was compared.
+202. A drive alone means the folder "Models" on it. The user can also add folders whose models are always read, whatever is put there later.
+203. Deleted models go to the recycle bin of the device. If the bin cannot take one, the app says why and asks before it deletes it for good.
+204. Models that got too much wrong in the tests, or cannot use tools, cannot be chosen for agents. The menu names them as too weak, with the reason. Models that are accurate but leave no room for sub-agents can be chosen, and work alone.

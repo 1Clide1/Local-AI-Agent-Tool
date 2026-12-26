@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +15,16 @@ const MAX_BYTES = 1_000_000_000;
 const TIMEOUT_MS = 60_000;
 /** Can be made again, and may hold hundreds of thousands of files. */
 const SKIPPED = ['node_modules', '.git', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__', '.next', '.cache', '*.gguf', '*.safetensors'];
+
+/** Holds the folder that the copies are from. */
+const PLACE = 'place';
+function placeOf(store: string): string | undefined {
+  try {
+    return readFileSync(path.join(store, PLACE), 'utf8');
+  } catch {
+    return undefined; // no copies yet
+  }
+}
 
 /** Whether a folder is small enough to keep copies of. Stops counting as soon as it is not. */
 async function isSmallEnough(folder: string): Promise<boolean> {
@@ -38,19 +50,56 @@ async function isSmallEnough(folder: string): Promise<boolean> {
 export class UndoPoints {
   private readonly store: string;
   private canSave?: Promise<boolean>;
+  /** Several agents may need a copy at the same moment, and git allows only one at a time. */
+  private queue: Promise<unknown> = Promise.resolve();
 
+  /** Agents can move to another folder during a mission. Every folder has copies of its own, so that they never get mixed up. */
   constructor(id: string, private readonly folder: string, base = path.join(DATA_DIR, 'undo')) {
-    this.store = path.join(base, id);
+    const first = path.join(base, id);
+    const place = placeOf(first);
+    this.store = place === undefined || place === path.resolve(folder) ? first : path.join(first, `at-${createHash('sha256').update(path.resolve(folder).toLowerCase()).digest('hex').slice(0, 12)}`);
   }
 
   /** Saves the folder if something changed. Returns false if this folder cannot be kept. */
-  async save(label: string): Promise<boolean> {
+  save(label: string): Promise<boolean> {
+    const saved = this.queue.then(() => this.saveNow(label));
+    this.queue = saved.catch(() => undefined);
+    return saved;
+  }
+
+  /** Keeps copies of files and folders as they are now. Returns false if one cannot be kept, such as what the project ignores. */
+  async keepCopies(files: string[]): Promise<boolean> {
+    const names = files.map((file) => path.relative(this.folder, path.resolve(this.folder, file)).replaceAll('\\', '/')).filter((name) => name !== '' && existsSync(path.join(this.folder, name)));
+    if (!files.every((file) => isInside(this.folder, path.resolve(this.folder, file)))) return false;
+    if (names.length === 0) return true; // nothing is there yet
+    if (!(await this.save(`Before replacing ${names[0] ?? ''}`))) return false;
+    for (const name of names) {
+      const place = `:(literal)${name}`;
+      const isFolder = (await stat(path.join(this.folder, name))).isDirectory();
+      // Files in a folder that are not kept would be lost.
+      const isKept = isFolder ? (await this.git('ls-files', '--others', '--', place)) === '' : await this.git('ls-files', '--error-unmatch', '--', place).then(() => true, () => false);
+      if (!isKept) return false;
+    }
+    return true;
+  }
+
+  private async saveNow(label: string): Promise<boolean> {
     this.canSave ??= this.prepare();
     if (!(await this.canSave)) return false;
     await this.git('add', '--all', '--', '.', ...SKIPPED.map((name) => `:(exclude,glob)**/${name}`));
     const isSame = await this.git('diff', '--cached', '--quiet', 'HEAD').then(() => true, () => false);
     if (!isSame) await this.git('commit', '--quiet', '--allow-empty', '--no-verify', '-m', label);
     return true;
+  }
+
+  /** The newest point. */
+  async latest(): Promise<string> {
+    return (await this.git('rev-parse', 'HEAD')).trim();
+  }
+
+  /** Files that changed since a point, whoever did it and in whatever way. */
+  async changedSince(id: string): Promise<string[]> {
+    return (await this.git('-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=d', id, 'HEAD')).split('\n').filter(Boolean);
   }
 
   /** Newest first. */
@@ -81,11 +130,15 @@ export class UndoPoints {
   private async prepare(): Promise<boolean> {
     const isWholePlace = [os.homedir(), path.parse(this.folder).root].some((place) => path.resolve(place) === path.resolve(this.folder));
     if (isWholePlace || !(await isSmallEnough(this.folder))) return false;
-    if (await stat(path.join(this.store, 'HEAD')).then(() => true, () => false)) return true;
+    if (await stat(path.join(this.store, 'HEAD')).then(() => true, () => false)) {
+      if (placeOf(this.store) === undefined) await writeFile(path.join(this.store, PLACE), path.resolve(this.folder));
+      return true;
+    }
     try {
       await mkdir(this.store, { recursive: true });
       await run('git', ['init', '--quiet', '--bare', this.store], { windowsHide: true, timeout: TIMEOUT_MS });
       await writeFile(path.join(this.store, 'no-settings'), '');
+      await writeFile(path.join(this.store, PLACE), path.resolve(this.folder));
       await this.git('commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'Empty');
       return true;
     } catch {

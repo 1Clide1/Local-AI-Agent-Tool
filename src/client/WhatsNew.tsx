@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, Dialog } from './ui/index.js';
 import { api } from './api.js';
 import { Markdown } from './Markdown.js';
 
@@ -27,10 +28,10 @@ export function WhatsNew({ version, onClose, onError }: Props) {
   }, [text]);
   if (text === undefined) return null;
   return (
-    <dialog ref={dialog} className="offer news" aria-labelledby="news-title" onClose={onClose}>
+    <Dialog ref={dialog} className="offer news" aria-labelledby="news-title" onClose={onClose}>
       <h2 id="news-title">Updated to version {version}</h2>
       <div className="news-text">{text ? <Markdown text={text} /> : <p>Small improvements.</p>}</div>
-      <button className="primary" autoFocus onClick={() => dialog.current?.close()}>Continue</button>
-    </dialog>
+      <Button variant="primary" autoFocus onClick={() => dialog.current?.close()}>Continue</Button>
+    </Dialog>
   );
 }

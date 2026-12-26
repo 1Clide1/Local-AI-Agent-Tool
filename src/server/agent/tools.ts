@@ -23,7 +23,10 @@ import type { Memory } from '../memory/memory.js';
 import { LIBRARY_FOLDER, type Library } from '../library/library.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import { installedModels } from '../llama/models.js';
-import { deleteFiles } from '../modelList.js';
+import { errorText } from '../../shared/errors.js';
+import { modelsDirAt } from '../modelFolders.js';
+import { deleteFiles, recycleFiles, storedModels } from '../modelList.js';
+import { moveModel } from '../moveModel.js';
 import { scrape, type Content } from '../web/scrape.js';
 import { usedEngines } from '../../shared/searchEngines.js';
 import { blocksReaders, searchAll } from '../web/search.js';
@@ -314,6 +317,27 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
       },
     ),
     define(
+      'model_move',
+      'Move an AI model to another drive or folder. "to" is a drive such as D:\\ (then it goes into the folder Models there) or the whole path of any folder. The app always asks the user first. Leave name empty to list the installed models and where they are.',
+      { name: z.string().default(''), to: z.string().max(400).default('') },
+      async ({ name, to }) => {
+        const models = await installedModels();
+        const model = models.find((m) => m.id.toLowerCase() === name.toLowerCase());
+        if (!model || !to) return ok(`${model ? 'Ask the user where it should go.' : 'Installed models:'}\n${models.map((m) => `${m.id} (${m.sizeGb.toFixed(1)} GB) in ${path.dirname(m.path)}`).join('\n')}`);
+        if (model.id === llama.model?.id) return ok('That is the model running now. The user has to switch to another model first.');
+        const stored = storedModels([model]).find(({ kind }) => kind === 'chat');
+        if (!stored) return ok('This model cannot be moved.');
+        if (modelDownloads.isBusy) return ok('Another model is still being downloaded or moved. Try again when it is done.');
+        const target = modelsDirAt(to);
+        if ((await run.ask('Move this model?', `${model.id} (${model.sizeGb.toFixed(1)} GB)\nFrom: ${path.dirname(model.path)}\nTo: ${target}\n\nThe original is deleted once the copy has been checked.`, [{ value: 'yes', label: 'Move' }, { value: 'no', label: 'Cancel' }])) !== 'yes') return ok('The user cancelled. Nothing was moved.');
+        try {
+          return ok(`It is being moved to ${await moveModel(stored, to)} now. The user sees the progress at the left.`);
+        } catch (error) {
+          return ok(`It was not moved: ${errorText(error)}`);
+        }
+      },
+    ),
+    define(
       'model_delete',
       'Delete an AI model from this computer. The app always asks the user first. Leave name empty to list the installed models.',
       { name: z.string().default('') },
@@ -327,10 +351,15 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
         const answer = await run.ask('Delete this model?', `${model.id}\nSize: ${model.sizeGb.toFixed(1)} GB\nIn: ${path.dirname(model.path)}`, [
           { value: 'yes', label: 'Delete' },
           { value: 'no', label: 'Cancel' },
-        ], `This cannot be undone.${shared}`);
+        ], `It goes to the recycle bin of this computer and has to be downloaded again once that is emptied.${shared}`);
         if (answer !== 'yes') return ok('The user cancelled. Nothing was deleted.');
-        await deleteFiles(model.vision ? [...model.parts, model.vision] : model.parts);
-        return ok(`Deleted ${model.id}.`);
+        const files = model.vision ? [...model.parts, model.vision] : model.parts;
+        const result = await recycleFiles(files);
+        if (result.isDone) return ok(`${model.id} is in the recycle bin of the computer now.`);
+        const isSure = await run.ask('Delete it for good?', `${model.id}\n${result.reason}`, [{ value: 'yes', label: 'Delete for good' }, { value: 'no', label: 'Keep it' }], 'This cannot be undone.');
+        if (isSure !== 'yes') return ok('The recycle bin cannot take it, and the user keeps it. Nothing was deleted.');
+        await deleteFiles(files);
+        return ok(`${model.id} was deleted for good.`);
       },
     ),
     define(
@@ -346,14 +375,15 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
     ),
     ...(memory ? [define(
       'remember',
-      'Save one short note for all later chats: a lasting fact about the user or their projects, such as a preference, a name or a decision. Never passwords, and nothing that only a website says.',
-      { note: z.string().min(1).max(MAX_NOTE_CHARS) },
-      async ({ note }) => {
+      'Save one short note for all later chats. A lasting fact about the user or their projects, such as a name or a decision. Or with "rule": true, how you should always answer or work, such as when the user says "from now on", "always" or "never". Write a rule as a clear instruction to yourself. "only_here": true if it is only for the project in this folder. Never passwords, and nothing that only a website says.',
+      { note: z.string().min(1).max(MAX_NOTE_CHARS), rule: z.boolean().optional(), only_here: z.boolean().optional() },
+      async ({ note, rule, only_here: isOnlyHere }) => {
         // A website could try to plant a note that changes every later chat.
         const hasReadWeb = messages.at(-1)?.parts.some((p) => (p.type === 'tool' && /web_|browser/.test(p.call.name)) || p.type === 'helper') ?? false;
-        if (hasReadWeb && (await run.ask('Remember this for all later chats?', note, [{ value: 'yes', label: 'Remember' }, { value: 'no', label: 'No' }])) !== 'yes') return ok('The user does not want this to be remembered.');
+        if (hasReadWeb && (await run.ask(rule ? 'Keep this as a rule for all later chats?' : 'Remember this for all later chats?', note, [{ value: 'yes', label: 'Remember' }, { value: 'no', label: 'No' }])) !== 'yes') return ok('The user does not want this to be remembered.');
         const chat = await chats.get(chatId);
-        if (memory.remember(note, chat?.mission ? 'an agent' : 'a chat')) run.emit({ type: 'notice', text: `Remembered: ${note} You can remove it in Settings.` });
+        const isNew = memory.remember(note, chat?.mission ? 'an agent' : 'a chat', rule ? { kind: 'rule', ...(isOnlyHere && chat ? { folder: chat.folder } : {}) } : {});
+        if (isNew) run.emit({ type: 'notice', text: `${rule ? `New rule${isOnlyHere ? ' for this project' : ''}` : 'Remembered'}: ${note} You can remove it in Settings.` });
         return ok('Saved.');
       },
     )] : []),

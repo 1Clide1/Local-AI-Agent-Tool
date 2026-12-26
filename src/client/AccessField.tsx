@@ -1,5 +1,6 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Access } from '../shared/types.js';
+import { Button, Details, Input, Summary } from './ui/index.js';
 import { api } from './api.js';
 
 const MIN_PASSWORD = 12;
@@ -40,8 +41,8 @@ export function AccessField({ onError }: { onError: (e: Error) => void }) {
   };
   const needsPassword = access.isOn && password === '';
   return (
-    <details className="field stack section" open>
-      <summary><b>Remote access</b> <span className="muted">{access.isOn ? (access.hosts.length ? `on, at ${access.hosts.join(', ')}` : 'password set, no address yet') : 'off, only this computer'}</span></summary>
+    <Details className="field stack section" open>
+      <Summary><b>Remote access</b> <span className="muted">{access.isOn ? (access.hosts.length ? `on, at ${access.hosts.join(', ')}` : 'password set, no address yet') : 'off, only this computer'}</span></Summary>
       <div className="inside">
         <p className="small muted">
           With Tailscale, a private tunnel, your phone also reaches the app away from home, encrypted, and with the microphone and notifications.
@@ -49,42 +50,42 @@ export function AccessField({ onError }: { onError: (e: Error) => void }) {
         </p>
         {access.isOn && (
           <div className="pair">
-            <label>Current password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-            {access.needsCode && <label>Code<input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} /></label>}
+            <label>Current password<Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            {access.needsCode && <label>Code<Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} /></label>}
           </div>
         )}
         <form className="pair" onSubmit={setNewPassword}>
-          <label>{access.isOn ? 'New password' : 'Password'}, at least {MIN_PASSWORD} characters<input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} value={next} onChange={(e) => setNext(e.target.value)} /></label>
-          <button className="outline" disabled={next.length < MIN_PASSWORD || needsPassword}>{access.isOn ? 'Change password' : 'Set password'}</button>
+          <label>{access.isOn ? 'New password' : 'Password'}, at least {MIN_PASSWORD} characters<Input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} value={next} onChange={(e) => setNext(e.target.value)} /></label>
+          <Button variant="outline" disabled={next.length < MIN_PASSWORD || needsPassword}>{access.isOn ? 'Change password' : 'Set password'}</Button>
         </form>
         {access.isOn && (
           <>
             <form className="pair" onSubmit={(e) => { e.preventDefault(); setHosts([...access.hosts, host]); }}>
-              <label>Address of the tunnel<input type="text" placeholder="my-pc.example.ts.net" value={host} onChange={(e) => setHost(e.target.value)} /></label>
-              <button className="outline" disabled={!host.trim() || needsPassword}>Allow address</button>
+              <label>Address of the tunnel<Input type="text" placeholder="my-pc.example.ts.net" value={host} onChange={(e) => setHost(e.target.value)} /></label>
+              <Button variant="outline" disabled={!host.trim() || needsPassword}>Allow address</Button>
             </form>
             {access.hosts.map((name) => (
-              <p key={name} className="small">{name} <button className="small outline" disabled={needsPassword} onClick={() => setHosts(access.hosts.filter((h) => h !== name))}>Remove</button></p>
+              <p key={name} className="small">{name} <Button variant="outline" className="small" disabled={needsPassword} onClick={() => setHosts(access.hosts.filter((h) => h !== name))}>Remove</Button></p>
             ))}
-            {!secret && <button className="outline" disabled={needsPassword} onClick={() => api.prepareCode(password, code).then(({ secret: made }) => { setSecret(made); setCode(''); }, onError)}>{access.needsCode ? 'New code for my phone' : 'Also ask for a code from my phone'}</button>}
+            {!secret && <Button variant="outline" disabled={needsPassword} onClick={() => api.prepareCode(password, code).then(({ secret: made }) => { setSecret(made); setCode(''); }, onError)}>{access.needsCode ? 'New code for my phone' : 'Also ask for a code from my phone'}</Button>}
             {secret && (
               <form className="pair" onSubmit={(e) => { e.preventDefault(); api.confirmCode(newCode).then((result) => { done('Signing in now also needs the code.')(result); setSecret(''); setNewCode(''); }, onError); }}>
                 <label>
                   Add this key to an authenticator app, then type the code that it shows
                   <code className="secret">{secret.match(/.{4}/g)?.join(' ')}</code>
-                  <input inputMode="numeric" maxLength={6} value={newCode} onChange={(e) => setNewCode(e.target.value)} />
+                  <Input inputMode="numeric" maxLength={6} value={newCode} onChange={(e) => setNewCode(e.target.value)} />
                 </label>
-                <button className="outline" disabled={newCode.length !== 6}>Confirm</button>
+                <Button variant="outline" disabled={newCode.length !== 6}>Confirm</Button>
               </form>
             )}
             <div className="choices">
-              <button className="outline" onClick={() => void api.signOutEveryone().catch(onError)}>Sign out everywhere</button>
-              <button className="outline" disabled={needsPassword} onClick={() => api.turnOffAccess(password, code).then(done('Remote access is off.'), onError)}>Turn remote access off</button>
+              <Button variant="outline" onClick={() => void api.signOutEveryone().catch(onError)}>Sign out everywhere</Button>
+              <Button variant="outline" disabled={needsPassword} onClick={() => api.turnOffAccess(password, code).then(done('Remote access is off.'), onError)}>Turn remote access off</Button>
             </div>
           </>
         )}
         {note && <p className="small" role="status">{note}</p>}
       </div>
-    </details>
+    </Details>
   );
 }

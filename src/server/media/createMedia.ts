@@ -49,6 +49,10 @@ export interface Assistant {
   /** Ask for reference pictures first, and how to stop asking. */
   asksReference?: boolean;
   stopAsking?: () => void;
+  /** The model that the user picked in the menu. */
+  picked?: MediaModel;
+  /** The skill for pictures or videos that fits a wish. */
+  guideFor?: (kind: MediaKind, wish: string) => { name: string; text: string } | undefined;
 }
 
 const DECIDE = 'You decide';
@@ -80,7 +84,7 @@ async function findReferences(chatId: string, run: Run, { attached = [], last, a
 }
 
 /** Works out what the user means. Without the reader, their own words are used. */
-async function understand(kind: MediaKind, wish: string, references: number, run: Run, { interpreter }: Assistant): Promise<string> {
+async function understand(kind: MediaKind, wish: string, references: number, run: Run, { interpreter, guideFor }: Assistant): Promise<string> {
   if (!interpreter?.isAvailable) return wish;
   run.emit({ type: 'progress', text: 'Reading your description' });
   try {
@@ -88,8 +92,9 @@ async function understand(kind: MediaKind, wish: string, references: number, run
       const answer = await run.ask(question, wish, [...options.map((option) => ({ value: option, label: option })), { value: DECIDE, label: 'You decide' }]);
       return answer === DECIDE ? undefined : answer;
     };
-    const { meaning, prompt } = await interpreter.describe(kind, wish, references, ask, run.abort.signal);
-    run.emit({ type: 'notice', text: `Understood: ${meaning}`, details: prompt });
+    const guide = references === 0 ? guideFor?.(kind, wish) : undefined;
+    const { meaning, prompt } = await interpreter.describe(kind, wish, references, ask, run.abort.signal, guide?.text);
+    run.emit({ type: 'notice', text: `Understood: ${meaning}${guide ? ` (with the skill "${guide.name}")` : ''}`, details: prompt });
     return prompt;
   } catch (error) {
     run.abort.signal.throwIfAborted();
@@ -134,7 +139,9 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   let choice: string | undefined;
   if (kind === 'video') {
     const options = SOUND.filter((o) => isModelInstalled(o.model));
-    choice = await run.ask('Do you want sound in this video?', prompt, [...options, { value: 'cancel', label: 'Cancel' }]);
+    // The choice in the menu says it already.
+    const chosen = options.find((o) => o.model === assistant.picked && o.value !== 'both');
+    choice = chosen?.value ?? (await run.ask('Do you want sound in this video?', prompt, [...options, { value: 'cancel', label: 'Cancel' }]));
     const picked = options.find((o) => o.value === choice);
     if (!picked) {
       run.emit({ type: 'notice', text: 'No video was made.' });

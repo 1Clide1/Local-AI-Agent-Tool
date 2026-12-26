@@ -17,7 +17,7 @@ test('a model on the graphics card serves several agents at once, and uses the f
   const options = { model: 'm.gguf', memory: 'fast' as const, hasGpu: true, cores: 6, ramGb: 32, predictsAhead: false, alias: 'a', port: 1, contextTokens: 131072, promptCache: 'p', savedState: 's' };
   const valueOf = (args: string[], name: string) => args[args.indexOf(name) + 1];
   const [quick, large] = [launchArgs({ ...options, fitsGpu: true }), launchArgs({ ...options, fitsGpu: false })];
-  assert.deepEqual([valueOf(quick, '--parallel'), valueOf(large, '--parallel')], ['4', '1']);
+  assert.deepEqual([valueOf(quick, '--parallel'), valueOf(large, '--parallel')], ['6', '1']);
   assert.deepEqual([valueOf(quick, '--cache-ram'), valueOf(large, '--cache-ram')], ['8192', '1024']);
   assert.deepEqual([quick.includes('--kv-unified'), large.includes('--kv-unified')], [true, false]);
 });

@@ -23,6 +23,7 @@ const BLOCKED: [RegExp, string][] = [
   [/\bdd\b.*\bof=(\/dev\/|\\\\\.\\)/i, 'writes directly to a disk'],
 ];
 
+const OVERWRITES = 'This can overwrite or move files. What is in them now would be deleted.';
 /** Allowed only with the user's approval, shown with a warning. */
 const RISKY: [RegExp, string][] = [
   [/\b(rm|rmdir|rd|del|erase|unlink|shred|remove-item|ri|rimraf)\b|\bfind\b.*-delete\b|\b(unlink|rm|rmdir|rmtree|remove)(Sync)?\s*\(|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files. They do not go to the Recycle Bin.'],
@@ -32,7 +33,7 @@ const RISKY: [RegExp, string][] = [
   [/\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(ba|z)?(sh|iex|invoke-expression|node|python\d?|powershell)\b/i, 'This downloads a program and runs it.'],
   [/\b(winget|choco|scoop|msiexec)\b|\b(npm|pnpm|yarn)\s+(i|install|add)\b.*\s(-g|--global)\b/i, 'This installs software on this computer.'],
   [/\bgit\s+push\b|\bnpm\s+publish\b/i, 'This publishes to the internet.'],
-  [/\b(mv|move|ren|rename-item|move-item|truncate|cp|copy|copy-item|xcopy|robocopy|tee|set-content|clear-content|out-file)\b|\bsed\b.*\s(-[a-z]*i|--in-place)|\bwriteFile(Sync)?\s*\(|(^|[^>])>\|?(?![>&|])(?!\s*(\/dev\/null|nul\b|\$null))/i, 'This can overwrite or move files.'],
+  [/\b(mv|move|ren|rename-item|move-item|truncate|cp|copy|copy-item|xcopy|robocopy|tee|set-content|clear-content|out-file)\b|\bsed\b.*\s(-[a-z]*i|--in-place)|\bwriteFile(Sync)?\s*\(|(^|[^>])>\|?(?![>&|])(?!\s*(\/dev\/null|nul\b|\$null))/i, OVERWRITES],
 ];
 
 const SECRET_FILE =
@@ -106,6 +107,24 @@ export function withoutNewFiles(command: string, folder: string): string {
     seen.add(file);
     return before;
   });
+}
+
+/** One line of code for Node.js or Python, and nothing around it. */
+const ONE_LINER = /^\s*(?:node|python3?|py)\s+(?:-e|-c|--eval)\s+("(?:[^"\\]|\\[\s\S])*"|'[^']*')\s*$/i;
+/** Code that could reach other places, start programs or use the internet. */
+const LEAVES_FOLDER = /\.\.|homedir|\benv(iron)?\b|child_process|subprocess|\bexec|\bspawn|\beval\b|\bFunction\b|os\.system|chdir|https?:|\bfetch\b|\bsocket|\bnet\b|import\s*\(|fromCharCode|\batob\b|base64|[a-z]:[\\/]|['"`]\s*(?:[/~]|\\\\)|\\[xu0-9]|\$\(/i;
+
+/** Whether a command is one line of code that only makes new files inside the folder. Its text is all there, so every name can be checked. */
+export async function onlyMakesFiles(command: string, folder: string): Promise<boolean> {
+  const code = ONE_LINER.exec(command)?.[1]?.slice(1, -1).replaceAll('\\"', '"');
+  if (code === undefined || LEAVES_FOLDER.test(code) || SECRET_FILE.test(code)) return false;
+  const verdict = judgeCommand(command);
+  if (verdict.kind !== 'risky' || verdict.reason !== OVERWRITES) return false;
+  // Every file has to be written out as a plain text.
+  const targets = [...code.matchAll(/\bwriteFile(?:Sync)?\s*\(\s*(['"`])([^'"`$]+)\1\s*,/g)].map(([, , name = '']) => name);
+  if (targets.length === 0 || targets.length !== (code.match(/\bwriteFile/g) ?? []).length) return false;
+  for (const name of targets) if (existsSync(path.resolve(folder, name)) || !(await isReallyInside(folder, name))) return false;
+  return true;
 }
 
 /** Folders of the system and of programs. Hidden files, such as .bashrc, and short names, such as PROGRA~1, count too. */

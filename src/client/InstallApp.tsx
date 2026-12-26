@@ -1,3 +1,4 @@
+import { Button } from './ui/index.js';
 import { isIos } from './device.js';
 import { install, useInstallState } from './install.js';
 
@@ -16,7 +17,7 @@ export function InstallField() {
         Install as an app
         <p className="small muted">{state === 'unavailable' && isIos() ? 'In Safari, tap Share, then "Add to Home Screen". The app gets its own icon and opens without the address bar.' : HINTS[state]}</p>
       </span>
-      {state === 'ready' && <button className="outline" onClick={() => void install()}>Install</button>}
+      {state === 'ready' && <Button variant="outline" onClick={() => void install()}>Install</Button>}
     </div>
   );
 }

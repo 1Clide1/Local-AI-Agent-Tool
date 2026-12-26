@@ -2,6 +2,16 @@ export type MediaKind = 'image' | 'video';
 /** The programs that can use the graphics card. Only one runs at a time, because they do not fit together. */
 export type EngineId = 'chat' | MediaKind;
 
+export type MediaModelId = 'image' | 'reference' | 'silentVideo' | 'soundVideo';
+/** A model for pictures or videos in the menu of the chat. */
+export interface MediaChoice {
+  id: Exclude<MediaModelId, 'reference'>;
+  kind: MediaKind;
+  name: string;
+  /** What it is good for, and how long it takes. */
+  detail: string;
+}
+
 export type Shape = 'square' | 'wide' | 'tall';
 
 /** What the user chose for each media engine. Kept while another engine runs. */

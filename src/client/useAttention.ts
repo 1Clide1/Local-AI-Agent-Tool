@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { notify } from './notifications.js';
+import { callForAnswer, isAway, notify } from './notifications.js';
 
 const TITLE = 'Local AI Agent';
 
@@ -10,9 +10,8 @@ export function useAttention(needsAnswer: boolean, working: boolean): void {
   }, [needsAnswer, working]);
   const wasWorking = useRef(false);
   useEffect(() => {
-    const isAway = document.hidden || !document.hasFocus();
-    if (isAway && needsAnswer) void notify('Your approval is needed', 'Open the app to allow or refuse an action. The work waits for you.').catch(() => undefined);
-    else if (isAway && wasWorking.current && !working) void notify('Finished', 'The model has finished its work.').catch(() => undefined);
+    if (needsAnswer) void callForAnswer().catch(() => undefined);
+    else if (isAway() && wasWorking.current && !working) void notify('Finished', 'The model has finished its work.').catch(() => undefined);
     wasWorking.current = working;
   }, [needsAnswer, working]);
 }

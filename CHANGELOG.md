@@ -3,6 +3,79 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.3.0 - 2026-12-25
+
+### New
+- One prompt for the whole team: the main agent hands out the parts by itself, goes on with its own, looks how far everybody is, corrects a sub-agent while
+  it works, and stops it. Up to 5 sub-agents work at the same time, 2 by default.
+- Sub-agents know who does what and hear what the others did. Every file belongs to one of them, and the others cannot change it. A part that needs
+  another one waits for it. For websites, each has a tab of its own in the same window.
+- An overview shows the team, explains in short sentences what happens, and reads it aloud if you like.
+- You can write or say something while the agents work. The main agent can ask a question with answers to click, and decides itself after two minutes.
+- Agents work like a conversation: they say what they understood, show their steps, answer, and ask for your next request in words that fit.
+- Where a website needs a person, the agents stop, say what to do and wait until you write or say that you are done. They cannot touch a login. When you
+  use their window, they stop too.
+- Agents follow live numbers in lists on a page and calculate who moved the most. The result comes with graphs.
+- Agents save entries of websites, such as products or quotes, to a file for spreadsheets or programs, without writing a program first.
+- Trending and new crypto coins with market caps and price changes from the open data of DEX Screener, without a login.
+- The agents have a model of their own. If it hangs, goes in circles or needs more than 10 minutes, it gets a hint, and then a more reliable one takes over.
+- Chat and Agents both use skills from GitHub. Each skill is for text, pictures or video, and skills for pictures shape the descriptions for those models.
+- A new chat or goal knows earlier work from Chat and Agents, if it clearly belongs to it and saves time.
+- The main agent answers first: what it understood, and in which folder it works. It answers at once when you say something meanwhile, and ends with the
+  result, the files and their folder.
+- Agents go to a folder that you name, such as "top 10 money" for top-10-money, and prove it with what is in it. No model has to be loaded for that.
+- Critical actions show a warning of their own above the question. It says what could happen, and is read aloud if you like.
+- The Chat looks at its own work once more, and goes on by itself if a part of your request is missing.
+- Rules in the memory: they always apply, in Chat and for all agents, or only in one project. Say "from now on ...", or add them in Settings.
+- The page starts quicker on phones and weak computers, and works better with a keyboard and a screen reader.
+- Chat and Agents understand unclear prompts better: typos, wrongly heard words and "the same, but shorter".
+- Chat and Agents show whose turn it is: loading, answering, checking, waiting for you or finished, with the time that the model worked.
+- Phones show a small hint about silent mode on the message box while reading aloud is on. It can be dragged, and stays away once it is closed.
+- Move models to any drive or folder, add folders that the app always reads, and delete models into the recycle bin of the computer. Chat and Agents do it when you ask, and also find and download models.
+- The list of models shows the model ID on Hugging Face that a download came from.
+- Models that are too weak for agents cannot be chosen there.
+- Models for pictures and videos can be chosen in the menu of the Chat, below those for text.
+- The menu rates every model with colours: accuracy, speed in tok/s, possible sub-agents and RAM usage. It also says whether the model can use tools and skills.
+- By itself, the app only chooses models that leave 5 GB of RAM free. You set the most sub-agents on the page for agents.
+- Goals with several parts are split by the app itself, so that sub-agents really build them at the same time.
+- The second look at a goal reads the finished files, and no longer rejects work that is right.
+- New icons: Heroicons on computers and Material icons on phones.
+- Choose the design for the computer in Settings, like a character in a game: neobrutalism, Y2K with chrome and gel buttons, soft purple or the terminal. Click the arrows or use the arrow keys.
+- A look for every device: neobrutalism on computers, glass on iPhone and iPad, and the style of a Galaxy phone on Android. Built with Chakra UI, so that every page is consistent.
+- Reading aloud pauses like a person, says files and signs in words, and says nothing twice.
+- A question plays a sound when you are in another tab or program.
+- "Yes", "no" and "done" also work in text or by voice. Critical actions need a click.
+- A button copies a prompt, in the chat and in the history.
+- Goals wait in line while the agents work, and start one after another.
+- The speed of the model while it writes, with average, highest value and a curve. Settings takes a wish for more tokens per second.
+- The app offers a QR code for your phone after the first request, and always in Settings. It signs the phone in, and a password is a choice.
+- A cursor with a trail of its own in the dark, light and terminal theme, light that follows the mouse, and livelier greetings, trees and buttons.
+  Settings turns the cursor effects off.
+
+### Changed
+- The quickest model with a large context is the default in Chat. Agents start with the one that did what was asked most often, in tests and on your computer.
+- A kind of action stays allowed for the agents once you said yes three times.
+- The menu for models says below each how it performs here. For agents, the most reliable comes first, with its results.
+- Replacing a file counts as deleting it: it always asks with a warning.
+- Agents take short breaks on long jobs, and models leave 25 percent of the graphics memory free.
+- Agents browse about twice as fast: they do several steps at once and only read what changed on the page.
+- Agents use Chrome, and no longer Edge.
+- With a model that shares the RAM, the main agent works alone, because sub-agents could only take turns.
+- Agents know which programs this computer has, and no longer try to use missing ones.
+- Models that share the RAM, such as Qwen 4, start with a context of 64K instead of 128K, which is quicker. The slider still offers more.
+- The terminal theme is in Settings now and covers the whole app.
+- Settings and the other pages open like a sheet, their parts follow one after another, and buttons and fields light up under the mouse.
+- The intro takes 3 seconds and only shows the logo.
+- Colours are easier to read in every theme.
+- On a phone in landscape, the menu scrolls, so the history can be reached.
+
+### Fixed
+- Agents that repeat the same step are stopped after a few times, and tell you or hand over to a more capable model.
+- "Read aloud" in Agents speaks at once and follows every step, also on an iPhone with the silent switch on.
+- The window for choosing a folder opens in front.
+- Agents that write at the same time no longer make the app believe that a model is slow.
+- The second look no longer rejects a right result because of the way there.
+
 ## 1.2.0 - 2026-12-25
 
 ### New

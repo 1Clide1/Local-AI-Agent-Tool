@@ -1,4 +1,4 @@
-import type { EngineId } from '../shared/media.js';
+import type { EngineId, MediaChoice } from '../shared/media.js';
 import { newId } from './newId.js';
 import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, SuggestedModel } from '../shared/types.js';
 import { must } from '../shared/must.js';
@@ -49,8 +49,16 @@ async function readLines(response: Response, onLine: (value: unknown) => void, o
   }
 }
 
+export interface LoginState {
+  isSignedIn: boolean;
+  needsCode: boolean;
+  hasPassword: boolean;
+}
+
 export const api = {
-  loginState: () => json<{ isSignedIn: boolean; needsCode: boolean }>('GET', '/api/login'),
+  loginState: () => json<LoginState>('GET', '/api/login'),
+  signInWithKey: (key: string) => request('POST', '/api/login/key', { key }),
+  phoneKey: () => json<{ key?: string }>('POST', '/api/access/phone-key'),
   signIn: (password: string, code: string) => request('POST', '/api/login', { password, code }),
   access: () => json<Access>('GET', '/api/access'),
   setPassword: (password: string, code: string, next: string) => json<Access>('POST', '/api/access/password', { password, code, next }),
@@ -93,6 +101,7 @@ export const api = {
   addPush: (endpoint: string) => request('POST', '/api/push', { endpoint }),
   removePush: (endpoint: string) => request('DELETE', '/api/push', { endpoint }),
   memory: () => json<MemoryInfo>('GET', '/api/memory'),
+  addRule: (text: string) => json<MemoryInfo>('POST', '/api/memory', { text }),
   forget: (id: string) => json<MemoryInfo>('DELETE', `/api/memory/${id}`),
   forgetEverything: () => json<MemoryInfo>('DELETE', '/api/memory'),
   speak: async (text: string, voice: VoiceKind) => (await request('POST', '/api/speak', { text, voice })).arrayBuffer(),
@@ -102,11 +111,11 @@ export const api = {
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
-  searchModels: (description: string) => json<{ models: SuggestedModel[]; reason?: string }>('GET', `/api/models/search?q=${encodeURIComponent(description)}`),
+  searchModels: (description: string, atLeast = 0) => json<{ models: SuggestedModel[]; reason?: string }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&atLeast=${atLeast}`),
   downloadModel: (repo: string, file: string) => request('POST', '/api/models/download', { repo, file }),
   install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
   startModel: (id: string) => request('POST', '/api/model/start', { id }),
-  switchEngine: (id: EngineId) => request('POST', '/api/engine', { id }),
+  switchEngine: (id: EngineId, model?: MediaChoice['id']) => request('POST', '/api/engine', { id, ...(model ? { model } : {}) }),
   openCreationsFolder: () => request('POST', '/api/creations/open-folder'),
   saveCreation: (chatId: string, name: string, save: boolean) =>
     request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}`, { save }),
@@ -124,8 +133,12 @@ export const api = {
   shutDown: () => request('POST', '/api/shut-down'),
   openAppWindow: () => request('POST', '/api/app-window'),
   openModelsFolder: () => request('POST', '/api/models/open-folder'),
-  deleteModel: (id: string) => request('DELETE', `/api/models/${encodeURIComponent(id)}`),
-  moveModel: (id: string, root: string) => request('POST', `/api/models/${encodeURIComponent(id)}/move`, { root }),
+  /** To the recycle bin of the device, or for good. */
+  deleteModel: (id: string, isForGood = false) => json<{ isDone: boolean; reason?: string }>('DELETE', `/api/models/${encodeURIComponent(id)}${isForGood ? '?forever=yes' : ''}`),
+  addModelsFolder: (folder: string) => request('POST', '/api/models/folders', { folder }),
+  removeModelsFolder: (folder: string) => request('DELETE', '/api/models/folders', { folder }),
+  /** To a drive, or into any folder. */
+  moveModel: (id: string, place: string) => json<{ folder: string }>('POST', `/api/models/${encodeURIComponent(id)}/move`, { place }),
   cancelDownload: () => request('POST', '/api/models/cancel-download'),
   stopModel: () => request('POST', '/api/model/stop'),
   saveSettings: (settings: Partial<Settings>) => json<Settings>('PUT', '/api/settings', settings),

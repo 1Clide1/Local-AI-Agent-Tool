@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Progress } from './ui/index.js';
 import { Dots } from './Dots.js';
 
 const WORD_MS = 4000;
@@ -36,7 +37,7 @@ export function Loader({ words, label, detail, large, share }: Props) {
         <span className="shimmer">{word}…</span>
         <span className="muted small"> ({Math.floor(passed / 1000)}s{detail && ` · ${detail}`})</span>
       </span>
-      {share !== undefined && <progress value={share} max={1} aria-label={label} />}
+      {share !== undefined && <Progress value={share} max={1} aria-label={label} />}
     </div>
   );
 }

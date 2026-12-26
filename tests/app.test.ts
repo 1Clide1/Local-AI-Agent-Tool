@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile, realpath } from 'node:fs/promises';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -51,6 +51,7 @@ before(async () => {
     login: new Login(path.join(dir, 'login.json')),
     memory: new Memory(path.join(dir, 'memory.json')),
     engines: new Engines(llama, new MediaServer(), async () => [], loadSettings),
+    findModels: async () => [],
     shutDown: () => { shutDowns++; },
     answer: async (chat, prompt, run) => {
       chat.sessionId = 'session-1';
@@ -250,7 +251,7 @@ test('lists models with their size and drive', async () => {
   await writeFile(file, Buffer.alloc(1024));
   const { models, drives } = await listAllModels([{ id: 'model', parts: [file], isShared: false }]);
   const listed = must(models.find((m) => m.name === 'model'), 'model');
-  assert.deepEqual(listed, { id: 'chat:model', name: 'model', use: 'Chat', kind: 'chat', isShared: false, sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root });
+  assert.deepEqual(listed, { id: 'chat:model', name: 'model', use: 'Chat', kind: 'chat', isShared: false, sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root, folder: await realpath(folder) });
   assert.ok(must(drives.find((d) => d.root === listed.drive), 'drive').freeGb > 0);
 });
 
@@ -290,4 +291,22 @@ test('refuses skills from anywhere but GitHub, and unknown ones', async () => {
   const removed = await fetch(`${base}/api/skills/${encodeURIComponent('../chats')}`, { method: 'DELETE', headers });
   assert.ok(removed.status >= 400);
   assert.ok(existsSync(path.join(dir, 'chats')));
+});
+
+test('agents go to a folder at once, prove it and ask for the next request, without loading a model', async () => {
+  const post = async (url: string, body: unknown) => fetch(`${base}${url}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const said = (chat: Chat) => chat.messages.map(({ parts }) => parts.map((part) => (part.type === 'text' ? part.text : '')).join('')).at(-1) ?? '';
+  const [docs, tests] = [path.resolve('docs'), path.resolve('tests')];
+  const started = (await (await post('/api/agents', { goal: `go to ${docs}`, folder })).json()) as Chat;
+  assert.deepEqual([started.folder, started.mission?.state], [docs, 'done']);
+  assert.ok(said(started).includes(docs) && said(started).includes('SPEC.md'));
+  assert.match(started.mission?.followUp ?? '', /\?$/);
+  // And again, for as long as the user likes.
+  assert.equal((await post(`/api/agents/${started.id}/messages`, { text: `now go to ${tests} and prove it` })).status, 202);
+  const next = (await (await fetch(`${base}/api/chats/${started.id}`, { headers })).json()) as Chat;
+  assert.deepEqual([next.folder, next.mission?.state, next.messages.length], [tests, 'done', 4]);
+  assert.ok(said(next).includes('app.test.ts'));
+  await post(`/api/agents/${started.id}/messages`, { text: 'go to the folder qzx-nowhere' });
+  const lost = (await (await fetch(`${base}/api/chats/${started.id}`, { headers })).json()) as Chat;
+  assert.deepEqual([lost.folder, lost.mission?.state], [tests, 'needs-you']);
 });

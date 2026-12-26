@@ -1,13 +1,15 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { Button } from './ui/index.js';
 import { deviceName } from './device.js';
+import { whenQuiet } from './later.js';
 import { MOTIONS, motionAfter } from './calmMotions.js';
 import { TERMINAL_MOTIONS } from './terminalMotions.js';
 import { minutesUsed } from './usageTime.js';
 import { dayPart, holidayOn, timeLine, type DayPart } from '../shared/greeting.js';
 
-const HolidayScene = lazy(() => import('./HolidayScene.js'));
-const CalmScene = lazy(() => import('./CalmScene.js'));
-const TerminalScene = lazy(() => import('./TerminalScene.js'));
+const HolidayScene = lazy(() => whenQuiet().then(() => import('./HolidayScene.js')));
+const CalmScene = lazy(() => whenQuiet().then(() => import('./CalmScene.js')));
+const TerminalScene = lazy(() => whenQuiet().then(() => import('./TerminalScene.js')));
 const TEXT: Record<DayPart, string> = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Hello, night owl' };
 
 interface Props {
@@ -17,6 +19,15 @@ interface Props {
   isTerminal: boolean;
   fps: number;
   onSetFps: (fps: number) => void;
+}
+
+/** The words rise one after another, and then a light passes over them. In the terminal theme they are typed. */
+function GreetingWords({ text }: { text: string }) {
+  return (
+    <h1 className="words" aria-label={text} style={{ '--signs': text.length } as CSSProperties}>
+      {text.split(' ').map((word, i) => <span key={i} aria-hidden="true" style={{ '--i': i } as CSSProperties}>{word}</span>)}
+    </h1>
+  );
 }
 
 const KEEP = 'keep-frame-rate';
@@ -55,12 +66,12 @@ export function Greeting({ isAnimated, isTerminal, fps, onSetFps }: Props) {
             <b>The animation is slowing this computer down</b>
             <span className="small muted">At 30 pictures per second it needs half the work. You can change this in Settings.</span>
           </span>
-          <button className="primary" onClick={() => { setSlow(false); onSetFps(30); }}>Use 30 fps</button>
-          <button className="outline" onClick={() => { localStorage.setItem(KEEP, 'yes'); setSlow(false); }}>Keep it</button>
+          <Button variant="primary" onClick={() => { setSlow(false); onSetFps(30); }}>Use 30 fps</Button>
+          <Button variant="outline" onClick={() => { localStorage.setItem(KEEP, 'yes'); setSlow(false); }}>Keep it</Button>
         </div>
       )}
       <p className="muted hello">{holiday ? TEXT[part] : 'Welcome'}</p>
-      <h1>{holiday?.greeting ?? TEXT[part]}</h1>
+      <GreetingWords key={holiday?.greeting ?? part} text={holiday?.greeting ?? TEXT[part]} />
       <p className="time-line">{device && `Hello from your ${device}! `}{timeLine(now)}</p>
     </>
   );

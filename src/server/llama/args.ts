@@ -1,3 +1,6 @@
+import { MAX_HELPERS } from '../../shared/agents.js';
+import { USUAL_RAM_GB, freeLimit } from '../../shared/load.js';
+
 /** How a model that is too big for the graphics card is kept in RAM. */
 export type MemoryMode = 'fast' | 'light';
 
@@ -9,6 +12,8 @@ export interface LaunchOptions {
   fitsGpu: boolean;
   /** There is a graphics card for the engine to use. */
   hasGpu: boolean;
+  /** Memory of the graphics card, if it is known. */
+  gpuGb?: number;
   /** Physical cores of the processor. */
   cores: number;
   ramGb: number;
@@ -29,11 +34,16 @@ export interface LaunchOptions {
   template?: string;
 }
 
+/** The app leaves the rest of the memory of the graphics card to the system and other programs, so that the computer stays usable. */
+export const MOST_USED = 0.75;
+
 /** The main agent and its sub-agents. */
-export const AT_ONCE = 4;
+export const AT_ONCE = MAX_HELPERS + 1;
 const isShared = (fitsGpu: boolean, hasGpu: boolean): boolean => fitsGpu && hasGpu;
+/** RAM of the engine itself, without processed prompts. */
+const ENGINE_GB = 3;
 /** With the model on the graphics card, the RAM is free to keep the conversations of many chats and agents ready. */
-const cacheMb = (isRamFree: boolean, ramGb: number): string => (ramGb < SMALL_RAM_GB ? '256' : isRamFree ? String(Math.round(ramGb / 4) * 1024) : '1024');
+const cacheMb = (isRamFree: boolean, ramGb: number): string => (ramGb < SMALL_RAM_GB ? '256' : isRamFree ? String(Math.max(1, Math.min(Math.round(ramGb / 4), Math.floor(ramGb - USUAL_RAM_GB - freeLimit(ramGb) - ENGINE_GB))) * 1024) : '1024');
 
 const MAX_THREADS = 6;
 const SMALL_RAM_GB = 12;
@@ -43,7 +53,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramGb, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, gpuGb = 0, cores, ramGb, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template }: LaunchOptions): string[] {
   return [
     '--model', model,
     '--alias', alias,
@@ -53,13 +63,14 @@ export function launchArgs({ model, vision, memory, fitsGpu, hasGpu, cores, ramG
     // Halves the memory the conversation takes, which leaves more GPU room for the model.
     '--cache-type-k', 'q8_0',
     '--cache-type-v', 'q8_0',
-    // Models that share RAM write one answer at a time, because more would only split the same speed. On the graphics card, the main
-    // agent and three sub-agents write 249 tokens per second together, and one alone 87. They share the memory for conversations.
+    // Models that share RAM write one answer at a time, because more would only split the same speed. On the graphics card, six
+    // agents write 196 tokens per second together, and one alone 75. They share the memory for conversations.
     '--parallel', isShared(fitsGpu, hasGpu) ? String(AT_ONCE) : '1',
     ...(isShared(fitsGpu, hasGpu) ? ['--kv-unified'] : []),
     '--fit', 'on',
-    // Graphics memory left free, for Windows and the browser. Models in RAM gain speed from every bit of it.
-    '--fit-target', String((fitsGpu ? 768 : 512) + Math.ceil(reservedGb * 1024)),
+    // Graphics memory left free. A model that shares the RAM would otherwise fill the card completely. For one that fits, the size of the
+    // context keeps it below the limit, and a larger reserve could push a part of the model off the card.
+    '--fit-target', String((fitsGpu ? 768 : Math.max(512, Math.round(gpuGb * (1 - MOST_USED) * 1024))) + Math.ceil(reservedGb * 1024)),
     // Writing is limited by memory speed, so extra threads slow it down.
     '--threads', String(Math.min(cores, MAX_THREADS)),
     ...(fitsGpu ? ['--batch-size', '2048', '--ubatch-size', '2048'] : []),

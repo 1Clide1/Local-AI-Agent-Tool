@@ -1,10 +1,15 @@
+import path from 'node:path';
 import type { Express } from 'express';
 import { z } from 'zod';
-import type { Mission } from '../../shared/agents.js';
+import { nextGoal, type Mission } from '../../shared/agents.js';
 import type { Chat } from '../../shared/types.js';
 import type { ActionLog } from '../actionLog.js';
 import { assertHarmless, type Missions } from '../agents/missions.js';
+import { answerFor, isDefaultPlace, placeFor, proofOf } from '../agents/goTo.js';
+import { followUp as askNext, keepAnswer } from '../agents/talk.js';
 import { UndoPoints } from '../agents/undo.js';
+import type { WaitingLine } from '../agents/waitingLine.js';
+import type { LlamaServer } from '../llama/llamaServer.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import { HttpError } from '../httpError.js';
 
@@ -14,15 +19,56 @@ interface Options {
   log: ActionLog;
   findChat: (id: unknown) => Promise<Chat>;
   checkFolder: (folder: string) => Promise<string>;
-  /** Throws if the model is not ready or busy. */
-  requireFreeModel: () => void;
+  line: WaitingLine;
+  llama: LlamaServer;
+  /** Loads the model of the agents ahead, because the next request will need it. */
+  prepare: () => void;
+  /** The model for this goal runs already. */
+  hasModel: (mission?: Mission) => Promise<boolean>;
+  /** Neither a chat nor other agents use the graphics card. */
+  isIdle: () => boolean;
 }
 
 const KEEP_ALIVE_MS = 25_000;
 const goal = z.string().trim().min(1).max(20_000);
 
 /** Agents mode: starting work, watching it, and going back to before it. */
-export function addAgentRoutes(app: Express, { chats, missions, log, findChat, checkFolder, requireFreeModel }: Options): void {
+export function addAgentRoutes(app: Express, { chats, missions, log, line, findChat, checkFolder, isIdle, hasModel, llama, prepare }: Options): void {
+  /** Starts at once, or as soon as the model is loaded and free. The page shows meanwhile what it waits for. */
+  const begin = async (chat: Chat & { mission: Mission }, text: string): Promise<void> => {
+    const isNext = isIdle() && line.length === 0;
+    if (isNext && (await hasModel(chat.mission))) {
+      missions.start(chat, text);
+      return;
+    }
+    Object.assign(chat.mission, { state: 'waiting', note: isNext ? `Got it: "${text.slice(0, 200)}"\n\nThe model is being loaded, which can take up to a minute. Then I start.` : undefined, next: undefined, followUp: undefined });
+    await chats.save(chat);
+    line.add(chat.id, text);
+    void line.next();
+  };
+  /** Goes to the folder that the user names. Returns true if that was all, so that no model has to be loaded for it. */
+  const go = async (chat: Chat & { mission: Mission }, text: string, isNew: boolean, isOpen: boolean): Promise<boolean> => {
+    const place = await placeFor(text, chat.folder, isNew && isDefaultPlace(chat.folder));
+    if (!place) return false;
+    if (place.kind === 'go') {
+      if (path.resolve(place.folder) !== path.resolve(chat.folder)) Object.assign(chat, { folder: place.folder, sessionId: undefined });
+      // The goal before is still open, so it goes on there.
+      if (!place.isAll || isOpen) {
+        chat.mission.proof = await proofOf(place.folder);
+        return false;
+      }
+    }
+    const { answer, followUp: usual, next } = await answerFor(place, text);
+    // The facts come from the disk, and the words from the model if it runs.
+    const isReady = isIdle() && (await hasModel());
+    const followUp = isReady ? await askNext(llama, { goal: text, note: answer, messages: chat.messages }, AbortSignal.timeout(8_000), usual) : usual;
+    chat.messages.push({ role: 'user', parts: [{ type: 'text', text }] }, { role: 'assistant', parts: [{ type: 'text', text: answer }] });
+    Object.assign(chat.mission, { state: place.kind === 'go' ? 'done' : 'needs-you', note: undefined, followUp, next, ...(isOpen ? {} : { isClaimed: true }) });
+    chat.updatedAt = Date.now();
+    await chats.save(chat);
+    if (!isReady && isIdle()) prepare();
+    return true;
+  };
   const findMission = async (id: unknown): Promise<Chat & { mission: Mission }> => {
     const chat = await findChat(id);
     if (!chat.mission) throw new HttpError(404, 'Mission not found');
@@ -33,22 +79,27 @@ export function addAgentRoutes(app: Express, { chats, missions, log, findChat, c
     const input = z.object({ goal, folder: z.string().min(1), check: z.string().trim().max(500).default('') }).parse(req.body);
     if (input.check) assertHarmless(input.check);
     const folder = await checkFolder(input.folder);
-    requireFreeModel();
-    const chat = await chats.create(folder);
-    chat.title = input.goal.replace(/\s+/g, ' ').slice(0, 60);
-    chat.mission = { goal: input.goal, state: 'working', round: 0, ...(input.check ? { check: input.check } : {}) };
+    const mission: Mission = { goal: input.goal, state: 'working', round: 0, ...(input.check ? { check: input.check } : {}) };
+    const chat = Object.assign(await chats.create(folder), { title: input.goal.replace(/\s+/g, ' ').slice(0, 60), mission });
     await chats.save(chat);
-    requireFreeModel(); // creating it took a moment
-    missions.start(chat, input.goal);
+    if (!(await go(chat, input.goal, true, false))) await begin(chat, input.goal);
     res.status(201).json(chat);
   });
 
-  /** Goes on, with a correction or an answer of the user. */
+  /** Goes on, with a correction or an answer of the user. Agents that work right now hear it after their next step. */
   app.post('/api/agents/:id/messages', async (req, res) => {
     const { text } = z.object({ text: goal }).parse(req.body);
-    const chat = await findMission(req.params.id);
-    requireFreeModel();
-    missions.start(chat, text);
+    if (missions.activeId === req.params.id) {
+      const { folder } = await findChat(req.params.id);
+      const place = await placeFor(text, folder, false);
+      missions.say(text, place?.kind === 'go' ? place.folder : undefined);
+      res.status(202).end();
+      return;
+    }
+    const found = await findMission(req.params.id);
+    keepAnswer(found);
+    const chat = { ...found, mission: nextGoal(found.mission, text) };
+    if (!(await go(chat, text, false, chat.mission === found.mission && chat.messages.length > 0))) await begin(chat, text);
     res.status(202).end();
   });
 

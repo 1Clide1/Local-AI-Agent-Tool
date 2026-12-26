@@ -29,12 +29,20 @@ export function bestOf(models: Facts[]): { quickest?: string; best?: string } {
   return { ...(quickest ? { quickest } : {}), ...(best && best !== quickest ? { best } : {}) };
 }
 
-/** A default model should keep up with reading, and remember a long chat. */
-const COMFORTABLE_TOKENS = 50;
+/** A default model should remember a long chat. */
 const LARGE_CONTEXT = 65_536;
-/** Slower than that is no default, and this slow only with a very large context in return. */
+/** Slower than that is no default. */
 const LEAST_TOKENS = 40;
-const VERY_LARGE_CONTEXT = 131_072;
+/** Quicker than that makes no difference for somebody who reads along. */
+const QUICK_TOKENS = 80;
+
+/** Speeds to choose from. Zero means no wish. */
+export const SPEED_WISHES = [0, 50, 80, 100, 150] as const;
+
+/** The most capable model that reaches a speed. */
+export function modelForSpeed<T extends Pick<ModelInfo, 'sizeGb' | 'tokensPerSecond'>>(models: T[], wish: number): T | undefined {
+  return models.filter((m) => m.tokensPerSecond >= wish).toSorted((a, b) => b.sizeGb - a.sizeGb)[0];
+}
 
 interface Candidate {
   id: string;
@@ -44,24 +52,32 @@ interface Candidate {
 }
 
 /**
- * The model to start with until the user picks one: the most capable that is quick and has a large context, or else one that is
- * a bit slower and remembers even more. If there is none, the quickest.
+ * The model to start with until the user picks one: the quickest that remembers a long chat. Where several are quick enough, the most
+ * capable of them. A wish of the user comes before all of that.
  */
-export function defaultModel<T extends Candidate>(models: T[]): T | undefined {
-  const byPower = models.toSorted((a, b) => b.sizeGb - a.sizeGb);
-  return byPower.find((m) => m.tokensPerSecond >= COMFORTABLE_TOKENS && m.context >= LARGE_CONTEXT)
-    ?? byPower.find((m) => m.tokensPerSecond >= LEAST_TOKENS && m.context >= VERY_LARGE_CONTEXT)
-    ?? models.toSorted((a, b) => b.tokensPerSecond - a.tokensPerSecond)[0];
+export function defaultModel<T extends Candidate>(models: T[], wish = 0): T | undefined {
+  const wished = wish > 0 ? modelForSpeed(models, wish) : undefined;
+  if (wished) return wished;
+  const large = models.filter((m) => m.context >= LARGE_CONTEXT && m.tokensPerSecond >= LEAST_TOKENS);
+  const quick = modelForSpeed(large, QUICK_TOKENS);
+  return quick ?? (large.length > 0 ? large : models).toSorted((a, b) => b.tokensPerSecond - a.tokensPerSecond)[0];
 }
 
-/**
- * A more capable installed model for the agents, if the current one is small. Measured with the same job for the whole team: Qwen 4
- * finished in 169 seconds at the first try, and Qwen 3.5 4B had not finished after 260, although it writes six times as much.
- */
-export function betterForAgents(models: Facts[], current?: string): string | undefined {
-  const now = models.find((m) => m.id === current);
-  if (now && now.sizeGb >= SMALL_GB) return undefined;
-  const best = models.filter((m) => m.speed !== 'slow' && m.sizeGb > SMALL_GB && m.tokensPerSecond >= LEAST_TOKENS / 2 && m.defaultContext > SHORT_CONTEXT);
-  // Among the capable ones, the quicker one wins. More size alone does not help.
-  return best.toSorted((a, b) => b.tokensPerSecond - a.tokensPerSecond)[0]?.id;
+const BIG_GB = 10;
+/** How a model performs on this computer: numbers, what it is good for, and what speaks against it. */
+export function performanceOf(model: Facts & Pick<ModelInfo, 'isMeasured'>): { facts: string[]; goodFor: string; drawback: string } {
+  const { sizeGb, fitsGpu, defaultContext, tokensPerSecond, isMeasured, speed } = model;
+  const goodFor = sizeGb >= BIG_GB
+    ? speed === 'slow' || tokensPerSecond < LEAST_CODING ? 'For hard tasks when time does not matter.' : 'The best results, and the choice for building software and long work.'
+    : fitsGpu && defaultContext >= LARGE_CONTEXT ? 'Quick answers, websites, and several agents at the same time.'
+      : /coder/i.test(model.id) ? 'Short coding tasks.' : 'Quick answers in short chats.';
+  return { facts: [`${isMeasured ? '' : 'about '}${tokensPerSecond} tokens per second`, `remembers ${defaultContext / 1024}K`, `${sizeGb.toFixed(1)} GB`], goodFor, drawback: drawbacksOf(model) };
+}
+/** Slower than that, a long session takes forever. */
+const LEAST_CODING = 30;
+
+/** All models, with the one that the app would choose first and the quickest next. */
+export function byDefault<T extends Omit<Candidate, 'context'> & { defaultContext: number }>(models: T[], wish = 0): T[] {
+  const first = defaultModel(models.map((m) => ({ id: m.id, sizeGb: m.sizeGb, tokensPerSecond: m.tokensPerSecond, context: m.defaultContext })), wish)?.id;
+  return models.toSorted((a, b) => Number(b.id === first) - Number(a.id === first) || b.tokensPerSecond - a.tokensPerSecond);
 }

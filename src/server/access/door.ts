@@ -19,9 +19,9 @@ const cameInLocally = (req: Request) => ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 export const isLocal = (req: Request): boolean => cameInLocally(req) && LOCAL_NAMES.has(nameOf(req)) && !wasForwarded(req);
 
 /** Whether a request came through the link for phones: to exactly this address, from the same network, and not passed on by a router. */
-function isOnWifi(req: Request, login: Login, wifi?: Pick<Wifi, 'address'>): boolean {
+function isOnWifi(req: Request, wifi?: Pick<Wifi, 'address'>): boolean {
   const { localAddress, remoteAddress = '' } = req.socket;
-  return login.isOn && wifi?.address !== undefined && localAddress === wifi.address && nameOf(req) === wifi.address && isPrivateAddress(remoteAddress) && !wasForwarded(req);
+  return wifi?.address !== undefined && localAddress === wifi.address && nameOf(req) === wifi.address && isPrivateAddress(remoteAddress) && !wasForwarded(req);
 }
 
 /**
@@ -29,7 +29,7 @@ function isOnWifi(req: Request, login: Login, wifi?: Pick<Wifi, 'address'>): boo
  * from Settings, which only exist together with a password. Naming the allowed addresses also stops DNS rebinding.
  */
 export const requireKnownAddress = (login: Login, wifi?: Pick<Wifi, 'address'>): RequestHandler => (req, res, next) => {
-  if (isLocal(req) || (cameInLocally(req) && login.hosts.includes(nameOf(req))) || isOnWifi(req, login, wifi)) next();
+  if (isLocal(req) || (cameInLocally(req) && login.hosts.includes(nameOf(req))) || isOnWifi(req, wifi)) next();
   else res.status(403).json({ error: 'This address is not allowed. Add it in Settings, under Remote access, on the computer that runs the app.' });
 };
 
@@ -47,7 +47,7 @@ export function tokenOf(req: Request): string | undefined {
 }
 
 export const requireLogin = (login: Login): RequestHandler => (req, res, next) => {
-  if (login.isSignedIn(tokenOf(req))) next();
+  if (login.isSignedIn(tokenOf(req), isLocal(req))) next();
   else res.status(401).json({ error: 'Sign in first' });
 };
 

@@ -1,4 +1,4 @@
-import { query, type McpSdkServerConfigWithInstance, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, type McpSdkServerConfigWithInstance, type Options, type SDKMessage, type HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import path from 'node:path';
 import type { Attachment, Chat, Settings } from '../../shared/types.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
@@ -8,6 +8,7 @@ import type { ChatStore } from '../chats/chatStore.js';
 import type { Library } from '../library/library.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import type { Memory } from '../memory/memory.js';
+import { relatedWork } from '../memory/related.js';
 import type { MediaOrder } from '../media/createMedia.js';
 import { planContext } from './contextPlan.js';
 import { blockTurnedOff, type Switches } from './features.js';
@@ -23,15 +24,18 @@ import { afterSummary } from './recall.js';
 import { LONG_INPUT, LONG_TEXT, repeatsItself } from './repetition.js';
 import { noteTradingRisk } from './riskNote.js';
 import { Run } from './run.js';
-import { activeSkills } from './skills.js';
+import { activeSkills, type ActiveSkills } from './skills.js';
+import { usableKinds } from '../media/mediaModels.js';
 import { TimedPass } from './timedPass.js';
+import { GOES_ON, UNDERSTANDING } from '../../shared/understanding.js';
 import { SYSTEM, SYSTEM_NAMES } from '../platform.js';
 import { createTools } from './tools.js';
 import { hook } from './hook.js';
 
 const THINKING_BUDGET = 4096;
 /** Notes about the user at the start of a conversation, at most about 600 tokens. */
-export const KNOWN_CHARS = 2_400;
+const KNOWN_CHARS = 2_400;
+const SEARCH_MS = 150;
 
 /** Read from disk each time, because the settings page can change them during an answer. */
 const savedSwitches: Switches = {
@@ -47,7 +51,7 @@ const toolUse = new ToolUse();
 const BASIC_TOOLS = ['web_search', 'web_fetch', 'model_search'];
 /** The user's favourites, which weak computers get as well. Only changes when a model starts, because the model reads all tools again then. */
 let favourites: string[] = [];
-const CAN_BE_FAVOURITE = ['web_scrape', 'image_search', 'image_save', 'model_download', 'model_delete', 'chat_search', 'change_feature', 'library_search', 'library_read'];
+const CAN_BE_FAVOURITE = ['web_scrape', 'image_search', 'image_save', 'model_download', 'model_delete', 'model_move', 'chat_search', 'change_feature', 'library_search', 'library_read'];
 const MAX_FAVOURITES = 2;
 const directTools = () => [...BASIC_TOOLS, ...favourites];
 /** Preparing takes about a minute on a laptop. Some models never finish, and then the app must not wait for them. */
@@ -66,6 +70,8 @@ When you summarise the conversation, keep exact: the goal and every requirement,
  * Anything that varies, such as the folder, goes in the first message instead.
  */
 const SYSTEM_PROMPT = `You are a helpful assistant running locally on the user's ${SYSTEM_NAMES[SYSTEM]} computer.
+${UNDERSTANDING}
+${GOES_ON}
 Before you use a tool, say in one short sentence what you are about to do and why, for example "I'll search the web for the latest version."
 Read files before editing them. Use Glob and Grep to find files rather than guessing names.
 When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. If the user gives a link, open it with web_fetch before you answer. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
@@ -80,6 +86,8 @@ ${COMPACT}`;
 
 /** For small models on weak computers. Shorter sentences and fewer rules, because they follow those better and read them sooner. */
 const SMALL_PROMPT = `You are a helpful assistant running locally on the user's ${SYSTEM_NAMES[SYSTEM]} computer.
+${UNDERSTANDING}
+${GOES_ON}
 Answer simple questions yourself, without tools. Use one tool at a time, and stop as soon as the task is done.
 
 Which tool to use:
@@ -174,6 +182,14 @@ export interface Role {
   maxTurns?: number;
   /** Sub-agents that work at the same time share the memory, so each gets a part of it. */
   contextTokens?: number;
+  /** Before and after every action, so that the sub-agents of a team do not get in each other's way. */
+  team?: { guard: HookCallback; tell: HookCallback };
+  /** The model does the same again and again. */
+  onStuck?: () => void;
+  /** Lets the computer rest on long jobs, before a step begins. */
+  breathe?: HookCallback;
+  /** The skills that fit what this agent can do. */
+  skills?: ActiveSkills;
   /** Remembers the conversation, so that the next round can go on with it. */
   isKept: boolean;
   onDecided: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
@@ -187,14 +203,15 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
   const contextTokens = role?.contextTokens ?? deps.llama.contextTokens ?? CONTEXT.min;
   // About a tenth of the working space, at roughly 3 characters per token.
   const recallChars = Math.floor((planContext(contextTokens).compactAt / 10) * 3);
-  const skills = role ? { ids: [], folders: [] } : activeSkills(deps.settings.skills);
+  const skills = role ? role.skills ?? { ids: [], folders: [] } : activeSkills(deps.settings.skills, usableKinds());
   const isLight = isLowSpec(deps.settings);
   return {
     cwd: chat.folder,
     additionalDirectories: [path.join(UPLOADS_DIR, chat.id)],
     env: agentEnv(deps.llama, contextTokens, deps.settings, isSmallModel(deps.llama)),
     model: MODEL_ALIAS,
-    systemPrompt: role?.systemPrompt ?? (isLight ? SMALL_PROMPT : SYSTEM_PROMPT),
+    // Rules are part of the instructions, so they count from the first word on and outlast long conversations.
+    systemPrompt: `${role?.systemPrompt ?? (isLight ? SMALL_PROMPT : SYSTEM_PROMPT)}${deps.settings.memory ? deps.memory.rules(chat.folder, deps.llama.contextTokens ?? CONTEXT.min) : ''}`,
     // The description of Grep is long, and small models can use grep in a command instead.
     tools: role?.tools ?? ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash', ...(skills.ids.length ? ['Skill'] : [])],
     allowedTools: role ? [] : ASKS_ITSELF,
@@ -216,8 +233,8 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
     ...(role?.maxTurns ? { maxTurns: role.maxTurns } : {}),
     ...(role && !role.isKept ? { persistSession: false } : {}),
     hooks: {
-      PreToolUse: [{ hooks: [alwaysAsk] }, { hooks: [isLight ? noRepeats(role ? chat.folder : undefined) : noCircles()] }, { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
-      ...(isLight ? { PostToolUse: [{ matcher: 'Read', hooks: [plainRead] }] } : {}),
+      PreToolUse: [...(role?.breathe ? [{ hooks: [role.breathe] }] : []), ...(role?.team ? [{ hooks: [role.team.guard] }] : []), { hooks: [alwaysAsk] }, { hooks: [isLight ? noRepeats(role ? chat.folder : undefined) : noCircles(role?.onStuck)] }, { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
+      PostToolUse: [...(isLight ? [{ matcher: 'Read', hooks: [plainRead] }] : []), ...(role?.team ? [{ hooks: [role.team.tell] }] : [])],
       PostCompact: [
         {
           hooks: [
@@ -270,6 +287,14 @@ export async function warmUp(deps: Dependencies): Promise<void> {
   }
 }
 
+/** What earlier chats and goals say about a message: notes about the user, and related work from both sections. */
+export async function knownAbout({ memory, chats, settings }: Pick<Dependencies, 'memory' | 'chats' | 'settings'>, message: string, chatId: string): Promise<string> {
+  if (isLowSpec(settings)) return memory.about(message, KNOWN_CHARS / 3);
+  // The search may not take longer than what it saves.
+  const all = await Promise.race([chats.all(), new Promise<undefined>((resolve) => setTimeout(resolve, SEARCH_MS))]);
+  return memory.about(message, KNOWN_CHARS) + (all ? relatedWork([...all, ...memory.pastChats()], message, chatId) : '');
+}
+
 /**
  * Sends one user message and streams the answer to `run`. Records the agent session
  * on the chat as soon as it is known, so a stopped answer can still be continued.
@@ -280,8 +305,8 @@ export async function answer(chat: Chat, prompt: string, run: Run, deps: Depende
   // The Agent SDK only gives the date, and models guess the weekday wrong.
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const hint = isLowSpec(deps.settings) ? toolHint(prompt, directTools()) : '';
-  const known = isNewSession && deps.settings.memory ? deps.memory.about(prompt, isLowSpec(deps.settings) ? KNOWN_CHARS / 3 : KNOWN_CHARS) : '';
-  const fullPrompt = `${prompt}${isNewSession ? `\n\n(The chosen folder is ${chat.folder}. Today is ${today}.)` : ''}${known}${hint}`;
+  const known = isNewSession && deps.settings.memory ? await knownAbout(deps, prompt, chat.id) : '';
+  const fullPrompt = `${prompt}${isNewSession ? `\n\n(The chosen folder is ${chat.folder}. Today is ${today}.)` : ''}${known}${hint}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}`;
   await relay(query({ prompt: fullPrompt, options: agentOptions(chat, run, deps) }), run, (id) => (chat.sessionId = id), (tool) => {
     void toolUse.note(tool).catch(() => undefined); // only makes the next start a bit less fitting
   });

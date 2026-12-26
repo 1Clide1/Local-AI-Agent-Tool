@@ -8,13 +8,20 @@ import { wavSeconds } from '../shared/wav.js';
 import { CONTEXT, contextFor } from '../shared/types.js';
 import { newsSince } from '../shared/news.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Chat, ChatMessage, MessagePart, RunEvent, Settings, Status } from '../shared/types.js';
+import type { Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
+import { askedAtTheEnd, isWorthALook, shouldLeadOn, whatIsMissing } from './agent/secondLook.js';
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
 import { ActionLog } from './actionLog.js';
 import { Missions } from './agents/missions.js';
+import { MAX_HELPERS, agentModel, betterModel, type Mission } from '../shared/agents.js';
+import { provenText } from '../shared/reliability.js';
+import { proofOf } from './agents/goTo.js';
+import { rememberResult } from './agents/trackRecord.js';
+import { followUp } from './agents/talk.js';
+import { WaitingLine } from './agents/waitingLine.js';
 import { mediaTool, modelFor } from './agents/mediaTool.js';
 import { isLowSpec } from '../shared/lowSpec.js';
 import { addAgentRoutes } from './routes/agentRoutes.js';
@@ -31,15 +38,17 @@ import { installedModels, markUsed, type Model } from './llama/models.js';
 import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
-import { isInstalled } from './media/mediaModels.js';
+import { isInstalled, mediaChoices } from './media/mediaModels.js';
 import type { Wifi } from './access/wifi.js';
 import { describeModel } from './llama/describe.js';
+import { mediaGuide } from './agent/skills.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
 import { decideKind } from './media/route.js';
 import { Interpreter, readerModel } from './media/interpret.js';
 import { servePages } from './pages.js';
 import { HttpError } from './httpError.js';
+import { PhoneKey } from './access/phoneKey.js';
 import { isLocal, requireKnownAddress, requireLogin, requireOwnPage } from './access/door.js';
 import type { Login } from './access/login.js';
 import { addAccessRoutes, addLoginRoutes } from './routes/accessRoutes.js';
@@ -47,7 +56,8 @@ import { addModelRoutes } from './routes/modelRoutes.js';
 import { addRecycleBinRoutes } from './routes/recycleBinRoutes.js';
 import { addSkillRoutes } from './routes/skillRoutes.js';
 import { addWindowRoutes } from './routes/windowRoutes.js';
-import type { Memory } from './memory/memory.js';
+import { TurnWatch } from './turnWatch.js';
+import { MAX_NOTE_CHARS, type Memory } from './memory/memory.js';
 import { MAX_SPOKEN_CHARS, Speaker } from './speech/speaker.js';
 import { speechAvailable, transcribe } from './speech/whisper.js';
 import { logVoice } from './speech/voiceLog.js';
@@ -73,9 +83,13 @@ export interface Services {
   shutDown?: () => void;
   /** Replaced in tests. */
   answer?: typeof answer;
+  /** The models on this computer. Tests have none, so that they never load one. */
+  findModels?: () => Promise<Model[]>;
 }
 
 const MODEL_SCAN_MS = 5_000;
+const LINE_MS = 3_000;
+const LOAD_LOOK_MS = 200;
 
 const attachmentSchema = z.object({ name: z.string(), path: z.string(), size: z.number() });
 const messageSchema = z.object({ text: z.string().trim().min(1), attachments: z.array(attachmentSchema).default([]) });
@@ -85,6 +99,7 @@ const settingsSchema = z.object({
   lastModel: z.string().optional(),
   theme: z.enum(['dark', 'light']),
   terminalStyle: z.boolean(),
+  design: z.enum(['neo', 'y2k', 'classic']),
   desktopAsked: z.boolean(),
   seenVersion: z.string().max(20),
   holidayAnimations: z.boolean(),
@@ -92,6 +107,8 @@ const settingsSchema = z.object({
   lowSpec: z.enum(['auto', 'on', 'off']),
   browserLinks: z.enum(['ask', 'on', 'off']),
   phoneAsked: z.boolean(),
+  speedWish: z.union([z.literal(0), z.literal(50), z.literal(80), z.literal(100), z.literal(150)]),
+  cursorEffects: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
   pictures: z.object({ interpret: z.boolean(), askReference: z.boolean() }),
   media: z.object({
@@ -102,12 +119,15 @@ const settingsSchema = z.object({
   voice: z.boolean(),
   speaker: z.object({ isOn: z.boolean(), voice: z.enum(['female', 'male', 'sam']), isAsked: z.boolean() }),
   memory: z.boolean(),
-  skills: z.object({ isOn: z.boolean(), off: z.array(z.string()) }),
+  skills: z.object({ isOn: z.boolean(), off: z.array(z.string()), kinds: z.record(z.string(), z.enum(['text', 'image', 'video'])).optional() }),
   allowMinutes: z.number().int().min(0).max(24 * 60),
   agents: z.object({
     permissions: z.object({ read: agentPermission, files: agentPermission, commands: agentPermission, web: agentPermission, browser: agentPermission, media: agentPermission }),
     maxRounds: z.number().int().min(1).max(1000),
+    model: z.string().max(200).optional(),
+    helpers: z.number().int().min(0).max(MAX_HELPERS).optional(),
     helperModel: z.string().max(200).optional(),
+    yeses: z.record(z.string(), z.number().int().min(0)).optional(),
     isSetUp: z.boolean(),
   }),
   features: z.object({
@@ -118,7 +138,7 @@ const settingsSchema = z.object({
 });
 
 /** The app's web server. Everything under /api only answers the app's own pages. */
-export function createApp({ chats, library, llama, helperLlama, wifi, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, answer: respond = answer }: Services) {
+export function createApp({ chats, library, llama, helperLlama, wifi, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, answer: respond = answer, findModels = installedModels }: Services) {
   const app = express();
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
@@ -128,17 +148,73 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   const push = new Push(pushFile);
   const bell = new Bell(() => push.wake());
   const log = new ActionLog(actionLog);
+  const turns = new TurnWatch();
   const missions = new Missions({
     deps: () => ({ llama, ...(helperLlama?.state === 'ready' ? { helperLlama } : {}), library, chats, memory, settings: loadSettings() }),
     save: (chat) => chats.save(chat),
     log,
-    onStart: (chat, run) => (active = { chat, run }),
-    onEnd: () => (active = undefined),
+    onStart: (chat, run) => {
+      active = { chat, run };
+      turns.begin('agents', chat.id);
+    },
+    onEvent: (event) => turns.see(event),
+    onEnd: (wasStopped) => {
+      active = undefined;
+      turns.end(wasStopped);
+      void (wasStopped ? line.pauseAll() : line.next());
+    },
+    hasStronger: async ({ mission }) => mission !== undefined && mission.model === undefined && betterModel(await modelsWithFacts(), llama.model?.id, loadSettings()) !== undefined,
+    onResult: (isRight) => {
+      if (llama.model) rememberResult(llama.model.id, isRight);
+    },
+    onMoved: async (chat, text) => {
+      if (chat.mission) chat.mission.proof = await proofOf(chat.folder);
+      await chats.save(chat);
+      line.addFirst(chat.id, text);
+      return true;
+    },
+    onStuck: async (chat) => {
+      const { mission } = chat;
+      // Every goal gets only one more try. After that, the user knows best.
+      if (!mission || mission.model !== undefined) return false;
+      const better = betterModel(await modelsWithFacts(), llama.model?.id, loadSettings());
+      if (!better) return false;
+      Object.assign(mission, { state: 'waiting', isClaimed: undefined, model: better.id, note: `${llama.model?.id ?? 'This model'} got stuck. ${better.id} did better in tests (${provenText(better.reliability)}), so it goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
+      await chats.save(chat);
+      line.addFirst(chat.id, 'The model before you got stuck. Look at what is done already, then go on with the goal in another way.');
+      return true;
+    },
     onCall: (reason, isStillOpen) => bell.ring(reason, isStillOpen),
     extraTools: (run, chat) => (isLowSpec(loadSettings()) ? [] : [
       ...(modelFor('image') ?? modelFor('video') ? [mediaTool({ engines, chatModel: () => llama.model, chat, run })] : []),
     ]),
   });
+  const line = new WaitingLine({
+    // The right model is loaded when its turn comes, also after another one failed.
+    isFree: () => !active && !switching && engines.status().state !== 'starting',
+    start: async (id, text, isWanted) => {
+      const chat = await chats.get(id);
+      if (!chat?.mission) return false;
+      await readyForAgents(chat.mission);
+      if (!isWanted()) return false;
+      missions.start(chat, text);
+      return true;
+    },
+    fail: async (id, error) => {
+      const chat = await chats.get(id);
+      if (!chat?.mission) return;
+      Object.assign(chat.mission, { state: 'paused', note: `I could not start: ${error.message}` });
+      await chats.save(chat);
+    },
+    pause: async (id) => {
+      const chat = await chats.get(id);
+      if (!chat?.mission) return;
+      Object.assign(chat.mission, { state: 'paused', note: 'You stopped the agents before its turn came. Continue to start it.' });
+      await chats.save(chat);
+    },
+  });
+  // The model can become free in other ways too, such as when a picture is done.
+  setInterval(() => void line.next(), LINE_MS).unref();
   const requireIdle = () => {
     if (active) throw new HttpError(409, 'Wait for the current answer to finish first');
     if (switching) throw new HttpError(409, 'Another model change is still in progress');
@@ -154,9 +230,36 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     }
   };
 
+  const modelsWithFacts = async () => {
+    const settings = loadSettings();
+    return (await listModels()).map((m) => ({ ...m, ...describeModel(m, settings) }));
+  };
+
+  /** The agents loaded their own model, and the chat has another one. */
+  let isAgentsModel = false;
+  /** The model for a goal, and whether it runs already. */
+  const modelOf = async (mission?: Mission) => {
+    const models = await modelsWithFacts();
+    const wanted = models.find((m) => m.id === mission?.model) ?? agentModel(models, loadSettings());
+    const isRunning = engines.active === 'chat' && engines.status().state === 'ready' && (!wanted || wanted.id === llama.model?.id);
+    return { wanted, isRunning };
+  };
+  /** Loads the model of the agents, if another one or none is running. The chat keeps its own as the usual one. */
+  const readyForAgents = async (mission?: Mission) => {
+    const { wanted, isRunning } = await modelOf(mission);
+    if (isRunning) return;
+    if (!wanted) throw new HttpError(409, 'Start a chat model first, at the top');
+    isAgentsModel = true;
+    await changeEngine(() => engines.startChat(wanted));
+    while (engines.status().state === 'starting') await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
+    const { state, detail } = engines.status();
+    if (state !== 'ready') throw new HttpError(500, `The model of the agents could not start: ${detail ?? state}`);
+  };
+
   const startModel = async (id: string) => {
     const model = (await listModels()).find((m) => m.id === id);
     if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    isAgentsModel = false;
     await changeEngine(() => engines.startChat(model));
     const settings = loadSettings();
     saveSettings({ ...settings, lastModel: id, recentModels: markUsed(settings.recentModels, id) });
@@ -167,13 +270,14 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     if (!chat) throw new HttpError(404, 'Chat not found');
     // The app was closed while the agents worked.
     if (chat.mission?.state === 'working' && missions.activeId !== chat.id) Object.assign(chat.mission, { state: 'paused', note: 'The app was closed. Continue to go on.' });
+    if (chat.mission?.state === 'waiting' && !line.has(chat.id)) Object.assign(chat.mission, { state: 'paused', note: 'The app was closed before its turn came. Continue to start it.' });
     return chat;
   };
   /** The status is polled every 2 seconds; the folders only need a look now and then. */
   let modelScan: { at: number; models: Promise<Model[]> } | undefined;
   const listModels = (): Promise<Model[]> => {
     if (!modelScan || Date.now() - modelScan.at > MODEL_SCAN_MS) {
-      modelScan = { at: Date.now(), models: installedModels() };
+      modelScan = { at: Date.now(), models: findModels() };
     }
     return modelScan.models;
   };
@@ -206,9 +310,10 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     next();
   }, express.static(PREVIEWS_DIR, { index: false }));
   app.use(express.json({ limit: '2mb' }));
-  addLoginRoutes(app, login);
+  const phoneKey = new PhoneKey();
+  addLoginRoutes(app, login, phoneKey);
   app.use('/api', requireLogin(login));
-  addAccessRoutes(app, login, wifi);
+  addAccessRoutes(app, login, phoneKey, wifi);
   addNotifyRoutes(app, push, bell);
 
   const turnOff = shutDown && (() => {
@@ -222,6 +327,15 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     if (loadSettings().memory) memory.keepChat(chat);
   });
   app.get('/api/memory', (_req, res) => void res.json(memory.info()));
+  app.post('/api/memory', (req, res) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(MAX_NOTE_CHARS) }).parse(req.body);
+    try {
+      memory.remember(text, 'Settings', { kind: 'rule' });
+    } catch (error) {
+      throw new HttpError(400, errorText(error));
+    }
+    res.status(201).json(memory.info());
+  });
   app.delete('/api/memory/:id', (req, res) => {
     memory.forget(req.params.id);
     res.json(memory.info());
@@ -230,14 +344,10 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     memory.forgetEverything();
     res.json(memory.info());
   });
-  const requireFreeModel = () => {
-    if (engines.active !== 'chat' || engines.status().state !== 'ready') throw new HttpError(409, 'Start a chat model first');
-    requireIdle();
-  };
-  addAgentRoutes(app, { chats, missions, log, findChat, checkFolder, requireFreeModel });
+  addAgentRoutes(app, { chats, missions, log, line, findChat, checkFolder, isIdle: () => !active && !switching, hasModel: async (mission) => (await modelOf(mission)).isRunning, llama, prepare: () => void readyForAgents().catch(() => undefined) });
 
   app.get('/api/status', async (_req, res) => {
-    const [gpu, models] = await Promise.all([readGpu(), listModels()]);
+    const [gpu, models, live] = await Promise.all([readGpu(), listModels(), engines.active === 'chat' ? llama.live() : undefined]);
     const status: Status = {
       models: models.map((model) => describeModel(model, loadSettings())),
       version: VERSION,
@@ -245,13 +355,17 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       download: modelDownloads.status,
       engine: engines.active,
       chatInstalled: existsSync(llamaServerPath()),
+      mediaModels: mediaChoices(),
       mediaInstalled: { image: isInstalled('image'), video: isInstalled('video') },
       model: engines.status(),
       settings: loadSettings(),
       defaultFolder: WORKSPACE_DIR,
+      ...(live ? { live } : {}),
       mission: missions.activeId,
+      waitingGoals: line.length,
       missionAsks: missions.asks,
       answering: active && active.chat.id !== missions.activeId ? active.chat.id : undefined,
+      ...(turns.latest ? { turn: turns.latest } : {}),
       hasBrowser: hasBrowser(),
       speech: speechAvailable(),
       speaker: speaker.isInstalled,
@@ -281,9 +395,11 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
 
   /** Switches between chat, pictures and video. Each engine comes back the way the user left it. */
   app.post('/api/engine', async (req, res) => {
-    const { id } = z.object({ id: z.enum(['chat', 'image', 'video']) }).parse(req.body);
+    const { id, model } = z.object({ id: z.enum(['chat', 'image', 'video']), model: z.enum(['image', 'silentVideo', 'soundVideo']).optional() }).parse(req.body);
     if (id !== 'chat' && !isInstalled(id)) throw new HttpError(404, 'That engine is not installed');
-    await changeEngine(() => engines.switchTo(id));
+    const choice = mediaChoices().find((m) => m.id === model && m.kind === id);
+    if (model && !choice) throw new HttpError(404, 'That model is not installed');
+    await changeEngine(() => (choice ? engines.pickMedia(choice.kind, choice.id) : engines.switchTo(id)));
     res.status(202).end();
   });
 
@@ -299,7 +415,11 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     res.json(next);
   });
 
-  app.get('/api/chats', async (_req, res) => void res.json(await chats.list()));
+  app.get('/api/chats', async (_req, res) => {
+    // The app may have been closed while a goal was worked on or waited.
+    const isOld = (c: ChatSummary) => (c.missionState === 'working' && missions.activeId !== c.id) || (c.missionState === 'waiting' && !line.has(c.id));
+    res.json((await chats.list()).map((c) => (isOld(c) ? { ...c, missionState: 'paused' } : c)));
+  });
   app.post('/api/chats', async (req, res) => {
     const { folder } = z.object({ folder: z.string().default(WORKSPACE_DIR) }).parse(req.body);
     res.status(201).json(await chats.create(await checkFolder(folder)));
@@ -419,6 +539,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     let finished = false;
     const run = new Run((event: RunEvent) => {
       if (finished) return; // a stopped agent may still be winding down
+      turns.see(event);
       applyEvent(reply, event);
       if (event.type === 'usage') chat.contextUsed = event.contextUsed;
       if (event.type === 'prompt') {
@@ -430,6 +551,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`);
     });
     active = { chat, run };
+    turns.begin('chat', chat.id);
     res.on('close', () => run.abort.abort());
     res.setHeader('Content-Type', 'application/x-ndjson');
     res.flushHeaders();
@@ -437,6 +559,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     try {
       if (chat.messages.length === 0) chat.title = text.replace(/\s+/g, ' ').slice(0, 60);
       const meanwhile = madeMeanwhile(chat.messages);
+      const asked = askedAtTheEnd(chat.messages);
       chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(attachments.length ? { attachments } : {}) });
       chat.updatedAt = Date.now();
       await chats.save(chat);
@@ -451,14 +574,46 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         // Set here, or by the chat model, which knows the conversation.
         let order: MediaOrder | undefined = route.kind === 'chat' ? undefined : { kind: route.kind, prompt: text };
         const orderMedia = (next: MediaOrder) => (order = next);
+        const own = isAgentsModel && !order ? (await listModels()).find((m) => m.id === loadSettings().lastModel) : undefined;
+        if (own && own.id !== llama.model?.id) {
+          run.emit({ type: 'phase', phase: 'loading' });
+          run.emit({ type: 'progress', text: `Loading ${own.id}, the model of your chat` });
+          await engines.startChat(own);
+          while (engines.status().state === 'starting') {
+            run.abort.signal.throwIfAborted();
+            await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
+          }
+        }
+        if (!order) {
+          isAgentsModel = false;
+          if (engines.active !== 'chat' || engines.status().state !== 'ready') run.emit({ type: 'phase', phase: 'loading' });
+        }
         if (!order) await engines.readyForChat((progress) => run.emit({ type: 'progress', text: progress }), run.abort.signal);
-        if (!order) await respond(chat, promptText(text, attachments) + meanwhile, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
+        const rule = loadSettings().memory ? memory.hearRule(text, chat.folder, 'a chat') : undefined;
+        if (rule) run.emit({ type: 'notice', text: rule });
+        const talk = (prompt: string) => respond(chat, prompt, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
+        if (!order) {
+          await talk(asked + promptText(text, attachments) + (rule ? '\n\n(The app has kept this rule already.)' : '') + meanwhile);
+          // The model looks at its own work once more, and goes on by itself if a part is missing.
+          if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
+          const missing = isLowSpec(loadSettings()) || run.abort.signal.aborted ? undefined : await whatIsMissing(llama, text, reply, chat.folder, run.abort.signal);
+          if (missing) {
+            run.emit({ type: 'progress', text: 'Something is still missing, so I go on' });
+            await talk(`You looked at your work again, and this is still missing: ${missing}\nDo it now if it belongs to the request, and then say what you added. If it is done already, say so in one short sentence.`);
+          }
+          if (!isLowSpec(loadSettings()) && !run.abort.signal.aborted && llama.state === 'ready' && llama.model && shouldLeadOn(text, reply)) {
+            const said = reply.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n').slice(-1_200);
+            run.emit({ type: 'answer', text: await followUp(llama, { goal: text, note: said, messages: chat.messages.slice(0, -2) }, AbortSignal.any([run.abort.signal, AbortSignal.timeout(8_000)])) });
+          }
+        }
         // The chat model writes full descriptions itself, and leaves no room on the graphics card for another one.
         const isDirect = route.kind !== 'chat';
         if (order) await createMedia(engines, order, chat.id, run, { saved: loadSettings().blurMature, save: (blurMature) => saveSettings({ ...loadSettings(), blurMature }) }, {
           ...(isDirect && loadSettings().pictures.interpret && interpreter ? { interpreter } : {}),
           attached: attachments.map((a) => a.path),
           ...(route.last ? { last: route.last } : {}),
+          ...(engines.picked ? { picked: engines.picked } : {}),
+          guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,
           stopAsking: () => saveSettings({ ...loadSettings(), pictures: { ...loadSettings().pictures, askReference: false } }),
         });
@@ -473,14 +628,21 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         await chats.save(chat);
       } finally {
         active = undefined;
+        turns.end(run.abort.signal.aborted);
+        void line.next();
         run.emit({ type: 'done' });
         finished = true;
         res.end();
       }
     }
   });
-  app.post('/api/chats/:id/stop', (req, res) => {
+  app.post('/api/chats/:id/stop', async (req, res) => {
     if (active?.chat.id === req.params.id) active.run.abort.abort();
+    if (line.leave(req.params.id)) {
+      const chat = await findChat(req.params.id);
+      if (chat.mission) Object.assign(chat.mission, { state: 'paused', note: 'Taken out of the line. Continue to start it.' });
+      await chats.save(chat);
+    }
     res.status(204).end();
   });
   app.post('/api/prompts/:id', (req, res) => {

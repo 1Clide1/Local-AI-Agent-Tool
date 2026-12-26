@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FileEntry } from '../shared/types.js';
+import { Icon } from './ui/Icon.js';
+import { Pre } from './Pre.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { errorText } from '../shared/errors.js';
 
@@ -38,14 +41,14 @@ function Folder({ chatId, path, onOpen }: FolderProps) {
     <ul>
       {entries?.map((entry) => (
         <li key={entry.path}>
-          <button
+          <Button
             title={entry.name}
             aria-expanded={entry.isDirectory ? open.has(entry.path) : undefined}
             onClick={() => (entry.isDirectory ? toggle(entry) : onOpen(entry))}
           >
-            {entry.isDirectory ? (open.has(entry.path) ? '▾ ' : '▸ ') : ''}
+            <Icon name={!entry.isDirectory ? 'file' : open.has(entry.path) ? 'folderOpen' : 'folder'} />{' '}
             {entry.name}
-          </button>
+          </Button>
           {open.has(entry.path) && <Folder chatId={chatId} path={entry.path} onOpen={onOpen} />}
         </li>
       ))}
@@ -72,9 +75,9 @@ export function Files({ chatId, version }: { chatId: string; version: number }) 
         <div className="preview">
           <div>
             <b>{preview.name}</b>
-            <button onClick={() => setPreview(undefined)}>Close</button>
+            <Button onClick={() => setPreview(undefined)}>Close</Button>
           </div>
-          <pre>{preview.text}</pre>
+          <Pre label="Content of the file">{preview.text}</Pre>
         </div>
       )}
     </aside>

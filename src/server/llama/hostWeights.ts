@@ -36,6 +36,16 @@ export const knownHostWeights = (id: string, file = FILE): number | undefined =>
  * Whether the model should be locked in RAM. The engine itself only does this if 4 GB stay free. Below that it fetches
  * pieces from the drive while it answers, which was 9 times slower at reading and 3 times slower at writing.
  */
-export function shouldPin(hostGb: number | undefined, freeGb: number): boolean {
-  return hostGb !== undefined && freeGb >= hostGb + EXTRA_GB;
+export function shouldPin(hostGb: number | undefined, freeGb: number, limitGb = 0): boolean {
+  return hostGb !== undefined && freeGb >= hostGb + Math.max(EXTRA_GB, limitGb);
 }
+
+/** Before the engine has said how much of a model it keeps in RAM: about this part. */
+const USUAL_PART = 0.67;
+/** What the engine needs next to the weights. */
+const ENGINE_GB = 2;
+/**
+ * Whether a model would take RAM that other programs need. It then stays in the file cache of the system, which can take it back at any
+ * time, so that the computer stays stable. That is slower.
+ */
+export const mustStayLight = (hostGb: number | undefined, sizeGb: number, freeGb: number, limitGb: number): boolean => freeGb - (hostGb ?? sizeGb * USUAL_PART) - ENGINE_GB < limitGb;

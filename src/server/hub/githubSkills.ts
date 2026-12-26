@@ -1,6 +1,7 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { skillKind } from '../../shared/skillKind.js';
 import type { Skill } from '../../shared/types.js';
 import { readHeader } from '../agent/skills.js';
 import { SKILLS_DIR } from '../config.js';
@@ -112,8 +113,8 @@ export async function previewSkills(link: RepoLink, signal?: AbortSignal): Promi
   const previews = new Map<FoundSkill, Skill>();
   await forEach(skills, async (skill) => {
     const { body } = await download(rawUrl(link, ref, path.posix.join(skill.folder, 'SKILL.md')), signal);
-    const { name = skill.name, description = '', 'disable-model-invocation': isDisabled } = readHeader(body);
-    if (isDisabled !== 'true') previews.set(skill, { id: skill.name, name, description });
+    const { name = skill.name, description = '', kind, 'disable-model-invocation': isDisabled } = readHeader(body);
+    if (isDisabled !== 'true') previews.set(skill, { id: skill.name, name, description, kind: skillKind({ name, description, kind }) });
   });
   // In the order of the repository, whichever download ended first.
   return skills.flatMap((s) => previews.get(s) ?? []);

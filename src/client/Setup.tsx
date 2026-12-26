@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Computer, PackId, SetupInfo, SetupPack, Status, SuggestedModel } from '../shared/types.js';
+import { Button, Check, Fieldset } from './ui/index.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { ModelFacts, modelName } from './ModelFacts.js';
 import { api } from './api.js';
@@ -47,7 +48,7 @@ function ModelChoice({ model, computer, isRecommended, isChosen, onChoose }: Mod
   const { repo, note } = model;
   return (
     <label>
-      <input type="radio" name="model" checked={isChosen} onChange={() => onChoose(repo)} />
+      <Check type="radio" name="model" checked={isChosen} onChange={() => onChoose(repo)} />
       <span>
         <b>{modelName(repo)}</b> {isRecommended && <span className="tag">Recommended for this computer</span>}
         {note && <span className="small muted">{note}</span>}
@@ -92,7 +93,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
     <div className="setup">
       <p className="muted">Let’s download what the app needs. This computer has: {describe(info.computer)}.</p>
       {info.needsModel && (
-        <fieldset>
+        <Fieldset>
           <legend>Chat model</legend>
           {isLooking && <p className="small muted" role="status">Looking on Hugging Face for models that fit…</p>}
           {problem && <p className="small error">{problem}</p>}
@@ -106,16 +107,16 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
           {models?.some((m) => !m.note) && <p className="small muted">Other models for code and finance</p>}
           {models?.filter((m) => !m.note).map((m) => <ModelChoice key={m.repo} model={m} computer={info.computer} isChosen={chosen === m.repo} onChoose={setChosen} />)}
           <label>
-            <input type="radio" name="model" checked={chosen === ''} onChange={() => setChosen('')} />
+            <Check type="radio" name="model" checked={chosen === ''} onChange={() => setChosen('')} />
             <span><b>I add my own</b><span className="small muted">Put a .gguf file in {status.modelsFolder}</span></span>
           </label>
-        </fieldset>
+        </Fieldset>
       )}
-      <fieldset>
+      <Fieldset>
         <legend>Features</legend>
         {missing.map((p) => (
           <label key={p.id}>
-            <input type="checkbox" checked={picked.includes(p.id)} disabled={p.id === 'chat' || !!obstacle(info.computer, p)} onChange={() => toggle(p.id)} />
+            <Check type="checkbox" checked={picked.includes(p.id)} disabled={p.id === 'chat' || !!obstacle(info.computer, p)} onChange={() => toggle(p.id)} />
             <span>
               <b>{p.name}</b>
               <span className="small muted">
@@ -127,15 +128,15 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
           </label>
         ))}
         {missing.length === 0 && <p className="small muted">Everything is installed.</p>}
-      </fieldset>
+      </Fieldset>
       <Licenses packs={packs} />
-      <button
-        className="primary"
+      <Button
+        variant="primary"
         disabled={isLooking || (packs.length === 0 && !model) || total > info.freeGb}
         onClick={() => void api.install(packs.map((p) => p.id), model && { repo: model.repo, file: model.file }).catch(onError)}
       >
         Download {total.toFixed(1)} GB
-      </button>
+      </Button>
       <p className="small muted">{info.freeGb.toFixed(0)} GB is free on this drive.{status.download?.state === 'error' && ` The last try failed: ${status.download.error}`}</p>
     </div>
   );
@@ -160,7 +161,7 @@ export function SetupField({ status, onError }: { status: Status; onError: (e: E
             {p.isInstalled
               ? <span className="small muted">Installed</span>
               : p.blocked ? <a className="small" href={p.blocked.url} target="_blank" rel="noreferrer" title={p.blocked.reason}>Instructions</a>
-              : <button className="outline small" disabled={status.download?.state === 'running' || !!obstacle(info.computer, p)} title={obstacle(info.computer, p)} onClick={() => add(p)}>Download {p.sizeGb} GB</button>}
+              : <Button variant="outline" className="small" disabled={status.download?.state === 'running' || !!obstacle(info.computer, p)} title={obstacle(info.computer, p)} onClick={() => add(p)}>Download {p.sizeGb} GB</Button>}
           </li>
         ))}
       </ul>

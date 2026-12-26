@@ -15,7 +15,7 @@ import { UndoPoints } from '../src/server/agents/undo.js';
 import { givesOrders, wrapOutside } from '../src/server/agents/untrusted.js';
 import { DATA_DIR } from '../src/server/config.js';
 import { LOCAL_ONLY } from '../src/server/web/publicProxy.js';
-import { DEFAULT_AGENTS, helperLimit, type AgentAction, type AgentPermission } from '../src/shared/agents.js';
+import { DEFAULT_AGENTS, nextGoal, helperLimit, type AgentAction, type AgentPermission, type AgentSettings } from '../src/shared/agents.js';
 import type { RunEvent, UserPrompt } from '../src/shared/types.js';
 
 let dir: string;
@@ -167,7 +167,13 @@ test('the preview browser reaches programs on this computer, but not the app', (
 
 test('sub-agents take turns, as many at once as the computer can handle', async () => {
   const strong = { system: 'Windows', gpuGb: 8, ramGb: 32, cpu: '' };
-  assert.deepEqual([helperLimit({ lowSpec: 'auto', computer: strong }), helperLimit({ lowSpec: 'auto', computer: { ...strong, gpuGb: 0 } }), helperLimit({ lowSpec: 'auto', computer: { ...strong, gpuGb: 0, ramGb: 7 } })], [3, 2, 0]);
+  const limit = (computer: object, fitsGpu: boolean, helpers?: number, defaultContext = 131072) => helperLimit({ lowSpec: 'auto', computer: { ...strong, ...computer }, agents: helpers === undefined ? {} : { helpers } }, { fitsGpu, defaultContext });
+  assert.deepEqual([limit({}, true), limit({}, true, 5), limit({}, true, 0), limit({}, true, 9)], [2, 5, 0, 5]);
+  // Whoever could only take turns, or has too little room for several conversations, works alone.
+  assert.equal(limit({}, true, 3, 32768), 0);
+  // Every agent needs room for its own conversation.
+  assert.deepEqual([limit({}, true, 5, 65536), limit({}, true, 1, 65536), limit({}, true, 5, 114688)], [3, 1, 5]);
+  assert.deepEqual([limit({}, false), limit({ gpuGb: 4 }, true), limit({ gpuGb: 0, ramGb: 7 }, true)], [0, 0, 0]);
   const inTurn = takeTurns(2);
   let now = 0;
   let most = 0;
@@ -231,4 +237,83 @@ test('the action log hides passwords', async () => {
   const [latest, first] = await log.latest(10);
   assert.deepEqual([latest?.who, latest?.decision], ['Fix login', 'refused']);
   assert.doesNotMatch(first?.target ?? '', /abc123456|hunter22/);
+});
+
+test('replacing a file is like deleting it: it asks with a warning, whatever is allowed', async () => {
+  const work = path.join(dir, 'replacing');
+  await mkdir(path.join(work, 'src'), { recursive: true });
+  for (const name of ['package.json', 'notes.txt', 'out.log']) await writeFile(path.join(work, name), 'of the user');
+  await writeFile(path.join(work, 'clean.ts'), "require('fs').rmSync('x')");
+  const undo = new UndoPoints('m3', work, path.join(dir, 'store'));
+  const asked: UserPrompt[] = [];
+  const policy = new AgentPolicy(() => ({ ...DEFAULT_AGENTS, permissions: { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'allow', media: 'allow' } }));
+  policy.keepCopies = (names) => undo.keepCopies(names);
+  const run: Run = new Run((event) => {
+    if (event.type !== 'prompt') return;
+    asked.push(event.prompt);
+    queueMicrotask(() => run.answer(event.prompt.id, ['deny']));
+  });
+  const check = askForPermission({ run, folder: work, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), policy });
+  const isAllowed = async (tool: string, input: Record<string, unknown>) => (await check(tool, input, { signal: run.abort.signal } as Parameters<typeof check>[2]))?.behavior === 'allow';
+  const command = (text: string) => isAllowed('Bash', { command: text });
+  assert.equal(await isAllowed('Write', { file_path: path.join(work, 'package.json'), content: 'new' }), false);
+  assert.match(asked.at(-1)?.warning ?? '', /deleted/);
+  // Commands too, also in the forms that a review found: a script behind a log, and a target that is hidden in an option.
+  for (const text of ['echo hi > notes.txt', 'cp package.json notes.txt', 'mv package.json src', 'rm notes.txt', 'tsx clean.ts > out.log', 'tsx clean.ts | tee new.log', './clean.bat > out.log', 'cp --target-directory=/c/Users notes.txt', 'cp -t/c/Users notes.txt', 'node -e "require(\'fs\').writeFileSync(\'notes.txt\', \'\')"']) assert.equal(await command(text), false, text);
+  const before = asked.length;
+  // New files replace nothing.
+  for (const text of ['echo hi > new.txt', 'node -e "require(\'fs\').writeFileSync(\'total.txt\', \'5\')"', 'mkdir docs']) assert.equal(await command(text), true, text);
+  assert.equal(await isAllowed('Write', { file_path: path.join(work, 'other.txt'), content: 'new' }), true);
+  // A file that a command of the agents made during this work, such as "npm init", is not the user's.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await writeFile(path.join(work, 'made-now.json'), '{}');
+  assert.equal(await isAllowed('Write', { file_path: path.join(work, 'made-now.json'), content: 'new' }), true);
+  assert.equal(asked.length, before);
+});
+
+test('after three yeses, a kind of action stays allowed for good, and critical actions still ask', async () => {
+  let settings: AgentSettings = DEFAULT_AGENTS;
+  let asked = 0;
+  const run: Run = new Run((event) => {
+    if (event.type !== 'prompt') return;
+    asked++;
+    queueMicrotask(() => run.answer(event.prompt.id, ['allow']));
+  });
+  // Every goal has rules of its own, so the yeses have to be remembered in the settings.
+  const goal = () => askForPermission({ run, folder: dir, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), policy: new AgentPolicy(() => settings, (next) => (settings = next)) });
+  const runs = async (command: string) => (await goal()('Bash', { command }, { signal: run.abort.signal } as Parameters<ReturnType<typeof goal>>[2]))?.behavior;
+  for (let i = 0; i < 5; i++) assert.equal(await runs('npm test'), 'allow');
+  assert.deepEqual([asked, settings.permissions.commands, settings.permissions.files], [3, 'allow', 'ask']);
+  for (let i = 0; i < 4; i++) await runs('rm notes.txt');
+  assert.equal(asked, 7);
+});
+
+test('copies of two folders of one mission never get mixed up', async () => {
+  const [first, second] = [path.join(dir, 'first'), path.join(dir, 'second')];
+  await mkdir(first, { recursive: true });
+  await mkdir(second, { recursive: true });
+  await writeFile(path.join(first, 'a.txt'), 'a');
+  await writeFile(path.join(second, 'b.txt'), 'b');
+  const store = path.join(dir, 'store');
+  assert.equal(await new UndoPoints('m4', first, store).save('One'), true);
+  const moved = new UndoPoints('m4', second, store);
+  assert.equal(await moved.save('Two'), true);
+  await writeFile(path.join(second, 'b.txt'), 'changed');
+  const point = (await moved.list()).find(({ label }) => label === 'Two');
+  await moved.restore(point?.id ?? '');
+  assert.equal(await readFile(path.join(second, 'b.txt'), 'utf8'), 'b');
+  await assert.rejects(stat(path.join(second, 'a.txt')));
+  assert.deepEqual((await new UndoPoints('m4', first, store).list()).map(({ label }) => label), ['One', 'Empty']);
+});
+
+test('after a goal was reached, the next message is a new request', () => {
+  const done = { goal: 'Build a clock', state: 'done' as const, round: 4, note: 'Built.', workedMs: 9, check: 'npm test' };
+  assert.deepEqual(nextGoal(done, 'Now make it blue'), { goal: 'Now make it blue', state: 'working', round: 0, check: 'npm test' });
+  // An answer or a correction belongs to the goal that is still open.
+  const open = { ...done, state: 'needs-you' as const };
+  assert.equal(nextGoal(open, 'Use the second one'), open);
+  const claimed = { ...open, isClaimed: true };
+  assert.equal(nextGoal(claimed, 'Fine, now make it red').goal, 'Fine, now make it red');
+  // Going on means that the same goal is not finished yet.
+  for (const text of ['Go on.', 'continue', 'Yes, finish the missing part']) assert.equal(nextGoal(claimed, text), claimed, text);
 });

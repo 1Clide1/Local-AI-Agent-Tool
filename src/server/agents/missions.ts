@@ -1,4 +1,5 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -9,40 +10,66 @@ import { hasBrowser } from '../platform.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import { textOf } from '../../shared/textOf.js';
 import { applyEvent } from '../../shared/transcript.js';
-import type { Chat, ChatMessage, MissionEvent, UserPrompt } from '../../shared/types.js';
+import type { Chat, ChatMessage, MissionEvent, RunEvent, UserPrompt } from '../../shared/types.js';
 import type { ActionLog } from '../actionLog.js';
-import { KNOWN_CHARS, agentEnv, agentOptions, relay, type Dependencies } from '../agent/agent.js';
+import { knownAbout, agentEnv, agentOptions, relay, type Dependencies } from '../agent/agent.js';
 import { judgeCommand } from '../agent/guardrails.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { toolHint } from '../agent/toolHint.js';
 import { Run } from '../agent/run.js';
 import { createTools, define, ok, textPart, type Tool } from '../agent/tools.js';
 import { CONTEXT } from '../../shared/types.js';
-import { PREVIEWS_DIR, loadSettings } from '../config.js';
+import { PREVIEWS_DIR, loadSettings, saveSettings } from '../config.js';
 import { HttpError } from '../httpError.js';
 import { creationName } from '../media/creations.js';
+import { Breather } from './breather.js';
+import { collectTool } from './collect.js';
+import { COIN_SOURCE, lookUpCoins } from './coins.js';
+import { isWorkplace } from './goTo.js';
+import { namedFolders } from './namedFolders.js';
 import { AgentBrowser } from './browser.js';
-import { delegateTool } from './helpers.js';
+import { TeamLead, sharesOf } from './helpers.js';
+import { LEAD, TeamBoard } from './teamBoard.js';
+import { usableKinds } from '../media/mediaModels.js';
+import { activeSkills } from '../agent/skills.js';
+import { filesNow } from './filesNow.js';
+import { mayHaveParts, planParts } from './plan.js';
 import { judge, proofOf, runCheck, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
+import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
+import { programsHere } from './programs.js';
 import { UndoPoints } from './undo.js';
+import { tryItFirst, untriedCode } from './tried.js';
 import { givesOrders, wrapOutside } from './untrusted.js';
 
 /** Rounds in a row in which the agent only talked, or failed. */
 const MAX_IDLE = 3;
+/** Working time without a result, before a more reliable model takes over. Waiting for the user does not count. */
+const PATIENCE_MS = 10 * 60_000;
+/** The second time, the model will not find the way out either. */
+const MAX_CIRCLES = 2;
+/** The model neither writes nor uses a tool. Reading a long conversation takes a minute, and on weak computers much longer. */
+const SILENCE_MS = 4 * 60_000;
+const LIGHT_SILENCE_MS = 20 * 60_000;
+const LOOK_MS = 5_000;
+const DECIDE = 'decide';
+const ANSWER_MS = 2 * 60_000;
 const MAX_ERRORS = 3;
 /** The second look can be wrong too. After this many doubts in a row, the user decides. A check command is never wrong, so it counts on. */
-const MAX_DOUBTS = 3;
+const MAX_DOUBTS = 2;
 /** Failed or refused actions in a row before a round ends. The next one starts with a fresh hint. */
 const MAX_FAILURES = 8;
 const SAVE_MS = 5_000;
 const PAGE_CHARS = 12_000;
+/** Steps in the browser that can follow the first one in a single call. */
+const MAX_STEPS = 8;
 
 /** What the main agent reported in a round, if anything. */
 interface Report {
   status: 'reached' | 'needs_user';
   summary: string;
+  next?: string[];
 }
 
 /** What one round of the main agent led to. */
@@ -50,6 +77,12 @@ export interface RoundResult {
   report?: Report;
   usedTools: boolean;
   error?: string;
+  /** What the agent said at the end, if it did not report. For a question, this is the answer. */
+  said?: string;
+  /** It did the same again and again, or nothing at all, and was stopped. */
+  isCircling?: boolean;
+  /** The work goes on in another folder. */
+  hasMoved?: boolean;
 }
 
 export interface Steps {
@@ -57,7 +90,11 @@ export interface Steps {
   round: (prompt: string) => Promise<RoundResult>;
   /** Looks for proof that the goal is reached. */
   verify: (summary: string) => Promise<Verdict>;
+  /** What the user said meanwhile and nobody has read yet. */
+  takeNews?: () => string | undefined;
   maxRounds: () => number;
+  /** It takes too long, and a more capable model could go on. */
+  isTooLong?: () => boolean;
   onChange: (mission: Mission) => Promise<void>;
 }
 
@@ -65,22 +102,40 @@ export interface Steps {
  * Goes round after round until the goal is reached, only the user can help, or nothing moves on. The agent's word is not
  * enough for "reached". Knows nothing about models, so it can be tested without one.
  */
-export async function pursue(mission: Mission, prompt: string, { round, verify, maxRounds, onChange }: Steps): Promise<void> {
+export async function pursue(mission: Mission, prompt: string, { round, verify, maxRounds, takeNews = () => undefined, isTooLong = () => false, onChange }: Steps): Promise<'ended' | 'stuck' | 'moved'> {
   let idle = 0;
   let errors = 0;
   let doubts = 0;
-  const end = async (state: Mission['state'], note: string) => {
+  let circles = 0;
+  const end = async (state: Mission['state'], note: string): Promise<'ended'> => {
     Object.assign(mission, { state, note });
     await onChange(mission);
+    return 'ended';
   };
-  Object.assign(mission, { state: 'working', note: undefined });
+  /** Another model could do better from here. */
+  const stuck = async (state: Mission['state'], note: string): Promise<'stuck'> => {
+    await end(state, note);
+    return 'stuck';
+  };
+  Object.assign(mission, { state: 'working', note: undefined, next: undefined, isClaimed: undefined, isSaid: undefined, followUp: undefined });
   for (let count = 1; ; count++) {
     if (count > maxRounds()) return end('paused', `Paused after ${count - 1} rounds. Continue if it should go on.`);
     mission.round++;
     await onChange(mission);
-    const { report, usedTools, error } = await round(prompt);
+    const { report, said, usedTools, error, isCircling, hasMoved } = await round(prompt);
+    if (hasMoved) {
+      Object.assign(mission, { state: 'waiting', note: undefined });
+      return 'moved';
+    }
+    const news = report ? takeNews() : undefined;
+    if (news !== undefined) {
+      prompt = news;
+      continue;
+    }
+    if (!report && isCircling && ++circles >= MAX_CIRCLES) return stuck('needs-you', 'I went in circles or got stuck at the same step, and could not get further by myself.');
+    if (!report && isTooLong()) return stuck('paused', 'The goal was not reached in time.');
     errors = error === undefined ? 0 : errors + 1;
-    if (errors >= MAX_ERRORS) return end('paused', `Paused after ${MAX_ERRORS} errors in a row: ${error ?? ''}`);
+    if (errors >= MAX_ERRORS) return stuck('paused', `Paused after ${MAX_ERRORS} errors in a row: ${error ?? ''}`);
     if (error !== undefined) {
       prompt = nextRound(mission, `the last round ended early: ${error}. Do not try the same again. Use another tool or another way, in smaller steps.`);
       continue;
@@ -88,16 +143,37 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     if (report?.status === 'needs_user') return end('needs-you', report.summary);
     if (report) {
       const verdict = await verify(report.summary);
-      if (verdict.reached) return end('done', report.summary);
-      if (mission.check === undefined && ++doubts >= MAX_DOUBTS) return end('needs-you', `The agents say that the goal is reached, but the second look has doubts: ${verdict.missing || 'the proof is missing.'} Look at the result, and say what is missing or that it is fine.`);
+      const late = takeNews();
+      if (late !== undefined) {
+        prompt = late;
+        continue;
+      }
+      if (verdict.reached) {
+        mission.next = report.next;
+        return end('done', report.summary);
+      }
+      if (mission.check === undefined && !verdict.isReminder && ++doubts >= MAX_DOUBTS) {
+        mission.isClaimed = true;
+        return stuck('needs-you', `${report.summary}\n\nI think that this is finished, but a second look has a doubt: ${verdict.missing || 'the proof is missing.'}`);
+      }
       prompt = nextRound(mission, verdict.missing || 'the proof is missing.');
       idle = 0;
       continue;
     }
     doubts = 0;
+    // A question is answered with words, without any report.
+    let reason = 'you stopped without a report.';
+    if (said) {
+      const verdict = await verify(said);
+      if (verdict.reached) {
+        mission.isSaid = true;
+        return end('done', said);
+      }
+      if (verdict.missing) reason = verdict.missing;
+    }
     idle = usedTools ? 0 : idle + 1;
-    if (idle >= MAX_IDLE) return end('needs-you', 'The agents stopped making progress. Tell them what to do next.');
-    prompt = nextRound(mission, 'you stopped without a report.');
+    if (idle >= MAX_IDLE) return stuck('needs-you', 'The agents stopped making progress. Tell them what to do next.');
+    prompt = nextRound(mission, reason);
   }
 }
 
@@ -106,6 +182,21 @@ interface Current {
   run: Run;
   reply: ChatMessage;
   prompts: Map<string, UserPrompt>;
+  breather: Breather;
+  /** The round that runs now. */
+  round?: Run;
+  /** Carries what the user says to the main agent while it works. */
+  board: TeamBoard;
+  /** The folder in which this work started. */
+  place: string;
+  /** The work goes on in another folder, with these words for the main agent. */
+  moved?: string;
+  /** The model gave no sign of life, so its round was ended. */
+  isSilent?: boolean;
+  /** The model or a tool did something at this time. */
+  signAt: number;
+  /** Tools that run now. They can take long, and have limits of their own. */
+  running: Set<string>;
 }
 
 type Listener = (event: MissionEvent) => void;
@@ -116,7 +207,17 @@ export interface Desk {
   log: ActionLog;
   /** Everything between these belongs to the agents, because there is only one model. */
   onStart: (chat: Chat, run: Run) => void;
-  onEnd: () => void;
+  /** Everything that happens, to know in which phase the work is. */
+  onEvent?: (event: RunEvent) => void;
+  onEnd: (wasStopped: boolean) => void;
+  /** A more reliable model than the present one could take over this goal. */
+  hasStronger: (chat: Chat) => Promise<boolean>;
+  /** The model got nowhere with a goal. Returns true if a more reliable one goes on with it. */
+  onStuck: (chat: Chat) => Promise<boolean>;
+  /** The mission has another folder now. Starts it again there, with these words for the main agent. */
+  onMoved: (chat: Chat, text: string) => Promise<boolean>;
+  /** A goal was reached, or the model got nowhere with it. */
+  onResult: (isRight: boolean) => void;
   /** Something needs the user: a question, or the end of the work. */
   onCall: (reason: 'asks' | 'needs-you' | 'done' | 'paused', isStillOpen?: () => boolean) => void;
   extraTools?: (run: Run, chat: Chat) => Tool[];
@@ -125,6 +226,7 @@ export interface Desk {
 /** Runs the missions of agents mode, one at a time. They go on when no page is open. */
 export class Missions {
   private current?: Current;
+  private team?: TeamLead;
   private readonly listeners = new Set<Listener>();
 
   constructor(private readonly desk: Desk) {}
@@ -146,6 +248,36 @@ export class Missions {
     return () => this.listeners.delete(listener);
   }
 
+  /** The user says something while the agents work: an answer to the open question, an addition, a correction, or another folder. */
+  say(text: string, folder?: string): void {
+    const { current } = this;
+    if (!current) throw new HttpError(409, 'These agents do not work right now');
+    const { run, chat } = current;
+    run.emit({ type: 'said', text });
+    const heard = run.hear(text);
+    if (heard === 'answered') return;
+    if (heard === 'waiting' || heard === 'needs-click') {
+      run.emit({ type: 'answer', text: heard === 'waiting' ? 'Take your time. Tell me when you are done.' : 'Something could be lost here, so please click your answer in the question.' });
+      return;
+    }
+    if (folder) {
+      this.moveTo(chat, folder, text);
+      return;
+    }
+    current.board.order(LEAD, text);
+    if (heard === 'answered-and-more') return;
+    // The work can take a while until its next step, so the answer comes on its own.
+    const { llama } = this.desk.deps();
+    void answerMeanwhile(llama, text, { goal: chat.mission?.goal ?? '', folder: chat.folder, messages: chat.messages }, run.abort.signal).then((answer) => {
+      if (!run.abort.signal.aborted) run.emit({ type: 'answer', text: answer });
+    });
+  }
+
+  /** While the user does something in the browser, all agents wait, also those that do not use it. */
+  private async whileUserActs(run: Run): Promise<void> {
+    while (!run.abort.signal.aborted && [...(this.current?.prompts.values() ?? [])].some(({ options }) => options.length === 0)) await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
   /** Starts working, or goes on after the user said something. Returns at once. */
   start(chat: Chat, text: string): void {
     const { mission } = chat;
@@ -163,6 +295,10 @@ export class Missions {
         this.desk.onCall('asks', () => prompts.has(id) && this.current?.run === run);
       }
       if (event.type === 'prompt_closed') prompts.delete(event.id);
+      if (event.type === 'tool') current.running.add(event.call.id);
+      if (event.type === 'tool_result') current.running.delete(event.id);
+      current.signAt = Date.now();
+      this.desk.onEvent?.(event);
       this.tell(event);
       // A crash or power cut should not cost hours of work.
       if (event.type === 'tool_result' && Date.now() - savedAt > SAVE_MS) {
@@ -172,20 +308,31 @@ export class Missions {
     });
     const isFirst = chat.messages.length === 0;
     chat.messages.push({ role: 'user', parts: [{ type: 'text', text }] }, reply);
-    this.current = { chat, run, reply, prompts };
+    const board = new TeamBoard(chat.folder);
+    board.join(LEAD, 'Main agent', 'Works on the goal');
+    const current: Current = { chat, run, reply, prompts, board, breather: new Breather(), place: chat.folder, signAt: Date.now(), running: new Set() };
+    this.current = current;
     this.desk.onStart(chat, run);
     noteTradingRisk(text, chat.messages, run);
-    void this.work(chat, mission, run, reply, isFirst ? undefined : text);
+    const { memory, settings } = this.desk.deps();
+    const rule = settings.memory ? memory.hearRule(text, chat.folder, 'an agent') : undefined;
+    if (rule) run.emit({ type: 'notice', text: rule });
+    if (mission.proof) run.emit({ type: 'answer', text: mission.proof });
+    mission.proof = undefined;
+    void this.work(chat, mission, current, isFirst ? undefined : text);
   }
 
   private tell(event: MissionEvent): void {
     for (const listener of this.listeners) listener(event);
   }
 
-  private async work(chat: Chat, mission: Mission, run: Run, reply: ChatMessage, message: string | undefined): Promise<void> {
+  private async work(chat: Chat, mission: Mission, current: Current, message: string | undefined): Promise<void> {
     const deps = this.desk.deps();
+    const { run } = current;
     const undo = new UndoPoints(chat.id, chat.folder);
-    const policy = new AgentPolicy(() => loadSettings().agents);
+    const policy = new AgentPolicy(() => loadSettings().agents, (agents) => saveSettings({ ...loadSettings(), agents }));
+    policy.hold = () => this.whileUserActs(run);
+    policy.keepCopies = (files) => undo.keepCopies(files).catch(() => false);
     policy.isWary = mission.isWary ?? false;
     policy.hasReadWeb = chat.messages.some((m) => m.parts.some((p) => (p.type === 'tool' && /web_|browser/.test(p.call.name)) || (p.type === 'helper' && p.helper.kind === 'research')));
     const browser = new AgentBrowser(
@@ -197,51 +344,150 @@ export class Missions {
         await page.screenshot({ path: file, type: 'jpeg', quality: 60, timeout: 5_000 });
         run.emit({ type: 'media', kind: 'image', name, prompt: `Browser at ${await page.title()}`, source: page.url() });
       },
+      undefined, undefined, undefined,
+      (chart) => run.emit({ type: 'market', chart }),
     );
+    // With a more reliable model in reserve, there is no point in trying forever.
+    const hasReserve = await this.desk.hasStronger(chat).catch(() => false);
+    const silence = isLowSpec(deps.settings) ? LIGHT_SILENCE_MS : SILENCE_MS;
+    const time = { worked: 0, isUp: false };
+    const clock = setInterval(() => {
+      if (current.prompts.size > 0 || !current.round) {
+        // The user thinks, or nothing has started.
+        current.signAt = Date.now();
+        return;
+      }
+      time.worked += LOOK_MS;
+      if (hasReserve && time.worked > PATIENCE_MS && !time.isUp) {
+        time.isUp = true;
+        current.round.abort.abort();
+      }
+      if (current.running.size === 0 && Date.now() - current.signAt > silence) {
+        current.signAt = Date.now();
+        current.isSilent = true;
+        current.round.abort.abort();
+      }
+    }, LOOK_MS);
     let canUndo = true;
+    const startedAt = Date.now();
+    const outcome: { end: 'ended' | 'stuck' | 'moved' } = { end: 'ended' };
+    let start: string | undefined;
+    let hasReminded = false;
     try {
       const setUp = this.mainAgent(chat, run, deps, policy, browser);
       const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-      const known = deps.settings.memory ? deps.memory.about(mission.goal, isLowSpec(deps.settings) ? KNOWN_CHARS / 3 : KNOWN_CHARS) : '';
+      const known = deps.settings.memory ? await knownAbout(deps, mission.goal, chat.id) : '';
       const hint = isLowSpec(deps.settings) ? toolHint(mission.goal, ['web_search', 'web_fetch']) : '';
-      const first = message === undefined ? firstRound(mission, chat.folder, today) + known + hint : `The user says: ${message}\n\nThe goal:\n${mission.goal}`;
-      await run.untilStopped(() => pursue(mission, first, {
+      const first = message === undefined ? `${firstRound(mission, chat.folder, today)}\n(${await programsHere()})${known}${hint}` : message === mission.goal && chat.sessionId ? `What was asked before is finished. The next request of the user:\n${message}\n\n(The chosen folder is ${chat.folder}.)` : `${message === mission.goal ? '' : `The user says: ${message}\n\n`}${chat.sessionId ? `The goal:\n${mission.goal}` : `${firstRound(mission, chat.folder, today)}\n(${await programsHere()})`}`;
+      await run.untilStopped(async () => {
+        const isStart = message === undefined;
+        if (isStart && needsExisting(mission.goal) && (await namesIn(chat.folder)).length === 0) {
+          Object.assign(mission, { state: 'needs-you', note: `I did not start yet. Your goal speaks of something that is there already, but this folder is empty: ${chat.folder}. Tell me the right one, such as "go to the folder my-app" or its whole path, or write "start from nothing".` });
+          return;
+        }
+        // The user hears first what the agent understood, and where it works.
+        const facts = { goal: mission.goal, folder: chat.folder, messages: chat.messages };
+        const isNew = isStart || message === mission.goal;
+        const answer = isNew ? await opening(deps.llama, { ...facts, messages: chat.messages.slice(0, -2) }, run.abort.signal) : await answerMeanwhile(deps.llama, message, facts, run.abort.signal);
+        run.emit({ type: 'answer', text: answer });
+        if (isNew) mission.understood = answer;
+        const parts = isNew ? await this.handOut(mission.goal, chat.folder, run, deps) : '';
+        outcome.end = await pursue(mission, isNew ? `${first}\n\nYou told the user how you understood it: ${answer}\nStay with that until the goal is reached.${parts}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}` : first, {
         round: async (prompt) => {
+          if (current.moved !== undefined) return { usedTools: false, hasMoved: true };
           const isSaved = await undo.save(`Before round ${mission.round}`).catch(() => false);
+          start ??= await undo.latest().catch(() => undefined);
           if (!isSaved && canUndo) run.emit({ type: 'notice', text: 'This folder is too large to keep copies of, or git is missing, so the changes of the agents cannot be undone.' });
           canUndo = isSaved;
           return setUp(prompt);
         },
-        verify: (summary) => this.verify(mission, chat, run, deps, summary),
+        verify: async (summary) => {
+          const untried = hasReminded ? [] : untriedCode(chat.messages.slice(-1));
+          if (untried.length > 0) {
+            hasReminded = true;
+            run.emit({ type: 'notice', text: `The code was not run yet, so I try it first: ${untried.join(', ')}.` });
+            return { reached: false, missing: tryItFirst(untried), isReminder: true };
+          }
+          const isKept = await undo.save(`After round ${mission.round}`).catch(() => false);
+          const names = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
+          return this.verify(mission, chat, run, deps, summary, names ?? filesOf(chat.messages.slice(-1), chat.folder));
+        },
+        takeNews: () => current.moved ?? (current.board.hasOrders(LEAD) ? current.board.newsFor(LEAD) : undefined),
         maxRounds: () => loadSettings().agents.maxRounds,
+        isTooLong: () => time.isUp,
         onChange: async (next) => {
-          this.tell({ type: 'mission', mission: { ...next } });
+          // The end is told once everything belongs to it: the files, and the question for the next request.
+          if (next.state === 'working') this.tell({ type: 'mission', mission: { ...next } });
           await this.desk.save(chat);
         },
-      }));
+        });
+      });
     } catch (error) {
       const wasStopped = run.abort.signal.aborted;
       Object.assign(mission, { state: 'paused', note: wasStopped ? 'Stopped.' : errorText(error) });
       run.emit(wasStopped ? { type: 'notice', text: 'Stopped.' } : { type: 'error', message: errorText(error) });
     } finally {
+      clearInterval(clock);
+      await this.team?.stopAll();
+      this.team = undefined;
       await browser.close();
-      await undo.save('After the last round').catch(() => false);
+      const isKept = await undo.save('After the last round').catch(() => false);
+      const changed = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
+      if (mission.state === 'done') mission.followUp = await followUp(deps.llama, { ...mission, messages: chat.messages }, run.abort.signal);
+      if (!mission.isClaimed && (mission.state === 'done' || outcome.end === 'stuck')) this.desk.onResult(mission.state === 'done');
       chat.updatedAt = Date.now();
+      // Every end is an answer: what came out, and where it is.
+      if (mission.state !== 'working' && mission.note !== undefined && !mission.note.includes('Files written in') && !(mission.isSaid && !changed?.length)) mission.note = `${mission.note}\n\n${filesLine(chat.messages.slice(-1), current.place, changed)}`;
+      mission.workedMs = (mission.workedMs ?? 0) + Date.now() - startedAt;
       await this.desk.save(chat).catch((error: unknown) => console.error('Could not save the mission', error));
       this.current = undefined;
-      this.desk.onEnd();
+      const goesOn = !run.abort.signal.aborted && (outcome.end === 'moved' ? await this.desk.onMoved(chat, current.moved ?? 'Go on.').catch(() => false) : outcome.end === 'stuck' && (await this.desk.onStuck(chat).catch(() => false)));
+      this.desk.onEnd(run.abort.signal.aborted);
       this.tell({ type: 'mission', mission: { ...mission } });
       this.tell({ type: 'done' });
-      if (mission.state !== 'working' && !run.abort.signal.aborted) this.desk.onCall(mission.state);
+      if (mission.state !== 'working' && mission.state !== 'waiting' && !run.abort.signal.aborted && !goesOn) this.desk.onCall(mission.state);
       this.listeners.clear();
     }
+  }
+
+  /** Lets sub-agents start on parts that do not need each other. Returns what the main agent has to know about it. */
+  private async handOut(goal: string, folder: string, run: Run, deps: Dependencies): Promise<string> {
+    const { team } = this;
+    if (!team || !mayHaveParts(goal)) return '';
+    run.emit({ type: 'progress', text: 'Looking for parts that can be done at the same time' });
+    // Without a plan, the main agent does it alone or hands out work by itself.
+    const parts = await planParts(deps.llama, goal, folder, await namesIn(folder), run.abort.signal).catch(() => []);
+    run.abort.signal.throwIfAborted();
+    if (parts.length === 0) return '';
+    const names = parts.map(({ title }) => `"${title}"`).join(', ');
+    run.emit({ type: 'answer', text: `This has ${parts.length} parts that do not need each other, so sub-agents work on them at the same time: ${names}. I check everything at the end.` });
+    team.hand(parts.map(({ title, files, task }) => ({ title, kind: 'code' as const, files, task: `${task}\n\nThe whole goal, only so that you know what your part belongs to:\n${goal}` })));
+    return `\n\nSub-agents have already done these parts, and their reports are above: ${names}. Do not do them again. Look at their files, run them to check them, correct what is wrong, and do what is still missing. Then report.`;
+  }
+
+  private async confirmFolder(run: Run, folder: string): Promise<boolean> {
+    const inside = (await namesIn(folder)).slice(0, 25).join(', ') || 'nothing, it is empty';
+    return (await run.ask('Is this the right folder?', `${folder}\n\nIn it: ${inside}\n\nWith yes, the agents read, create and change files there.`, [{ value: 'yes', label: 'Yes, work here' }, { value: 'no', label: 'No' }])) === 'yes';
+  }
+
+  /** The conversation of the model belongs to a folder, so it starts a new one there. Nothing that the user said gets lost. */
+  private moveTo(chat: Chat, folder: string, text: string): void {
+    const { current } = this;
+    if (!current) return;
+    const open = current.board.hasOrders(LEAD) ? `\n${current.board.newsFor(LEAD) ?? ''}` : '';
+    current.moved = `${text}${open}`;
+    chat.folder = folder;
+    chat.sessionId = undefined;
+    current.round?.abort.abort();
   }
 
   /** Prepares the main agent with its tools. The result lets it work for one round. */
   private mainAgent(chat: Chat, run: Run, deps: Dependencies, policy: AgentPolicy, browser: AgentBrowser): (prompt: string) => Promise<RoundResult> {
     const isLight = isLowSpec(deps.settings);
     const canBrowse = !isLight && hasBrowser();
-    const limit = helperLimit(deps.settings);
+    const limit = helperLimit(deps.settings, deps.helperLlama?.model ?? (deps.llama.model && { ...deps.llama.model, ...(deps.llama.contextTokens ? { contextTokens: deps.llama.contextTokens } : {}) }));
+    // This agent writes the descriptions for pictures itself, so it also gets the skills for those that it can make.
+    const skills = isLight ? undefined : activeSkills(deps.settings.skills, usableKinds());
     let result: RoundResult = { usedTools: false };
     const onOutside = (text: string, source: string): string => {
       policy.hasReadWeb = true;
@@ -261,53 +507,152 @@ export class Missions {
     const report = define(
       'report',
       'End your work. "reached": the goal is reached, and summary names the proof for every part. "needs_user": you cannot go on without the user, and summary says exactly what you need.',
-      { status: z.enum(['reached', 'needs_user']), summary: z.string().min(1).max(4_000) },
+      { status: z.enum(['reached', 'needs_user']), summary: z.string().min(1).max(4_000), next: z.array(z.string().max(120)).max(3).optional().describe('Up to 3 short ideas how the user could improve or extend the result, written as requests to you') },
       async (input) => {
+        if (board.hasOrders(LEAD)) return ok(`${board.newsFor(LEAD) ?? ''}\nDo this first. Then report.`);
+        const busy = team?.busy ?? [];
+        if (busy.length > 0) return ok(`Your sub-agents are still working: ${busy.map(({ title }) => title).join(', ')}. Use team with "wait" and check their results first, or stop them.`);
+        // Small models rather report a login than hand it over, so the app does it for them.
+        if (input.status === 'needs_user' && (await browser.needsUser())) {
+          const { text, source } = await browser.use({ action: 'login' });
+          return ok(`${onOutside(textPart(text, 1, PAGE_CHARS), source)}\nThe user was asked and is done. Go on with the goal now.`);
+        }
         result.report = input;
-        return Promise.resolve(ok('Noted. Stop here with one short sentence.'));
+        return ok('Noted. Stop here with one short sentence.');
       },
     );
-    const browse = define(
+    const step = { action: z.enum(['open', 'read', 'find', 'click', 'type', 'choose', 'press', 'scroll', 'back', 'login', 'watch']), url: z.string().optional(), ref: z.string().optional(), text: z.string().optional(), seconds: z.number().int().min(5).max(180).optional(), list: z.string().optional() };
+    const handsOut = { wasTold: false };
+    const browserTool = (own: AgentBrowser) => define(
       'browser',
-      'Use a real browser window, one step at a time. open (url), read, click (ref), type (ref, text), choose (ref, text), press (text: a key), scroll (text: up or down), back, login (the user signs in). Returns the page as a list with refs such as e12. Refs change with every step.',
-      { action: z.enum(['open', 'read', 'click', 'type', 'choose', 'press', 'scroll', 'back', 'login']), url: z.string().optional(), ref: z.string().optional(), text: z.string().optional(), part: z.number().int().min(1).default(1) },
-      async (input) => {
-        const { text, source } = await browser.use(input);
-        return ok(onOutside(textPart(text, input.part, PAGE_CHARS), source));
+      'Use a real browser window. open (url), click (ref), type (ref, text), choose (ref, text), press (text: a key), scroll (text: up or down), back, find (text: shows lines with a word, also in long menus), read (the whole page again), login (the user signs in, or shows that a person is there), watch (seconds, list: heading of one list, text: name of a number such as MC): follows live prices for that time and calculates who moved most and who is rising fastest. ' +
+        'Returns the page as a list with refs such as e12, and after an action on the same page only what changed. Put steps that you already know into "then", such as type and then press Enter, because that is much faster.',
+      { ...step, then: z.array(z.object(step)).max(MAX_STEPS).optional(), part: z.number().int().min(1).default(1) },
+      async ({ part, ...call }) => {
+        // Several lists are quicker with several agents, and small models forget to hand them out.
+        if (own === browser && call.action === 'watch' && limit > 1 && !handsOut.wasTold) {
+          const lists = (await own.lists()).slice(0, limit);
+          handsOut.wasTold = true;
+          if (lists.length > 1) return ok(`This page has ${lists.length} lists: ${lists.join(', ')}. Do not watch them one after another. Call ${PREFIX}delegate now with one "research" task for each list, such as: Use the browser with action "watch", list "${lists[0] ?? ''}", seconds ${call.seconds ?? 60}, and report the names, values and changes exactly. The tabs of the sub-agents start on this page.`);
+        }
+        // Only a longer page is read in parts, so nothing is done twice.
+        const { text, source } = part > 1 ? await own.use({ action: 'read' }) : await own.use(call);
+        return ok(onOutside(textPart(text, part, PAGE_CHARS), source));
+      },
+    );
+    const coinTool = define(
+      'coins',
+      'Crypto coins with market cap and price changes of the last 5 minutes, hour and day, already ranked, without a login. From the open data of DEX Screener. The user sees graphs. Use it for questions about coins, and when a trading website does not let you in.',
+      { list: z.enum(['trending', 'new']).default('trending'), chain: z.string().regex(/^[a-z0-9-]{2,30}$/).default('solana') },
+      async ({ list, chain }) => {
+        const { text, chart } = await lookUpCoins(list, chain, run.abort.signal);
+        if (chart) run.emit({ type: 'market', chart });
+        return ok(onOutside(text, COIN_SOURCE));
+      },
+    );
+    // A tab of its own, so that the page of the main agent stays where it is.
+    const collecting = browser.tab((title, body, options, warning) => run.ask(title, body, options, warning));
+    const collect = collectTool(chat.folder, (url) => collecting.openFor(url), onOutside);
+    const findFolder = define(
+      'find_folder',
+      'Find a folder of the user on this computer by its name, also if it is written a bit differently, such as "top 10 money" for top-10-money. Returns the full paths and what is in them.',
+      { name: z.string().min(2).max(120) },
+      async ({ name }) => {
+        const found = await namedFolders(`folder ${name}`);
+        if (found.length === 0) return ok(`No folder called "${name}" was found in Documents, Desktop, Downloads or next to this app. Ask the user where it is.`);
+        const lines = await Promise.all(found.map(async (folder) => `${folder}\n  in it: ${(await namesIn(folder)).slice(0, 25).join(', ') || 'nothing'}`));
+        return ok(`${lines.join('\n')}\nTo work in one of them, call go_to_folder with its path. Now you are in ${chat.folder}.`);
+      },
+    );
+    const goToFolder = define(
+      'go_to_folder',
+      'Go to another folder of the user to work there. Use it when the user names a folder or a path. Files can only be written in the folder where you are.',
+      { path: z.string().min(1).max(400).describe('The whole path, such as one from find_folder') },
+      async ({ path: wanted }) => {
+        const folder = path.resolve(chat.folder, wanted.replace(/^~(?=[\\/]|$)/, os.homedir()));
+        if (!(await stat(folder).then((s) => s.isDirectory(), () => false))) return ok(`There is no folder ${folder}. Look for it with find_folder.`);
+        const names = await namesIn(folder);
+        const inside = names.slice(0, 25).join(', ') || 'nothing, it is empty';
+        if (path.resolve(folder) === path.resolve(chat.folder)) return ok(`You are in ${folder} already. In it: ${inside}`);
+        if (!isWorkplace(folder)) return ok(`${folder} belongs to the system or holds everything of the user, so agents do not work there. You may read files in it. Ask for a folder further inside.`);
+        // The user named it, so there is nothing to ask. A guess of the model has to be confirmed.
+        const said = chat.messages.filter(({ role }) => role === 'user').flatMap(({ parts }) => parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])));
+        const named = (await Promise.all([...said, chat.mission?.goal ?? ''].map((text) => namedFolders(text)))).flat();
+        if (!named.some((name) => path.resolve(name) === folder) && !(await this.confirmFolder(run, folder))) return ok('This is not the right folder. Ask the user for the right one with report "needs_user".');
+        this.moveTo(chat, folder, `Go on in ${folder}.`);
+        return ok('Going there.');
+      },
+    );
+    const askUser = define(
+      'ask_user',
+      'Ask the user one short question with 2 to 4 answers to click, and wait for the answer. Only for what changes the result and what you cannot find out yourself, best before the work starts.',
+      { question: z.string().min(1).max(300), options: z.array(z.string().min(1).max(80)).min(2).max(4) },
+      async ({ question, options }) => {
+        // Anybody may answer with a click, in text or by voice. Without an answer, the work goes on.
+        const { value, text } = await run.askFreely(question, 'Click an answer, or type or say one below. After 2 minutes, the main agent decides by itself.', [...options.map((option, i) => ({ value: String(i), label: option })), { value: DECIDE, label: 'You decide' }], ANSWER_MS);
+        if (text !== undefined) return ok(`The user answered: ${text}`);
+        return ok(value === undefined || value === DECIDE ? 'The user leaves it to you. Decide sensibly and go on.' : `The user chose: ${options[Number(value)] ?? ''}`);
       },
     );
     // Every tool costs a weak computer time at the start, so it only gets what it needs.
-    const extra = [...(limit > 0 ? [delegateTool({ chatId: chat.id, folder: chat.folder, run, deps, policy, limit, onOutside, onDecided })] : []), report, ...(canBrowse ? [browse] : []), ...(this.desk.extraTools?.(run, chat) ?? [])];
+    const board = this.current?.board ?? new TeamBoard(chat.folder);
+    const breather = this.current?.breather ?? new Breather();
+    const team = limit > 0 ? new TeamLead({ breather, chatId: chat.id, folder: chat.folder, run, deps, policy, limit, onOutside, onDecided, ...(canBrowse ? { browse: (who: Run) => {
+      const tab = browser.tab((title, body, options, warning) => who.ask(title, body, options, warning));
+      return { tools: [browserTool(tab), coinTool], close: () => tab.close() };
+    } } : {}) }, undefined, board) : undefined;
+    this.team = team;
+    const extra = [...(team?.tools() ?? []), report, ...(isLight ? [] : [askUser, findFolder, goToFolder, coinTool]), ...(canBrowse ? [browserTool(browser), collect] : []), ...(this.desk.extraTools?.(run, chat) ?? [])];
     const server = createTools({
       run, memory: deps.settings.memory ? deps.memory : undefined, library: deps.library, chats: deps.chats, chatId: chat.id, messages: chat.messages, llama: deps.llama, onOutside, extra,
       switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined },
-      only: ['web_search', 'web_fetch', ...(isLight ? [] : ['chat_search', 'remember'])], ...(isLight ? { direct: [] } : {}),
+      only: ['web_search', 'web_fetch', ...(isLight ? [] : ['chat_search', 'remember', 'model_search', 'model_download', 'model_move', 'model_delete'])], ...(isLight ? { direct: [] } : {}),
     });
-    const role = { systemPrompt: mainPrompt(limit, canBrowse), tools: ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash'], server, policy, isKept: true, onDecided: onDecided('Main agent') };
-    return async (prompt) => {
+    const role = { systemPrompt: mainPrompt(limit, canBrowse, isLight), tools: ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash', ...(skills?.ids.length ? ['Skill'] : [])], server, policy, isKept: true, breathe: breather.hook(run.abort.signal), onStuck: () => {
+        result.isCircling = true;
+        this.current?.round?.abort.abort();
+      }, ...(skills ? { skills } : {}),
+      ...(limit > 0 ? { contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, limit).main } : {}), team: { guard: board.guard(LEAD), tell: board.tell(LEAD) }, onDecided: onDecided('Main agent') };
+    return async (given) => {
       result = { usedTools: false };
+      // It stopped while others were still working, so their reports come with the next round.
+      const reports = team ? await team.wait() : '';
+      const prompt = reports ? `${given}\n\nReports of your sub-agents:\n${reports}` : given;
       let failures = 0;
       // A run of its own, so that a round can end without ending the mission.
       const round = run.helper('', (event) => {
-        if (event.type === 'tool') result.usedTools = true;
+        if (event.type === 'tool') {
+          result.usedTools = true;
+          result.said = undefined;
+        }
+        if (event.type === 'text') result.said = `${result.said ?? ''}${event.text}`;
         if (event.type === 'error') result.error = event.message;
         if (event.type === 'tool_result') failures = event.isError ? failures + 1 : 0;
         run.emit(event);
         if (failures >= MAX_FAILURES) round.abort.abort();
       });
+      if (this.current) this.current.round = round;
       try {
         await relay(query({ prompt, options: agentOptions(chat, round, deps, role) }), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined);
       } catch (error) {
-        if (run.abort.signal.aborted || failures < MAX_FAILURES) throw error;
+        // Ended on purpose, because it failed too often or took too long.
+        if (run.abort.signal.aborted || !round.abort.signal.aborted) throw error;
       } finally {
         run.release(round);
       }
+      if (this.current?.moved !== undefined) return { ...result, hasMoved: true };
+      if (this.current?.isSilent) {
+        this.current.isSilent = undefined;
+        result.isCircling = true;
+        result.error = 'you gave no sign of life for minutes';
+      }
+      if (result.isCircling && !result.report) result.error ??= 'you did the same step again and again';
       if (failures >= MAX_FAILURES) result.error = `${MAX_FAILURES} actions in a row failed`;
       return result;
     };
   }
 
-  private async verify(mission: Mission, chat: Chat, run: Run, deps: Dependencies, summary: string): Promise<Verdict> {
+  private async verify(mission: Mission, chat: Chat, run: Run, deps: Dependencies, summary: string, changed: string[]): Promise<Verdict> {
     if (mission.check) {
       run.emit({ type: 'progress', text: `Checking with: ${mission.check}` });
       const env = agentEnv(deps.llama, deps.llama.contextTokens ?? CONTEXT.min, deps.settings);
@@ -317,9 +662,10 @@ export class Missions {
       run.emit({ type: 'notice', text: `The check "${mission.check}" ${isGood ? 'succeeded' : 'failed'}.`, ...(output ? { details: output } : {}) });
       if (!isGood) return { reached: false, missing: `the command "${mission.check}" failed:\n${output}` };
     }
+    run.emit({ type: 'phase', phase: 'checking' });
     run.emit({ type: 'progress', text: 'Checking whether the goal is reached' });
     try {
-      const verdict = await judge(deps.llama, mission.goal, summary, proofOf(chat.messages), run.abort.signal);
+      const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(chat.messages.slice(-1)) + (await filesNow(chat.folder, changed)), `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal);
       run.emit({ type: 'notice', text: verdict.reached ? 'A second look confirmed that the goal is reached.' : `A second look found something missing: ${verdict.missing}` });
       return verdict;
     } catch (error) {

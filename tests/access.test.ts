@@ -106,7 +106,7 @@ test('wrong passwords lead to a longer and longer wait, also for the right one',
   await assert.rejects(login.signIn('wrong password'), /Wrong/);
   await assert.rejects(login.signIn(PASSWORD), /Try again in 2 min/);
   now += 121_000;
-  assert.equal(login.isSignedIn(await login.signIn(PASSWORD)), true);
+  assert.equal(login.isSignedIn(await login.signIn(PASSWORD), false), true);
   // Many tries at the same moment do not get around the limit.
   const results = await Promise.allSettled(Array.from({ length: 12 }, () => login.signIn('wrong password')));
   assert.equal(results.filter((r) => r.status === 'rejected' && String(r.reason).includes('Try again')).length, 7);
@@ -116,12 +116,12 @@ test('sessions end after a while, and with a new password', async () => {
   await login.setPassword(PASSWORD);
   const token = await login.signIn(PASSWORD);
   now += 11 * 3_600_000;
-  assert.equal(login.isSignedIn(token), true);
+  assert.equal(login.isSignedIn(token, true), true);
   now += 13 * 3_600_000;
-  assert.equal(login.isSignedIn(token), false);
+  assert.equal(login.isSignedIn(token, true), false);
   const other = await login.signIn(PASSWORD);
   await login.setPassword('another long password');
-  assert.equal(login.isSignedIn(other), false);
+  assert.equal(login.isSignedIn(other, true), false);
 });
 
 test('codes match the examples of the standard, and work once', async () => {

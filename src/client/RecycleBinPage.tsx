@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RECYCLE_HOURS, type RecycleBin, type RecycledChat } from '../shared/types.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
@@ -32,7 +33,7 @@ export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) =>
         It holds chats and agent work together.
       </p>
       {bin && bin.bytes >= WARN_BYTES && (
-        <p className="notice">It takes {formatBytes(bin.bytes)} on your drive. <button className="small outline" onClick={empty}>Empty it</button></p>
+        <p className="notice">It takes {formatBytes(bin.bytes)} on your drive. <Button variant="outline" className="small" onClick={empty}>Empty it</Button></p>
       )}
       {bin?.chats.length === 0 && <p className="muted">The recycle bin is empty.</p>}
       {bin?.chats.map((c) => (
@@ -42,8 +43,8 @@ export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) =>
             <p className="small muted">Removed for good in {timeLeft(c.removedAt)}</p>
           </span>
           <div className="bar">
-            <button className="outline" onClick={() => void restore(c.id)}>Restore</button>
-            <button className="outline" onClick={() => removeNow(c)}>Delete now</button>
+            <Button variant="outline" onClick={() => void restore(c.id)}>Restore</Button>
+            <Button variant="outline" onClick={() => removeNow(c)}>Delete now</Button>
           </div>
         </div>
       ))}

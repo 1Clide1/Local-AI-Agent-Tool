@@ -1,4 +1,6 @@
 import { useRef, useState, type MouseEvent } from 'react';
+import { Icon } from './ui/Icon.js';
+import { Button } from './ui/index.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
@@ -36,7 +38,7 @@ export function RecycleBinButton({ isOpen, onOpen, onEmptied, onError }: Props) 
   const size = bytes === undefined ? '' : formatBytes(bytes);
   return (
     <>
-      <button
+      <Button
         className={isOpen ? 'recycle on' : 'recycle'}
         title={size && `Uses ${size}. Right-click to empty.`}
         onClick={onOpen}
@@ -44,10 +46,10 @@ export function RecycleBinButton({ isOpen, onOpen, onEmptied, onError }: Props) 
         onFocus={measure}
         onContextMenu={openMenu}
       >
-        Recycle bin <span className="small muted size">{size}</span>
-      </button>
+        <span><Icon name="trash" /> Recycle bin</span> <span className="small muted size">{size}</span>
+      </Button>
       <div ref={menu} popover="auto" className="menu">
-        <button disabled={!bytes} onClick={empty}>{bytes ? `Empty recycle bin (${size})` : 'The recycle bin is empty'}</button>
+        <Button disabled={!bytes} onClick={empty}>{bytes ? `Empty recycle bin (${size})` : 'The recycle bin is empty'}</Button>
       </div>
     </>
   );

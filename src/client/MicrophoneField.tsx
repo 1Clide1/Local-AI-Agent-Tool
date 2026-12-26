@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Button, Select } from './ui/index.js';
 import { LevelMeter } from './LevelMeter.js';
 import {
   chooseMicrophone, chosenMicrophone, closeMicrophone, explainMicrophoneError, listMicrophones, openMicrophone,
@@ -39,16 +40,16 @@ export function MicrophoneField({ onError }: { onError: (e: Error) => void }) {
   return (
     <div className="field stack">
       <label htmlFor="microphone">Microphone</label>
-      <select id="microphone" value={named.some((d) => d.deviceId === chosen) ? chosen : ''} onChange={(e) => pick(e.target.value)}>
+      <Select id="microphone" value={named.some((d) => d.deviceId === chosen) ? chosen : ''} onChange={(e) => pick(e.target.value)}>
         <option value="">Default of this device</option>
         {named.map((d) => (
           <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
         ))}
-      </select>
+      </Select>
       <div className="bar">
-        <button className="outline" onClick={() => (stream ? setStream(undefined) : void listen())}>
+        <Button variant="outline" onClick={() => (stream ? setStream(undefined) : void listen())}>
           {stream ? 'Stop test' : 'Test microphone'}
-        </button>
+        </Button>
         {stream && <LevelMeter stream={stream} />}
       </div>
       <p className="small muted">

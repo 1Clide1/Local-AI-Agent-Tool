@@ -5,9 +5,9 @@ import { createStage } from './stage.js';
 import { must } from '../shared/must.js';
 
 const SIZE = 25;
-const FLY_SECONDS = 1.1;
+const FLY_SECONDS = 1;
 /** The last cube starts this much later than the first. */
-const SPREAD_SECONDS = 1;
+const SPREAD_SECONDS = 0.7;
 
 /** How close the mouse has to come to a cube, in cube sizes. */
 const REACH = 1.1;

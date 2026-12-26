@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { relay } from '../src/server/agent/agent.js';
 import { noCircles } from '../src/server/agent/noRepeats.js';
 import { repeatsItself } from '../src/server/agent/repetition.js';
 import { Run } from '../src/server/agent/run.js';
-import { shareOf } from '../src/server/agents/helpers.js';
+import { sharesOf } from '../src/server/agents/helpers.js';
 
 test('notices a model that is stuck, and leaves ordinary long texts alone', () => {
   assert.ok(repeatsItself('Let me check the file again to be sure that everything is right. '.repeat(120)));
@@ -36,6 +39,26 @@ test('a capable model is told when it goes in circles, but may repeat a test aft
   assert.equal(pattern.slice(0, 7).includes(true), false);
 });
 
+test('writing the same file again and again ends the round', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'circle-'));
+  try {
+    const file = path.join(dir, 'stablecoins.ts');
+    writeFileSync(file, 'export const A = 1;');
+    let stuck = 0;
+    const guard = noCircles(() => stuck++);
+    const call = async (tool: string, input: Record<string, unknown>) => JSON.stringify(await guard({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 'a', session_id: 's', transcript_path: '', cwd: '' }, 'a', { signal: new AbortController().signal }));
+    // Reading in between does not hide it.
+    for (let i = 0; i < 4; i++) {
+      assert.match(await call('Write', { file_path: file, content: 'export const A = 1;' }), /already contains exactly this/);
+      if (i < 2) await call('Read', { file_path: file });
+    }
+    assert.equal(stuck, 1);
+    assert.equal(await call('Write', { file_path: file, content: 'export const A = 2;' }), '{}');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a round ends with the first report, however often the model wants to repeat it', async () => {
   let reports = 0;
   let isClosed = false;
@@ -54,5 +77,7 @@ test('a round ends with the first report, however often the model wants to repea
 });
 
 test('sub-agents share the memory for conversations, but none gets too little', () => {
-  assert.deepEqual([shareOf(131072, 3), shareOf(49152, 3)], [43690, 32768]);
+  assert.deepEqual([sharesOf(131072, 3), sharesOf(131072, 5)], [{ main: 65536, helper: 21845 }, { main: 49152, helper: 16384 }]);
+  assert.deepEqual([sharesOf(65536, 2), sharesOf(65536, 3)], [{ main: 32768, helper: 16384 }, { main: 26214, helper: 13107 }]);
+  for (const helpers of [1, 2, 3, 4, 5]) assert.ok(sharesOf(131072, helpers).main + helpers * sharesOf(131072, helpers).helper <= 131072, String(helpers));
 });

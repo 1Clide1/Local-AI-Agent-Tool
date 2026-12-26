@@ -47,10 +47,16 @@ export async function previewFile(folder: string, target: string): Promise<strin
 const PICKER = `
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
-$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+# A window that is really shown and stays on top. The dialog belongs to it, so it cannot open behind the app.
+$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; FormBorderStyle = 'None'; StartPosition = 'CenterScreen'; Width = 1; Height = 1 }
+$owner.Show()
+$owner.Activate()
+Add-Type -AssemblyName Microsoft.VisualBasic
+try { [Microsoft.VisualBasic.Interaction]::AppActivate($PID) } catch { }
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
 $dialog.Description = 'Choose the folder the model can work in'
 if ($dialog.ShowDialog($owner) -eq 'OK') { $dialog.SelectedPath }
+$owner.Close()
 `;
 
 /** Folder dialogs of the other systems. The first one that is installed is used. */

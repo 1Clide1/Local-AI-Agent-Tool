@@ -2,7 +2,7 @@ import type { Chat, ChatMessage } from '../../shared/types.js';
 
 const PASSAGE_CHARS = 500;
 /** Words too common to tell chats apart. */
-const COMMON = new Set('a an and are as at be did do for from had has have how i in is it me my of on or our that the this to was we what when where which who with you your'.split(' '));
+export const COMMON = new Set('a an and are as at be did do for from had has have how i in is it me my of on or our that the this to was we what when where which who with you your'.split(' '));
 
 export interface ChatPassage {
   title: string;
@@ -11,7 +11,7 @@ export interface ChatPassage {
   text: string;
 }
 
-const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+export const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 /** The separate texts of a message. Tool calls are long, so they only count when they are asked for. */
 function textsOf(message: ChatMessage, withTools: boolean): string[] {
   const said = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('').trim();

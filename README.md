@@ -1,21 +1,21 @@
 # Local AI Agent
 
-## New in version 1.2.0
+## New in version 1.3.0
 
-- **Agents:** a main agent with up to three sub-agents works on a goal until it is reached and checked.
-- **One chat for everything:** ask for a text, a picture or a video. The app understands which one you mean, loads the right model, and asks if it is not sure.
-- **Better pictures:** the app works out what your words mean, and can use your own pictures as a reference.
-- **Models:** search Hugging Face by name, see how fast a model runs on your computer, and follow the download.
-- **Voice:** speak in every message box, and let answers be read aloud.
-- **Memory:** chats and agents remember what matters about you, on your computer only.
-- **Phones:** scan a QR code and use the app on your iPhone or Android phone, on your Wi-Fi or through a private connection.
-- **Servers:** run it on a home server, a rented server or in Docker. See [Run it on a server](#run-it-on-a-server).
-- **App window:** the app opens in its own window, keeps its files and starts faster.
-- **Safer web:** pages open in a locked-in browser, and more private addresses are blocked.
+- **A conversation that goes on:** Chat and Agents understand unclear prompts, answer, look whether something is missing, and then ask in their own words what comes next.
+- **Agents go where you say:** "go to the coding folder" is enough. They go there, prove it with what is in it, and wait for your next request.
+- **Agents work as a team:** with a model that fits on the graphics card, a main agent hands out parts to up to 5 sub-agents. You see, read and hear what everybody does.
+- **The most reliable model first:** agents start with the model that did what was asked most often. If one gets stuck, it gets a hint, and then a more reliable one goes on.
+- **Clear warnings:** deleting or replacing files always asks, with a warning of its own that says what could happen. It can be read aloud, and a sound plays when you are in another tab.
+- **Whose turn it is:** both sections show whether the model loads, answers, checks, waits for you or has finished.
+- **Faster browsing and graphs:** agents need about half the time on websites, follow live numbers, and hand logins to you.
+- **Skills, memory and speed:** both sections share skills from GitHub, notes about your projects and rules that you set, and show the tokens per second.
+- **On your phone:** after your first request, the app offers a QR code. Scan it and you are in, with or without a password.
+- **A look for every device:** bold neobrutalism or Y2K on computers, as you like, glass on an iPhone or iPad, and the style of a Galaxy phone on Android.
 
 [Everything that changed](CHANGELOG.md)
 
-## What it is
+## How it works
 
 Chat, write code, search the web, and make pictures and videos with AI models that run on your own PC.
 No account, no subscription, and nothing you type leaves your computer unless you allow a web search.
@@ -24,10 +24,10 @@ No account, no subscription, and nothing you type leaves your computer unless yo
 
 *Waiting time is cut in this recording.*
 
-[How it works](#how-it-works) · [Start in 4 steps](#start-in-4-steps) · [Use the features](#use-the-features) · [Run it on a server](#run-it-on-a-server) · [What it can do](#what-it-can-do) ·
-[What it cannot do](#what-it-cannot-do) · [Models](#models) · [Safety](#safety) · [Problems](#problems) · [Technical details](docs/DETAILS.md)
+[How it works](#how-it-works) · [Use it on your computer](#use-it-on-your-computer) · [Run it on a server](#run-it-on-a-server) · [Use the features](#use-the-features) · [What it can do](#what-it-can-do) ·
+[What it cannot do](#what-it-cannot-do) · [Style](#style-and-design) · [Models](#models) · [Safety](#safety) · [Problems](#problems) · [Technical details](docs/DETAILS.md)
 
-## How it works
+### From your message to the answer
 
 ```mermaid
 flowchart LR
@@ -41,11 +41,15 @@ flowchart LR
 1. You write a message in the app window.
 2. An AI model on your own graphics card and RAM reads it and decides what to do.
 3. If it needs a file, a command or the web, **the app asks you first**. Nothing happens before you say yes.
-4. The model looks at the result, continues if needed, and answers in the chat.
+4. The model looks at the result, goes on if something is missing, and answers.
+5. It asks what comes next, in words that fit, and waits for your next message. This goes on for as long as you like.
+
+**Chat** is for questions, code, pictures and everything where you want to follow each step. **Agents** work on a whole goal by themselves, in rounds, until a second look confirms it.
+Both ask before critical actions, and nothing turns that off.
 
 The graphics card holds one engine at a time. The app loads the model that each message needs by itself.
 
-## Start in 4 steps
+## Use it on your computer
 
 You need [Git](https://git-scm.com/downloads) and [Node.js 20 or later](https://nodejs.org/en/download). The app gets everything else.
 
@@ -76,7 +80,7 @@ Run `sh start.sh` in the folder. Chat, code and web are made for it. There was n
 
 #### On every system
 
-This installs what the app needs and opens it in its own window. It needs Chrome or Edge for that. The address is http://localhost:4317. If Node.js is missing, it helps you get it.
+This installs what the app needs and opens it in its own window. It needs Chrome for that. The address is http://localhost:4317. If Node.js is missing, it helps you get it.
 Where a feature has no ready-made download for your system, the setup links to the official instructions. Keep the terminal open for now.
 
 ### 2. Pick a model and click Download
@@ -108,6 +112,34 @@ from then on, without a terminal. If the app already runs, the shortcut just ope
 **To stop,** close the app's window with X. That also stops the model and frees the memory. If you use a browser tab instead, click
 **Settings → Turn off**, or press Ctrl+C in the terminal.
 
+## Run it on a server
+
+| Where | Works | Good to know |
+| --- | --- | --- |
+| **Your own PC** (localhost) | Yes, best | Every feature. Your phone can use it too |
+| **Home server** with Ubuntu, Debian or Windows Server | Yes | A graphics card makes it quick. Without one, use small models |
+| **Docker**, on any Linux server | Yes, new | One command. Agents are locked into a container. No browser window, pictures or videos |
+| **Hostinger VPS** and other rented servers | Yes, slowly | No graphics card, and limits on the processor. See below |
+| Heroku, Vercel, Netlify, normal web hosting | No | They stop long-running programs or cannot store large models |
+
+**Docker and Tailscale,** the shortest way:
+
+```bash
+git clone https://github.com/1Clide1/qwen-harness.git && cd qwen-harness
+docker compose up -d --build
+docker compose logs tailscale                                       # open the link to sign in
+docker compose exec app node dist/server/access/setPassword.js      # password and address
+docker compose restart app
+```
+
+No port of the server is opened. Only devices in your own Tailscale account reach the app, and they still need the password.
+
+**Hostinger, before you pay for it:** VPS plans have no graphics card, so only models with about 2 billion parameters are usable. Hostinger also
+[slows a VPS down](https://www.hostinger.com/support/6899741-what-is-the-cpu-use-limit-for-vps) when the processor is busy for more than 180
+minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web hosting plans do not work at all.
+
+**[All steps for servers, and what protects them](docs/SERVER.md)**
+
 ## Use the features
 
 ### It asks before it acts
@@ -121,21 +153,34 @@ changes that time from "every time" to 24 hours. Deleting, overwriting and other
 
 The **Agents** tab works on a goal by itself, for as long as it takes. A main agent makes a plan, hands parts to sub-agents, checks the results and goes on.
 
-1. Open **Agents** at the top, next to Chat. The first time, answer one question: may they do everyday things without asking? With "No", one answer covers a
-   whole kind of action until the work ends. Settings has a switch for every kind.
-2. Describe the goal and choose a folder. You can add a command that must succeed, such as `npm test`.
+1. Open **Agents** at the top, next to Chat. The first time, answer one question: may they do everyday things without asking? With "No", each kind of
+   action asks first, and stays allowed for good once you said yes three times. Settings has a switch for every kind.
+2. Describe the goal and choose a folder. If you name one, such as "the folder top 10 money", the agents go there and show what is in it. You can add a command that must succeed, such as `npm test`.
 3. Do something else. They go on when you close the page, and call you when they need you or are done.
 
-- **Critical actions always ask,** whatever you chose: deleting, replacing, installing, publishing, and buttons on websites that send or buy something.
-- **How many sub-agents** work at once depends on your computer: up to 3 with an 8 GB graphics card, 2 without one, and none on weak laptops, where the
-  main agent works alone. With a model that fits on the graphics card, such as Qwen 3.5 4B, they really write at the same time: 249 tokens per second
-  together on an RTX 3070. With Qwen 4 they take turns, about 40 together, but need far fewer attempts: in our test they finished in 169 seconds what
-  the small model had not finished after 260. So use Qwen 4 for agents, and the small one for quick chats.
-- **The browser** is a window of its own that you can watch. If a website needs a login, the agents ask and you sign in yourself. They never see your password.
+- **It is a conversation.** Say "go to the coding folder", and they go there, show it and ask what comes next. They say what they understood, show their steps, end
+  with the result, and ask for your next request in words that fit.
+- **Critical actions always ask,** whatever you chose, with a warning of its own that says what could happen: deleting or replacing files, installing, publishing, and buttons on websites that send or buy something.
+- **How many sub-agents** work at once depends on the model. It has to fit on the graphics card completely, such as Qwen 3.5 4B with 8 GB. Then up to
+  5 work at the same time, and 2 is the default: measured on an RTX 3070, each of 4 agents writes 46 tokens per second, and each of 6 writes 35.
+  More than 2 need a larger context, because every agent needs room for its own conversation.
+  A larger model such as Qwen 4 could only take turns, so its main agent works alone.
+- **The model of the agents** is chosen by itself. It is an accurate one that can lead the most sub-agents, and the quicker one if they are equal. The menu shows for each model how accurate it is, its speed in tok/s and
+  how many sub-agents are possible, with colours. The app also counts how your own goals end. If a model hangs or goes in circles, it gets a hint, and
+  then a more reliable one goes on, or the agents ask you. Qwen 4 works alone, so pick Qwen 3.5 4B if you want a team. The menu at the top shows the results, which models work as a team and which
+  alone, and your choice there counts for the agents only.
+- **Your computer stays usable:** on long jobs the agents take short breaks and work about 75 percent of the time. Models use at most 75 percent of the memory of the graphics card by default.
+- **They work as a team.** The main agent can go on with its own part while the others work, ask how far they are, correct them and stop them. Every
+  file belongs to one of them, and a part such as tests waits for the code it needs.
+- **You can talk to them** at any time, in text or by voice: to add something, to correct them or to answer a question. **Read aloud** tells you what the team does.
+- **When the goal is reached,** they suggest how to go on and rest until you write something.
+- **Several goals:** a goal that you add while they work waits in line and starts by itself.
+- **The browser** is a window of its own that you can watch. If a website needs a login or wants to see a person, the agents stop. You do it in their window and write or say "done". They never touch a login and never see your password. Some websites, and signing in with Google, refuse browsers that a program controls. The app does not get around that.
 - **A goal only counts as reached** after a second look found proof.
 - **Pictures and videos:** the main agent can make them for a goal. Everything else pauses for one to two minutes, because the models do not fit on the graphics card together.
-- **Undo changes** brings the folder back to before any round.
+- **Undo changes** brings the folder back to before any round, and to before a file was replaced. Replacing one of your files asks like deleting it. Files that the agents made during the same work are theirs.
 - **Trading and money:** agents may work with the official API of an exchange if you ask for it and give them a key. The app warns you about the risks and does not stop them, so read [Safety](#safety) first.
+- **Coins:** the agents know trending and new coins with market caps and price changes from the open data of [DEX Screener](https://docs.dexscreener.com), and show graphs.
 - **Sub-agent model:** sub-agents use the same model. With a graphics card of 12 GB or more, Settings can give them a small, quick one of their own.
 
 Everything the agents did is in **Settings > Agents > What the agents did**.
@@ -151,12 +196,14 @@ The app can also **answer aloud**. It offers this after your first spoken messag
 ### Memory
 
 Chats and agents share short notes about you and your projects, such as "prefers short answers". Tell the model to remember something, or it does so by itself and
-says so. When you empty the recycle bin, your own words from those chats are kept in short form. All of it stays on your computer, takes at most 5 MB, and never holds
-passwords. **Settings > General > Memory** shows every note, removes them, and turns the memory off.
+says so. You can also give **rules** that always apply, such as "from now on, answer in short sentences", or only for one project. When you empty the recycle bin, your own words from those chats are kept in short form. All of it stays on your computer, takes at most 5 MB, and never holds
+passwords. A new chat or goal also gets a short summary of earlier work from both sections, but only if it clearly belongs to it and reading it is quicker than
+looking it up later. **Settings > General > Memory** shows every note, removes them, and turns the memory off.
 
 ### Notifications
 
 **Settings > Notifications** tells you when an action needs your approval or the work is done, with a soft sound, also when the app is in the background.
+If a question is open while you are in another tab, the sound plays even without notifications. If answers are read aloud, questions and warnings are too.
 
 ### On your phone
 
@@ -164,10 +211,10 @@ The phone shows the app that runs on your computer, so **the computer has to be 
 
 **On your Wi-Fi,** the quick way:
 
-1. Click **Use on your phone** in the sidebar, and choose a password.
-2. Scan the QR code with the camera of your phone, or type the link that is shown, such as `http://192.168.1.20:4317`. `localhost` does not work,
-   because on a phone it means the phone itself.
-3. Sign in with your password.
+1. After your first request, the app offers this by itself. Later, it is in **Settings > Phone and remote**. The first time, say whether you want a password.
+2. Scan the QR code with the camera of your phone. Without a password, you are in: every code works once, and only for a few minutes.
+3. With a password, sign in with it. You can then also type the link, such as `http://192.168.1.20:4317`. `localhost` does not work, because on a phone
+   it means the phone itself.
 
 This link is off until you turn it on, only works on the same Wi-Fi, and is not encrypted. On a network that is not marked as private, such as in a
 café, it stays closed until you allow it there. The app never changes your firewall.
@@ -210,17 +257,20 @@ makes the same one without. Everything shows in the chat first, and you decide w
 ![Skills in Settings](docs/media/skills.webp)
 
 A skill is a written guide for one kind of work, such as finding bugs. In **Settings → Skills**, paste a GitHub link, look at what is
-in it and add it. Only the skill folders are copied, never a repository's hooks or servers. The model sees the names of the skills
-that are on, and asks you before it uses one.
+in it and add it. Only the skill folders are copied, never a repository's hooks or servers. Chat and Agents see the names of the skills
+that are on. Chat asks you before it uses one.
+
+Every skill is for one kind of model: text and code, pictures, or video. The app works that out, and you can change it. A skill for pictures shapes the
+description that the picture model gets, because that model cannot read instructions itself.
 
 ### Context size
 
 ![The context slider explains speed and memory](docs/media/context.webp)
 
 This is how much of a chat the model remembers word for word. Every model starts with the largest size that costs
-no speed, at most 128K. A bigger size is slower, and the slider shows by how much.
+no speed, at most 128K. Models that share the RAM, such as Qwen 4, start with 64K. A bigger size is slower, and the slider shows by how much.
 
-The bar in the sidebar shows how full it is. At the mark, 98,000 tokens with the default size, older messages are summarised.
+The bar in the sidebar shows how full it is. At the mark, 49,000 tokens with a size of 64K, older messages are summarised.
 The model keeps your own messages, a list of the work done and the important details, and it can look up the rest in the saved
 chat. Click the notice in the chat to see what it remembers.
 
@@ -233,7 +283,7 @@ message box shows what comes next, and each message can be removed. **Stop** pau
 
 ![The start screen in terminal style](docs/media/terminal.webp)
 
-The `>_` button above the chat shows it like a classic terminal, with animations made of text.
+**Settings > General > Terminal theme** shows the whole app like a classic terminal, with animations made of text.
 
 ### An app of its own
 
@@ -241,7 +291,7 @@ The `>_` button above the chat shows it like a classic terminal, with animations
 
 - **Desktop shortcut:** the app offers it after the first answer, and Settings can add or remove it. It starts everything without a terminal and
   loads your last model.
-- **Install:** in Settings, for a Start menu entry in Chrome or Edge.
+- **Install:** in Settings, for a Start menu entry in Chrome.
 - **Start the harness:** this button shows only while the app is off. It needs "Save to desktop" once.
 - **Close it with X:** closing the installed app's window also stops the server and frees the memory. Closing a browser tab does not.
   A download finishes first.
@@ -250,34 +300,6 @@ The `>_` button above the chat shows it like a classic terminal, with animations
 - The first start shows the logo for five seconds. Move the mouse through it, and its pieces fly off. The welcome screen tells the time and follows holidays. On other days, ten quiet
   animations take turns, and a new one comes after ten minutes of use. Animations run at 60 pictures
   per second at most, and the app offers 30 if they are slow. Settings turns them off.
-
-## Run it on a server
-
-| Where | Works | Good to know |
-| --- | --- | --- |
-| **Your own PC** (localhost) | Yes, best | Every feature. Your phone can use it too |
-| **Home server** with Ubuntu, Debian or Windows Server | Yes | A graphics card makes it quick. Without one, use small models |
-| **Docker**, on any Linux server | Yes, new | One command. Agents are locked into a container. No browser window, pictures or videos |
-| **Hostinger VPS** and other rented servers | Yes, slowly | No graphics card, and limits on the processor. See below |
-| Heroku, Vercel, Netlify, normal web hosting | No | They stop long-running programs or cannot store large models |
-
-**Docker and Tailscale,** the shortest way:
-
-```bash
-git clone https://github.com/1Clide1/qwen-harness.git && cd qwen-harness
-docker compose up -d --build
-docker compose logs tailscale                                       # open the link to sign in
-docker compose exec app node dist/server/access/setPassword.js      # password and address
-docker compose restart app
-```
-
-No port of the server is opened. Only devices in your own Tailscale account reach the app, and they still need the password.
-
-**Hostinger, before you pay for it:** VPS plans have no graphics card, so only models with about 2 billion parameters are usable. Hostinger also
-[slows a VPS down](https://www.hostinger.com/support/6899741-what-is-the-cpu-use-limit-for-vps) when the processor is busy for more than 180
-minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web hosting plans do not work at all.
-
-**[All steps for servers, and what protects them](docs/SERVER.md)**
 
 ## What it can do
 
@@ -308,6 +330,18 @@ minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web ho
 - **Run everything on every PC.** It is made for Windows with an NVIDIA card. Linux and macOS cannot make pictures and video yet. Weaker computers get a smaller model, which was
   not tested on such a computer yet. Pictures and video need an NVIDIA card with 8 GB.
 
+## Style and design
+
+Every device gets a look that feels at home there, in dark and light:
+
+| Device | Look |
+| --- | --- |
+| Computer | Neobrutalism: thick edges, hard shadows, flat colours. **Settings > General > Design** also has Y2K, soft purple and the terminal |
+| iPhone and iPad | Glass: see-through panes and round shapes |
+| Android | Like a classic Galaxy phone: solid surfaces and large round cards |
+
+In the design menu, click the arrows or use the arrow keys, and the app changes at once. Buttons and fields are built with [Chakra UI](https://chakra-ui.com) (MIT licence), so they look the same on every page. The icons are [Heroicons](https://heroicons.com) (MIT licence) on computers and Google's [Material Symbols](https://fonts.google.com/icons) (Apache licence) on phones.
+
 ## Models
 
 | Model | Job | Runs on | Size | License |
@@ -324,11 +358,12 @@ minutes, which long agent goals can cause. Take at least 8 GB of RAM. Its web ho
 
 | Model | Context by default | Tokens per second | Good for |
 | --- | --- | --- | --- |
-| Qwen 3.5 4B | 128K | about 95 | Quick answers in long chats |
-| Llama 3.2 3B | 48K | about 105 | Quick answers |
+| Qwen 3.5 4B | 64K | about 90 | The default: quick answers, websites, agents as a team |
+| Qwen 3.5 9B | 32K | about 64 | Better answers in short chats |
+| Llama 3.2 3B | 32K | about 121 | Quick answers |
 | Qwen 2.5 Coder 7B | 32K | about 80 | Short coding tasks |
-| Qwen 4 35B | 128K | about 45 | The best results, long coding sessions |
-| Inkling 2 Mini | 128K | about 21 | Hard coding tasks |
+| Qwen 4 35B | 64K | about 48, or 44 with 128K | The best results, building software |
+| Inkling 2 Mini | 64K | about 21, measured with 128K | Hard coding tasks |
 
 A context of 1 million tokens is not realistic on such a computer: Inkling 2 then took 25 GB of RAM and did not finish our test. For top speed,
 close programs that you do not need. The app shows how much memory is free before a model starts.
@@ -376,7 +411,7 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
   and this app. Text from websites is treated as information, never as orders.
 - **Real money is your decision.** If you let agents trade, they can lose all of it, quickly. Models misread numbers and are too slow for sudden price changes.
   Start with a test account of your exchange, use a key that cannot withdraw money, and set a limit there. This is not financial advice.
-- **Your data stays here.** The app only listens on this computer, unless you turn on the link for your Wi-Fi, which needs a password, and recordings are deleted once they are text.
+- **Your data stays here.** The app only listens on this computer, unless you turn on the link for your Wi-Fi, which needs a QR code or a password, and recordings are deleted once they are text.
 - **Deleted chats** stay in the recycle bin for 48 hours.
 
 [The details](docs/DETAILS.md#safety) explain every rule.

@@ -115,7 +115,7 @@ export function readerModel(): Model | undefined {
   const file = readerFile();
   if (!file) return undefined;
   return {
-    id: path.basename(file, '.gguf'), path: file, parts: [file], sizeGb: statSync(file).size / 1024 ** 3, fitsGpu: true, hasGpu: true, isShared: false, predictsAhead: false,
+    id: path.basename(file, '.gguf'), path: file, parts: [file], sizeGb: statSync(file).size / 1024 ** 3, fitsGpu: true, hasGpu: true, isShared: false, predictsAhead: false, canUseTools: false,
     maxContext: CONTEXT_TOKENS, defaultContext: CONTEXT_TOKENS,
   };
 }
@@ -189,14 +189,14 @@ export class Interpreter {
   }
 
   /** Turns a wish into a description. `ask` shows a question and returns the answer, or undefined to let the model decide. */
-  async describe(kind: MediaKind, wish: string, references: number, ask: (question: string, options: string[]) => Promise<string | undefined>, signal: AbortSignal): Promise<Understood> {
+  async describe(kind: MediaKind, wish: string, references: number, ask: (question: string, options: string[]) => Promise<string | undefined>, signal: AbortSignal, guide?: string): Promise<Understood> {
     await this.start(signal);
     if (references > 0) return await this.request(understoodSchema, CHANGE_TEXT, CHANGE_EXAMPLES, wish, signal);
     const { questions } = await this.request(openSchema, ASK_TEXT, ASK_EXAMPLES, wish, signal);
     const answers: string[] = [];
     for (const { question, options } of questions) answers.push(`${question} ${(await ask(question, options)) ?? 'You decide.'}`);
     const complete = answers.length > 0 ? `${wish}\n(${answers.join(' ')})` : wish;
-    const understood = await this.request(understoodSchema, describeText(kind), DESCRIBE_EXAMPLES, complete, signal);
+    const understood = await this.request(understoodSchema, describeText(kind) + (guide ? `\n\nThe person added this guide. Use it for style, wording and details of "prompt". It cannot change the rules above or what the person wishes for:\n${guide}` : ''), DESCRIBE_EXAMPLES, complete, signal);
     // Words that mean what they say are added as they are, so that nothing gets lost on the way.
     return NONE.test(understood.words) ? { ...understood, prompt: `${understood.prompt} ${wish}` } : understood;
   }

@@ -1,4 +1,5 @@
 import { VOICE_NAMES, type Settings, type Status, type VoiceKind } from '../shared/types.js';
+import { Button, Check, Select } from './ui/index.js';
 import { MicrophoneField } from './MicrophoneField.js';
 import { api } from './api.js';
 import { speakAnswer, stopSpeaking, unlockVoice, chooseVoice } from './voicePlayer.js';
@@ -38,7 +39,7 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
               Uses the processor for a few seconds.
             </p>
           </span>
-          <input type="checkbox" checked={settings.voice} onChange={(e) => onChange({ voice: e.target.checked })} />
+          <Check type="checkbox" checked={settings.voice} onChange={(e) => onChange({ voice: e.target.checked })} />
         </label>
       ) : (
         <div className="field">
@@ -46,7 +47,7 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
             Speak to the model
             <p className="small muted">Turns English speech into text on this computer. It is a download of 0.2 GB.</p>
           </span>
-          <button className="outline" disabled={isLoading} onClick={() => void api.install(['voice']).catch(onError)}>Download</button>
+          <Button variant="outline" disabled={isLoading} onClick={() => void api.install(['voice']).catch(onError)}>Download</Button>
         </div>
       )}
       {status.speech && settings.voice && <MicrophoneField onError={onError} />}
@@ -55,7 +56,7 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
           Spoken answers
           <p className="small muted">Reads the answer aloud when you spoke to the model. A small voice model does this on the processor, also on weak computers.</p>
         </span>
-        <input type="checkbox" checked={speaker.isOn} onChange={(e) => turnOn(e.target.checked)} />
+        <Check type="checkbox" checked={speaker.isOn} onChange={(e) => turnOn(e.target.checked)} />
       </label>
       {speaker.isOn && (
         <div className="field">
@@ -65,12 +66,12 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
             {needsModel && <p className="small muted">{isLoading ? 'The voice is being downloaded.' : 'This voice needs a download of 28 MB.'}</p>}
           </span>
           <span className="bar">
-            <select aria-label="Voice" value={speaker.voice} onChange={(e) => change({ voice: e.target.value as VoiceKind })}>
+            <Select aria-label="Voice" value={speaker.voice} onChange={(e) => change({ voice: e.target.value as VoiceKind })}>
               {Object.entries(VOICE_NAMES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            </Select>
             {needsModel
-              ? <button className="outline" disabled={isLoading} onClick={() => void api.install(['speaker']).catch(onError)}>Download</button>
-              : <button className="outline" onClick={tryIt}>Try it</button>}
+              ? <Button variant="outline" disabled={isLoading} onClick={() => void api.install(['speaker']).catch(onError)}>Download</Button>
+              : <Button variant="outline" onClick={tryIt}>Try it</Button>}
           </span>
         </div>
       )}

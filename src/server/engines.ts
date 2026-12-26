@@ -26,6 +26,9 @@ export class Engines {
     video: isModelInstalled('silentVideo') ? 'silentVideo' : 'soundVideo',
   };
 
+  /** The user picked this one in the menu, so messages are wishes for it. */
+  picked?: MediaModel;
+
   constructor(
     readonly chat: Chat,
     private readonly media: Media,
@@ -44,6 +47,7 @@ export class Engines {
 
   /** Turns off whatever runs and starts a chat model. */
   async startChat(model: Model, signal?: AbortSignal): Promise<void> {
+    this.picked = undefined;
     await this.stop();
     if (signal?.aborted) return;
     this.active = 'chat';
@@ -92,6 +96,12 @@ export class Engines {
     }
     signal.throwIfAborted();
     if (this.current.state !== 'ready') throw new Error(this.current.detail ?? 'Choose a chat model at the top first.');
+  }
+
+  /** Loads the picture or video model that the user picked in the menu. */
+  async pickMedia(kind: MediaKind, model: MediaModel): Promise<void> {
+    if (!this.isLoaded(model)) await this.startMedia(kind, model);
+    this.picked = model;
   }
 
   /** Loads a picture or video model after everything else has left the graphics card. */

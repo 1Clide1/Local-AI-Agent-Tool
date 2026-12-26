@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, Dialog } from './ui/index.js';
 import { deviceName, isInstalled, isIos } from './device.js';
 import { install, useInstallState } from './install.js';
 
@@ -19,7 +20,7 @@ export function PhoneOffer() {
     setOpen(false);
   };
   return (
-    <dialog ref={dialog} className="offer" aria-labelledby="phone-offer-title" onClose={close}>
+    <Dialog ref={dialog} className="offer" aria-labelledby="phone-offer-title" onClose={close}>
       <img src="icon.svg" alt="" width="72" height="72" />
       <h2 id="phone-offer-title">Put Local AI Agent on your {deviceName() ?? 'phone'}?</h2>
       {isIos() ? (
@@ -28,9 +29,9 @@ export function PhoneOffer() {
         <p>{state === 'ready' ? 'It gets an icon and opens full screen.' : 'Open the menu of your browser and tap "Install app" or "Add to home screen".'}</p>
       )}
       <div>
-        {state === 'ready' && <button className="primary" onClick={() => void install().finally(close)}>Install</button>}
-        <button className={state === 'ready' ? 'outline' : 'primary'} onClick={close}>{state === 'ready' ? 'Not now' : 'Got it'}</button>
+        {state === 'ready' && <Button variant="primary" onClick={() => void install().finally(close)}>Install</Button>}
+        <Button variant={state === 'ready' ? 'outline' : 'primary'} onClick={close}>{state === 'ready' ? 'Not now' : 'Got it'}</Button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

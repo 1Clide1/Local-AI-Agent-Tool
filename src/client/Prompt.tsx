@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PromptOption, UserPrompt } from '../shared/types.js';
 import { toError } from '../shared/errors.js';
+import { riskOfWarning } from '../shared/warning.js';
+import { Icon } from './ui/Icon.js';
+import { Pre } from './Pre.js';
+import { Button, Check } from './ui/index.js';
 import { api } from './api.js';
 
 /** Keeps the second click of a double-click from answering the question that appears next. */
@@ -21,9 +25,9 @@ function PicturePicker({ option, chatId, onPicked, onError }: { option: PromptOp
   return (
     <>
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label={option.label} onChange={(e) => send([...(e.target.files ?? [])])} />
-      <button className="primary" disabled={isSending} onClick={() => input.current?.click()}>
+      <Button variant="primary" disabled={isSending} onClick={() => input.current?.click()}>
         {isSending ? 'Adding…' : option.label} {option.detail && <span className="small">{option.detail}</span>}
-      </button>
+      </Button>
     </>
   );
 }
@@ -39,16 +43,27 @@ export function Prompt({ prompt, chatId, onError }: { prompt: UserPrompt; chatId
   const answer = (values: string[]) => {
     api.answerPrompt(prompt.id, values).catch(onError);
   };
+  const risk = prompt.warning === undefined ? undefined : riskOfWarning(prompt.warning);
   return (
-    <div className={prompt.warning ? 'prompt risky' : 'prompt'} role="alertdialog" aria-label={prompt.title}>
+    <>
+    {risk && (
+      <div className="risk" role="alert">
+        <Icon name="warning" className="sign" />
+        <div>
+          <h3>{risk.title}</h3>
+          <p>{prompt.warning}</p>
+          <p className="small">{risk.text}</p>
+        </div>
+      </div>
+    )}
+    <div className={prompt.warning ? 'prompt risky' : prompt.options.length === 0 ? 'prompt yours' : 'prompt'} role="alertdialog" aria-label={prompt.title}>
       <h3>{prompt.title}</h3>
-      {prompt.warning && <p className="error">{prompt.warning}</p>}
-      <pre>{prompt.body}</pre>
+      <Pre label="What it would do">{prompt.body}</Pre>
       {prompt.multiple ? (
         <>
           {prompt.options.map((o) => (
             <label className="tick" key={o.value}>
-              <input
+              <Check
                 type="checkbox"
                 checked={ticked.includes(o.value)}
                 onChange={(e) => setTicked(e.target.checked ? [...ticked, o.value] : ticked.filter((v) => v !== o.value))}
@@ -59,19 +74,20 @@ export function Prompt({ prompt, chatId, onError }: { prompt: UserPrompt; chatId
             </label>
           ))}
           <div className="choices">
-            <button className="primary" disabled={!settled || ticked.length === 0} onClick={() => answer(ticked)}>Continue</button>
-            <button className="outline" disabled={!settled} onClick={() => answer([])}>Cancel</button>
+            <Button variant="primary" disabled={!settled || ticked.length === 0} onClick={() => answer(ticked)}>Continue</Button>
+            <Button variant="outline" disabled={!settled} onClick={() => answer([])}>Cancel</Button>
           </div>
         </>
-      ) : (
+      ) : prompt.options.length > 0 && (
         <div className="choices">
           {prompt.options.map((o) => o.picksPictures && chatId ? <PicturePicker key={o.value} option={o} chatId={chatId} onPicked={(files) => answer([o.value, ...files])} onError={onError} /> : (
-            <button key={o.value} className="outline" disabled={!settled} onClick={() => answer([o.value])}>
+            <Button key={o.value} variant="outline" disabled={!settled} onClick={() => answer([o.value])}>
               {o.label} {o.detail && <span className="small muted">{o.detail}</span>}
-            </button>
+            </Button>
           ))}
         </div>
       )}
     </div>
+    </>
   );
 }

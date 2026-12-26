@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { Icon } from './ui/Icon.js';
+import { Button, Input, Progress } from './ui/index.js';
+import { api } from './api.js';
+import { CopyButton } from './CopyButton.js';
 import type { ChatSummary, Status } from '../shared/types.js';
 import { ContextMeter } from './ContextMeter.js';
 import { DownloadProgress } from './DownloadProgress.js';
@@ -22,8 +26,6 @@ interface Props {
   onRemoveChat: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
   onBinEmptied: () => void;
-  /** Only on the computer that runs the app. A phone is already where this leads. */
-  onPhone?: () => void;
   onError: (e: Error) => void;
 }
 
@@ -37,13 +39,21 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
         <span>{label}</span>
         <span>{text}</span>
       </div>
-      <progress value={value} max={max} aria-label={label} />
+      <Progress value={value} max={max} aria-label={label} />
     </div>
   );
 }
 
+/** What the user wrote first in a chat or goal. The list only knows the title, which is cut. */
+async function firstPrompt(id: string): Promise<string> {
+  const { messages } = await api.chat(id);
+  const text = messages.find(({ role }) => role === 'user')?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? '';
+  if (!text) throw new Error('There is no prompt in it yet.');
+  return text;
+}
+
 /** Pages, recent chats, downloads, and what the context and the computer are doing. */
-export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onBinEmptied, onPhone, onError }: Props) {
+export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onBinEmptied, onError }: Props) {
   const isAgents = view === 'agents';
   const [renaming, setRenaming] = useState<string>();
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
@@ -53,17 +63,16 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
         <img src="icon.svg" alt="" width="40" height="40" />
         Local AI Agent
       </div>
-      <button onClick={onNewChat}>{isAgents ? 'New goal' : 'New chat'}</button>
-      <button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}>Saved pages</button>
+      <Button onClick={onNewChat}><Icon name="add" /> {isAgents ? 'New goal' : 'New chat'}</Button>
+      <Button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}><Icon name="saved" /> Saved pages</Button>
       <RecycleBinButton isOpen={view === 'recycle'} onOpen={() => onView('recycle')} onEmptied={onBinEmptied} onError={onError} />
-      <button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}>Settings</button>
-      {onPhone && <button onClick={onPhone}>Use on your phone</button>}
+      <Button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}><Icon name="settings" /> Settings</Button>
       <h2>{isAgents ? 'Agent history' : 'Recents'}</h2>
       <div className="recents">
         {chats.map((c) => (
           <div key={c.id} className={(view === 'chat' || isAgents) && openChat === c.id ? 'row on' : 'row'}>
             {renaming === c.id ? (
-              <input
+              <Input
                 autoFocus
                 aria-label="New name"
                 defaultValue={c.title}
@@ -80,13 +89,14 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
                 }}
               />
             ) : (
-              <button title={c.title} onClick={() => onOpenChat(c.id)} onDoubleClick={() => setRenaming(c.id)}>
+              <Button title={c.title} onClick={() => onOpenChat(c.id)} onDoubleClick={() => setRenaming(c.id)}>
                 {notes[c.id] && <span className="small note">{notes[c.id]} </span>}
                 {c.title}
-              </button>
+              </Button>
             )}
-            <button className="remove" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}>✎</button>
-            <button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}>✕</button>
+            <CopyButton className="remove" label="Copy the prompt" text={() => firstPrompt(c.id)} onError={onError} />
+            <Button className="remove" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}><Icon name="edit" /></Button>
+            <Button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}><Icon name="trash" /></Button>
           </div>
         ))}
       </div>

@@ -1,13 +1,15 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
-import { DEFAULT_AGENTS, LOW_SPEC_REASONS, NO_BROWSER, helperLimit, type AgentSettings } from '../shared/agents.js';
+import { DEFAULT_AGENTS, LOW_SPEC_REASONS, MAX_HELPERS, NO_BROWSER, agentModel, betterModel, helperLimit, mostHelpers, type AgentSettings } from '../shared/agents.js';
+import { freeLimit } from '../shared/load.js';
 import { isLowSpec } from '../shared/lowSpec.js';
-import { betterForAgents } from '../shared/modelAdvice.js';
 import type { Status } from '../shared/types.js';
 import { FINANCE_RISK } from '../shared/finance.js';
+import { Button, Details, Input, Select, Summary, TextArea } from './ui/index.js';
 import { ALWAYS_ASKS } from './AgentPermissions.js';
 import { Greeting } from './Greeting.js';
 import { MicButton } from './MicButton.js';
 import { markSpoken } from './MissionView.js';
+import { modelOfAgents } from './agentModels.js';
 import { Unavailable } from './Unavailable.js';
 import { api } from './api.js';
 
@@ -16,17 +18,18 @@ const WORKS_ALONE: AgentSettings['permissions'] = { read: 'allow', files: 'allow
 /** What agents mode can do on this computer, and what not. */
 function Abilities({ status }: { status: Status }) {
   const isLight = isLowSpec(status.settings);
-  const helpers = helperLimit(status.settings);
-  const isQuick = status.models.find((m) => m.id === (status.model.id ?? status.settings.lastModel))?.fitsGpu ?? false;
+  const model = modelOfAgents(status);
+  const helpers = helperLimit(status.settings, model);
+  const better = betterModel(status.models, model?.id, status.settings);
   const hasMedia = status.mediaInstalled.image || status.mediaInstalled.video;
   return (
     <ul className="abilities">
-      {isLight
-        ? <><li><b>1 main agent.</b> It works alone, one step after another.</li><li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li></>
-        : <li><b>1 main agent with up to {helpers} sub-agents at a time.</b> All use the same model, so the sub-agents are just as good.{' '}
-          {isQuick ? 'This model fits on the graphics card, so they all write at the same time.' : 'This model shares the work with RAM, so they take turns writing. With a model that fits on the graphics card, they write at the same time.'}</li>}
+      {helpers === 0
+        ? <><li><b>1 main agent.</b> It works alone, one step after another{model ? <>, with {model.id}</> : ''}.</li><li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li></>
+        : <li><b>1 main agent and up to {helpers} sub-agents, all working at the same time,</b> with {model?.id}. The main agent hands out the parts, corrects and checks them. Settings goes up to {MAX_HELPERS}.</li>}
+      {better && <li>If they get stuck or work for more than 10 minutes without a result, <b>{better.id} takes over</b>, because it was right more often in tests.</li>}
       <li><b>Files, commands and web research</b>{isLight ? ' for short goals in small folders.' : ', also for hours.'}</li>
-      <li>{isLight || !status.hasBrowser ? <Unavailable reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a browser window that you can watch.</>}</li>
+      <li>{isLight || !status.hasBrowser ? <Unavailable reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a Chrome window that you can watch.</>}</li>
       <li>
         {isLight
           ? <Unavailable reason={LOW_SPEC_REASONS.media}><b>Making pictures and videos</b></Unavailable>
@@ -56,12 +59,12 @@ export function AgentsSetup({ status, onSave, onOpenSettings }: SetupProps) {
       <p className="small muted">{ALWAYS_ASKS}</p>
       <p className="small muted"><b>Trading and money.</b> {FINANCE_RISK}</p>
       <div className="choices">
-        <button className="primary" onClick={() => choose(WORKS_ALONE)}>Yes, work on your own</button>
-        <button className="outline" onClick={() => choose(DEFAULT_AGENTS.permissions)}>No, ask me first</button>
+        <Button variant="primary" onClick={() => choose(WORKS_ALONE)}>Yes, work on your own</Button>
+        <Button variant="outline" onClick={() => choose(DEFAULT_AGENTS.permissions)}>No, ask me first</Button>
       </div>
       <p className="small muted">
         With &quot;No&quot;, one answer can cover a whole kind of action until the work ends. You can change every permission by itself in{' '}
-        <button className="link" onClick={onOpenSettings}>Settings</button>.
+        <Button variant="link" onClick={onOpenSettings}>Settings</Button>.
       </p>
     </section>
   );
@@ -92,11 +95,12 @@ interface Props {
   onSpoken: () => void;
   onOpenSettings: () => void;
   onSetFps: (fps: number) => void;
+  onAgents: (agents: AgentSettings) => void;
   onError: (e: Error) => void;
 }
 
 /** Takes a new goal. The first time with an explanation, and later with the usual greeting. */
-export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSetFps, onError }: Props) {
+export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSetFps, onAgents, onError }: Props) {
   const [goal, setGoal] = useState('');
   const [folder, setFolder] = useState(status.defaultFolder);
   const [check, setCheck] = useState('');
@@ -105,8 +109,14 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
   useEffect(() => localStorage.setItem(VISITS, 'yes'), []);
   const { settings } = status;
   const isLight = isLowSpec(settings);
-  const helpers = helperLimit(settings);
-  const isReady = status.model.state === 'ready' && status.engine === 'chat';
+  const model = modelOfAgents(status);
+  const helpers = helperLimit(settings, model);
+  const most = model ? mostHelpers(settings, model) : 0;
+  const isLoaded = status.model.state === 'ready' && status.engine === 'chat';
+  /** The agents load their own model, so nothing has to run yet. */
+  const isReady = status.model.state !== 'starting' && (isLoaded || agentModel(status.models, settings) !== undefined);
+  const mustLoad = model !== undefined && !(isLoaded && status.model.id === model.id);
+  /** A folder that the goal names is found on the way. The agents go there, and show that they did. */
   const start = (text: string) => {
     setBusy(true);
     api.startAgents({ goal: text, folder, check }).then((chat) => onStarted(chat.id), onError).finally(() => setBusy(false));
@@ -122,12 +132,11 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
     markSpoken();
     if (isReady && !isBusy) start(text);
   };
-  const better = isLight ? undefined : betterForAgents(status.models, status.engine === 'chat' ? status.model.id : undefined);
   return (
     <section className="agents-start">
       {isFirst ? <h1>What should your agents work on?</h1> : (
         <div className="agents-hello">
-          <Greeting isAnimated={settings.holidayAnimations} isTerminal={false} fps={settings.animationFps} onSetFps={onSetFps} />
+          <Greeting isAnimated={settings.holidayAnimations} isTerminal={settings.terminalStyle} fps={settings.animationFps} onSetFps={onSetFps} />
         </div>
       )}
       <p className="muted">
@@ -137,45 +146,48 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
       <div className="ideas">
         {IDEAS.map(({ title, detail, goal: text, needsBrowser }) => {
           const card = (
-            <button type="button" className="outline" onClick={() => setGoal(text)}>
+            <Button type="button" variant="outline" onClick={() => setGoal(text)}>
               <b>{title}</b>
               <span className="small muted">{detail}</span>
-            </button>
+            </Button>
           );
           return (isLight || !status.hasBrowser) && needsBrowser ? <Unavailable key={title} reason={isLight ? LOW_SPEC_REASONS.browser : NO_BROWSER}>{card}</Unavailable> : <span key={title}>{card}</span>;
         })}
       </div>
-      {better && (
-        <p className="small notice better-model">
-          <span><b>{better} is better for agents.</b> It writes more slowly, but needs far fewer attempts and finishes sooner. {status.model.id ? `${status.model.id} is made for quick chats.` : ''}</span>
-          <button type="button" className="small outline" disabled={!!status.mission || status.model.state === 'starting'} onClick={() => void api.startModel(better).catch(onError)}>Use {better}</button>
-        </p>
-      )}
       <form className="goal" onSubmit={submit}>
         <label>
           Goal
-          <textarea rows={4} required maxLength={20_000} value={goal} placeholder="Describe the result you want. The clearer, the better." onChange={(e) => setGoal(e.target.value)} />
+          <TextArea rows={4} required maxLength={20_000} value={goal} placeholder="Describe the result you want. The clearer, the better." onChange={(e) => setGoal(e.target.value)} />
         </label>
         <div className="pair">
-          <label>Folder<input type="text" required value={folder} onChange={(e) => setFolder(e.target.value)} /></label>
-          <button type="button" className="outline" onClick={() => api.pickFolder().then((picked) => { if (picked.folder) setFolder(picked.folder); }, onError)}>Choose</button>
+          <label>Folder<Input type="text" required value={folder} onChange={(e) => setFolder(e.target.value)} /></label>
+          <Button type="button" variant="outline" onClick={() => api.pickFolder().then((picked) => { if (picked.folder) setFolder(picked.folder); }, onError)}>Choose</Button>
         </div>
         <label>
           <span>Check command <span className="muted">(optional)</span></span>
-          <input type="text" value={check} maxLength={500} placeholder="For example: npm test" onChange={(e) => setCheck(e.target.value)} />
+          <Input type="text" value={check} maxLength={500} placeholder="For example: npm test" onChange={(e) => setCheck(e.target.value)} />
           <span className="small muted">The goal only counts as reached when this succeeds.</span>
         </label>
+        <label className="team-size">
+          <span>Sub-agents at most <span className="muted">{most > 0 ? `(up to ${most} with this model)` : '(none with this model)'}</span></span>
+          <Select value={helpers} disabled={most === 0 || !!status.mission} onChange={(e) => onAgents({ ...settings.agents, helpers: Number(e.target.value) })}>
+            {Array.from({ length: most + 1 }, (_, n) => <option key={n} value={n}>{n === 0 ? '0, only the main agent' : n}</option>)}
+          </Select>
+          <span className="small muted">They share one model. Fewer work at once if less than {freeLimit(settings.computer?.ramGb ?? status.ram.totalGb)} GB of RAM are free.</span>
+        </label>
         <div className="start-row">
-          <button className="primary" disabled={isBusy || !isReady || !goal.trim()}>{isBusy ? 'Starting…' : 'Start the agents'}</button>
+          <Button variant="primary" disabled={isBusy || !isReady || !goal.trim()}>{isBusy ? (mustLoad && !status.mission ? 'Loading their model…' : 'Starting…') : status.mission ? 'Add to the line' : 'Start the agents'}</Button>
           {status.speech && settings.voice && <MicButton onText={onSaid} onError={onError} />}
         </div>
+        {isReady && status.mission && <p className="small muted">Other agents are working. This goal gets its own main agent and sub-agents, and starts as soon as they are done.</p>}
         {!isReady && <p className="small muted">{status.model.state === 'starting' ? 'The model is still loading.' : 'Start a chat model first, at the top.'}</p>}
       </form>
-      <p className="small muted">{permissionLine(settings.agents)} Critical actions always ask. <button className="link" onClick={onOpenSettings}>Change in Settings</button></p>
-      <details>
-        <summary><b>What your computer can do here</b></summary>
+      {model && <p className="small muted">They work with {model.id}{helpers > 0 ? `, the main agent and up to ${helpers} sub-agents at the same time` : ', one agent alone'}.</p>}
+      <p className="small muted">{permissionLine(settings.agents)} Critical actions always ask. <Button variant="link" onClick={onOpenSettings}>Change in Settings</Button></p>
+      <Details>
+        <Summary><b>What your computer can do here</b></Summary>
         <Abilities status={status} />
-      </details>
+      </Details>
     </section>
   );
 }

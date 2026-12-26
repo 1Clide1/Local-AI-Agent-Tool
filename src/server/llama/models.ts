@@ -2,13 +2,15 @@ import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModelInfo, Settings } from '../../shared/types.js';
+import { MOST_USED } from './args.js';
 import { CONTEXT } from '../../shared/types.js';
 import { modelDirs } from '../modelFolders.js';
+import { knowsTools } from './chatTemplate.js';
 import { readModelFacts } from './gguf.js';
 import { readGraphics } from './hardware.js';
 
 /** A model with everything that its files say. Its speed depends on the computer and is added for the page. */
-export interface Model extends Omit<ModelInfo, 'tokensPerSecond' | 'isMeasured' | 'speed'> {
+export interface Model extends Omit<ModelInfo, 'tokensPerSecond' | 'isMeasured' | 'reliability' | 'speed'> {
   architecture?: string;
   path: string;
   /** All files of a split model. */
@@ -43,22 +45,28 @@ async function findFiles(dir: string, depth: number): Promise<string[]> {
 /** Models that stayed fully on the graphics card with a large context when they were measured. */
 const FAST_WHEN_LARGE = /gemma-4-E4B/i;
 
-/** What the system, the engine and the free reserve take on the graphics card next to a model. Measured on an RTX 3070. */
+/** What the system and the engine take on the graphics card next to a model and its conversations. Measured on an RTX 3070. */
 const GPU_OVERHEAD_GB = 2.35;
 /** Tested well in long work. Larger ones cost more than half of the speed. */
 const LARGE_CONTEXT = 131_072;
+/**
+ * For models that share RAM, a larger conversation takes room on the card away from the model itself. Measured with Qwen 4: 64K instead
+ * of 128K writes 9% faster and reads 31% faster, which counts most when agents browse. Older messages are summarised sooner.
+ */
+const SHARED_CONTEXT = 65_536;
 
 /**
  * The largest context that costs no speed. As long as a model and the whole conversation fit on the graphics card, the size does not
  * matter. One step too much, and the model writes at a third of the speed: 44 instead of 121 tokens per second with Llama 3.2 3B.
- * Models that share RAM anyway only lose a little, and a processor alone reads a long conversation too slowly.
+ * A processor alone reads a long conversation too slowly.
  */
 export function defaultContext(model: { id: string; sizeGb: number; fitsGpu: boolean; maxContext: number; bytesPerToken?: number }, gpuGb: number): number {
   const { id, sizeGb, fitsGpu, maxContext, bytesPerToken } = model;
   if (gpuGb === 0) return CONTEXT.min;
-  if (!fitsGpu || FAST_WHEN_LARGE.test(id)) return Math.min(LARGE_CONTEXT, maxContext);
+  if (!fitsGpu) return Math.min(SHARED_CONTEXT, maxContext);
+  if (FAST_WHEN_LARGE.test(id)) return Math.min(LARGE_CONTEXT, maxContext);
   if (!bytesPerToken) return CONTEXT.min;
-  const room = Math.max(0, gpuGb - GPU_OVERHEAD_GB - sizeGb) * 1024 ** 3;
+  const room = Math.max(0, gpuGb * MOST_USED - GPU_OVERHEAD_GB - sizeGb) * 1024 ** 3;
   const tokens = Math.floor(room / bytesPerToken / CONTEXT.step) * CONTEXT.step;
   return Math.min(Math.max(tokens, CONTEXT.min), LARGE_CONTEXT, maxContext);
 }
@@ -98,6 +106,7 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
         parts,
         isShared: !own.some((dir) => !/^\.\.|:/.test(path.relative(dir, file))),
         predictsAhead: facts.predictsAhead,
+        canUseTools: await knowsTools(file),
         ...(facts.architecture ? { architecture: facts.architecture } : {}),
         hasGpu: gpuGb > 0,
         vision: findVision(file),

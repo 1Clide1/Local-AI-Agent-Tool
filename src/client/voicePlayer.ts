@@ -1,4 +1,4 @@
-import { SentenceReader } from '../shared/speech.js';
+import { SaidOnce, SentenceReader, breathAfter } from '../shared/speech.js';
 import { encodeWav } from '../shared/wav.js';
 import type { VoiceKind } from '../shared/types.js';
 import { api } from './api.js';
@@ -8,8 +8,9 @@ let playing: AudioBufferSourceNode | undefined;
 /** Changes when everything is stopped, so that sentences on their way are dropped. */
 let turn = 0;
 let queue: Promise<unknown> = Promise.resolve();
+/** Sentences are made one at a time. A browser only has six connections, and a click of the user must never wait for the voice. */
+let making: Promise<unknown> = Promise.resolve();
 let reader: SentenceReader | undefined;
-const listeners = new Set<(isSpeaking: boolean) => void>();
 let waiting = 0;
 let voice: VoiceKind = 'female';
 
@@ -42,14 +43,21 @@ async function speakLikeSam(text: string): Promise<ArrayBuffer> {
 
 function count(change: number): void {
   waiting += change;
-  for (const listener of listeners) listener(waiting > 0);
 }
 
 /** Phones only play sound that starts with a tap, so this runs when the microphone button is pressed. */
 export function unlockVoice(): void {
   if (!('AudioContext' in window)) return;
+  // Otherwise the silent switch of an iPhone also silences the voice.
+  const { audioSession } = navigator as { audioSession?: { type: string } };
+  if (audioSession) audioSession.type = 'playback';
   context ??= new AudioContext();
   void context.resume();
+  // Safari only opens the sound for good when something plays during the tap itself.
+  const nothing = context.createBufferSource();
+  nothing.buffer = context.createBuffer(1, 1, 22_050);
+  nothing.connect(context.destination);
+  nothing.start();
 }
 
 export function stopSpeaking(): void {
@@ -77,14 +85,23 @@ async function play(wav: ArrayBuffer, mine: number): Promise<void> {
   });
 }
 
-function say(sentence: string, onError: (e: Error) => void): void {
+const said = new SaidOnce();
+/** A new request may repeat what was said for the last one. */
+export const forgetSaid = (): void => said.forget();
+
+/** `isAgain`: a question has to be heard, even if it was asked before. */
+function say(sentence: string, onError: (e: Error) => void, isAgain = false): void {
+  if (!said.isNew(sentence) && !isAgain) return;
   const mine = turn;
   count(1);
   // Made while the one before is still playing, so there is no gap between sentences.
-  const sound = voice === 'sam' ? speakLikeSam(sentence) : api.speak(sentence, voice);
-  sound.catch(() => undefined);
+  const kind = voice;
+  const sound = making.then(() => (mine !== turn ? new ArrayBuffer(0) : kind === 'sam' ? speakLikeSam(sentence) : api.speak(sentence, kind)));
+  making = sound.catch(() => undefined);
   queue = queue.then(async () => {
-    if (mine === turn) await play(await sound, mine);
+    if (mine !== turn) return;
+    await play(await sound, mine);
+    await new Promise((resolve) => setTimeout(resolve, breathAfter(sentence)));
   }).catch((error: unknown) => {
     if (mine !== turn) return;
     stopSpeaking();
@@ -101,7 +118,10 @@ export function speakAnswer(text: string, isDone: boolean, onError: (e: Error) =
   if (isDone) reader = undefined;
 }
 
-export function onSpeaking(listener: (isSpeaking: boolean) => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** Says something of its own, such as a question, without mixing it into an answer that is being read. */
+export function speakAside(text: string, onError: (e: Error) => void): void {
+  for (const sentence of new SentenceReader().next(text, true)) say(sentence, onError, true);
 }
+
+/** Something is being said or waits for it. */
+export const isSpeaking = (): boolean => waiting > 0;

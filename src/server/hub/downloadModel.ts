@@ -2,7 +2,8 @@ import { mkdir, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { MODELS_DIR } from '../config.js';
 import { checkRepo } from './huggingFace.js';
-import { modelDownloads } from './modelDownloads.js';
+import { rememberSource } from '../modelSources.js';
+import { modelDownloads, modelIdOf } from './modelDownloads.js';
 import { modelLinks } from './modelLinks.js';
 
 const GB = 1e9;
@@ -30,5 +31,8 @@ export async function downloadModel(repo: string, file: string, signal?: AbortSi
   const free = await freeBytes();
   if (!hasRoom(bytes, free)) throw new Error(`${roomNeeded(bytes)}, and ${(free / GB).toFixed(1)} GB is free.`);
   if (modelDownloads.isBusy) throw new Error('Another model is still being downloaded.');
-  void modelDownloads.start(path.posix.basename(file), parts, path.join(MODELS_DIR, path.posix.basename(repo)), repo);
+  void modelDownloads.start(path.posix.basename(file), parts, path.join(MODELS_DIR, path.posix.basename(repo)), repo).then(() => {
+    // Every file was compared with the fingerprint from this ID.
+    if (modelDownloads.status?.state === 'done') rememberSource(modelIdOf(file), repo);
+  });
 }

@@ -1,7 +1,11 @@
 import { memo } from 'react';
 import type { Helper } from '../shared/agents.js';
 import type { ChatMessage, MessagePart } from '../shared/types.js';
+import { Details, Summary } from './ui/index.js';
+import { Pre } from './Pre.js';
+import { CopyButton } from './CopyButton.js';
 import { Creation } from './Creation.js';
+import { MarketChart } from './MarketChart.js';
 import { Markdown } from './Markdown.js';
 import { HelperTree, ToolLine } from './ToolLine.js';
 
@@ -12,18 +16,22 @@ type OnMute = (name: string) => Promise<void>;
 const Part = memo(function Part({ part, chatId, onSave, onMute }: { part: MessagePart; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
   switch (part.type) {
     case 'text':
-      return <Markdown text={part.text} />;
+      return part.isAnswer ? <div className="agent-answer"><Markdown text={part.text} /></div> : <Markdown text={part.text} />;
+    case 'said':
+      return <div className="msg user"><div className="bubble">{part.text}</div></div>;
     case 'thinking':
       return (
-        <details>
-          <summary>Reasoning</summary>
-          <pre>{part.text}</pre>
-        </details>
+        <Details>
+          <Summary>Reasoning</Summary>
+          <Pre label="Details">{part.text}</Pre>
+        </Details>
       );
     case 'tool':
       return <ToolLine call={part.call} />;
     case 'helper':
       return <HelperTree helpers={[part.helper]} />;
+    case 'market':
+      return <MarketChart chart={part.chart} />;
     case 'media':
       return <Creation part={part} chatId={chatId} onSave={onSave} onMute={onMute} />;
     case 'notice':
@@ -31,10 +39,10 @@ const Part = memo(function Part({ part, chatId, onSave, onMute }: { part: Messag
         <>
           <p className={part.isError ? 'notice error' : 'notice'}>{part.text}</p>
           {part.details && (
-            <details>
-              <summary>Details</summary>
-              <pre>{part.details}</pre>
-            </details>
+            <Details>
+              <Summary>Details</Summary>
+              <Pre label="Details">{part.details}</Pre>
+            </Details>
           )}
         </>
       );
@@ -57,6 +65,7 @@ export function groupHelpers(parts: MessagePart[]): (MessagePart | Helper[])[] {
 export const Message = memo(function Message({ message, chatId, onSave, onMute }: { message: ChatMessage; chatId: string; onSave?: OnSave; onMute?: OnMute }) {
   const hasSilentVideo = message.parts.some((p) => p.type === 'media' && p.hasSound === false);
   if (message.role === 'user') {
+    const said = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
     return (
       <div className="msg user">
         {message.attachments && (
@@ -66,7 +75,8 @@ export const Message = memo(function Message({ message, chatId, onSave, onMute }
             ))}
           </div>
         )}
-        <div className="bubble">{message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')}</div>
+        <div className="bubble">{said}</div>
+        {said && <CopyButton text={said} label="Copy this prompt" className="copy" />}
       </div>
     );
   }

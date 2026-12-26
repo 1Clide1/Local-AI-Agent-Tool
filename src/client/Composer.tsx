@@ -1,6 +1,8 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { MediaKind, MediaSettings } from '../shared/media.js';
 import type { Attachment, Status } from '../shared/types.js';
+import { Icon } from './ui/Icon.js';
+import { Button, TextArea } from './ui/index.js';
 import { canSend } from './canSend.js';
 import { MediaOptions } from './MediaOptions.js';
 import { MicButton } from './MicButton.js';
@@ -69,12 +71,12 @@ export function Composer(props: Props) {
             {attachments.map((a) => (
               <span className="chip" key={a.path}>
                 {a.name}
-                <button aria-label={`Remove ${a.name}`} onClick={() => onAttachments(attachments.filter((x) => x !== a))}>✕</button>
+                <Button aria-label={`Remove ${a.name}`} onClick={() => onAttachments(attachments.filter((x) => x !== a))}><Icon name="close" /></Button>
               </span>
             ))}
           </div>
         )}
-        <textarea
+        <TextArea
           aria-label="Message"
           placeholder={status && (status.mediaInstalled.image || status.mediaInstalled.video) ? 'Ask anything, or describe a picture or video' : 'Ask anything, or drop files here'}
           value={draft}
@@ -93,20 +95,20 @@ export function Composer(props: Props) {
               e.target.value = '';
             }}
           />
-          <button className="small" onClick={() => picker.current?.click()}>Attach files</button>
+          <Button className="small" onClick={() => picker.current?.click()}><Icon name="attach" /> Attach files</Button>
           {media && status && <MediaOptions kind={media} settings={status.settings.media} onChange={onMediaSettings} />}
           {status?.speech && status.settings.voice && <MicButton onText={onSpoken} onError={onError} />}
           <span className="grow" />
-          {isAnswering && <button className="outline" onClick={onStop}>Stop</button>}
+          {isAnswering && <Button variant="outline" onClick={onStop}>Stop</Button>}
           {(!isAnswering || draft.trim()) && (
-            <button
-              className="primary"
+            <Button
+              variant="primary"
               title={mustWait ? 'Sent when the model is free' : undefined}
               disabled={!draft.trim() || !(isReady || mustWait)}
               onClick={() => onSend()}
             >
               {mustWait ? 'Queue' : 'Send'}
-            </button>
+            </Button>
           )}
         </div>
       </div>

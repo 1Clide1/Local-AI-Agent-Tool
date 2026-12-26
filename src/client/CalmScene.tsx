@@ -1,27 +1,18 @@
 import { useEffect, useRef } from 'react';
-import { BufferAttribute, BufferGeometry, CanvasTexture, Color, Points, PointsMaterial } from 'three';
+import { AmbientLight, BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, PointLight, Vector3 } from 'three';
 import { MOTIONS } from './calmMotions.js';
 import { pieces, sceneFps } from './effects.js';
 import { refreshRate } from './frameRate.js';
 import { createStage } from './stage.js';
 import { must } from '../shared/must.js';
 
-const DOT_PIXELS = 32;
-
-/** A soft round dot. Without it, 3D points are squares. */
-function drawDot(): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = DOT_PIXELS;
-  const pen = must(canvas.getContext('2d'), '2D graphics');
-  const half = DOT_PIXELS / 2;
-  const glow = pen.createRadialGradient(half, half, 0, half, half, half);
-  glow.addColorStop(0, 'white');
-  glow.addColorStop(0.35, 'rgb(255 255 255 / 70%)');
-  glow.addColorStop(1, 'transparent');
-  pen.fillStyle = glow;
-  pen.fillRect(0, 0, DOT_PIXELS, DOT_PIXELS);
-  return new CanvasTexture(canvas);
-}
+const CUBE_SIZE = 0.2;
+/** The light floats in front of the cubes and follows the mouse, a bit later than it. */
+const LIGHT_DISTANCE = 4;
+const FOLLOW = 0.07;
+/** The dark side of a cube still shows, so that no cube disappears. */
+const DIM = { dark: 0.55, light: 1.5 };
+const BRIGHT = { dark: 90, light: 60 };
 
 interface Props {
   /** Number of the animation in the list. */
@@ -32,7 +23,10 @@ interface Props {
   onProblem: () => void;
 }
 
-/** One of ten quiet animations behind the greeting. All dots are drawn in one go, so it costs less than the holiday pictures. */
+/**
+ * One of ten quiet animations behind the greeting: small cubes like the ones of the logo, lit by a lamp that follows the mouse. All
+ * cubes are drawn in one go, so it costs less than the holiday pictures.
+ */
 export default function CalmScene({ motion, fps, onSlow, onProblem }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -48,28 +42,48 @@ export default function CalmScene({ motion, fps, onSlow, onProblem }: Props) {
     const { dots: most, place } = must(MOTIONS[motion], 'animation');
     const dots = pieces(most);
     const chances = Float32Array.from({ length: dots }, () => Math.random());
-    const places = new BufferAttribute(new Float32Array(dots * 3), 3);
-    const geometry = new BufferGeometry().setAttribute('position', places);
-    const texture = drawDot();
-    const color = new Color(getComputedStyle(screen).color);
-    const material = new PointsMaterial({ map: texture, color, size: 0.34, transparent: true, opacity: 0.55, depthWrite: false });
-    const points = new Points(geometry, material);
-    // The dots move all the time, so checking whether they are on screen would use old places.
-    points.frustumCulled = false;
-    stage.scene.add(points);
+    const style = getComputedStyle(screen);
+    const isLight = document.documentElement.dataset.theme === 'light';
+    const geometry = new BoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE);
+    const material = new MeshLambertMaterial({ color: new Color(style.color), transparent: true, opacity: isLight ? 0.5 : 0.75 });
+    const cubes = new InstancedMesh(geometry, material, dots);
+    cubes.instanceMatrix.setUsage(DynamicDrawUsage);
+    // The cubes move all the time, so checking whether they are on screen would use old places.
+    cubes.frustumCulled = false;
+    const lamp = new PointLight(new Color(style.getPropertyValue('--shine').trim()), isLight ? BRIGHT.light : BRIGHT.dark);
+    lamp.position.set(0, 3, LIGHT_DISTANCE);
+    stage.scene.add(cubes, lamp, new AmbientLight(0xffffff, isLight ? DIM.light : DIM.dark));
+    const cube = new Object3D();
+    const goal = new Vector3(0, 3, LIGHT_DISTANCE);
+    const onMove = (e: PointerEvent) => {
+      // Where the mouse is, in the units of the scene at the depth of the cubes.
+      const half = Math.tan((stage.camera.fov * Math.PI) / 360) * stage.camera.position.z;
+      const { left, top, width, height } = screen.getBoundingClientRect();
+      goal.set((((e.clientX - left) / width) * 2 - 1) * half * stage.camera.aspect, (1 - ((e.clientY - top) / height) * 2) * half, LIGHT_DISTANCE);
+    };
+    addEventListener('pointermove', onMove, { passive: true });
     let isGone = false;
     const draw = (seconds: number) => {
-      for (let i = 0; i < dots; i++) places.setXYZ(i, ...place(i, i / dots, chances[i] ?? 0, seconds));
-      places.needsUpdate = true;
+      for (let i = 0; i < dots; i++) {
+        const chance = chances[i] ?? 0;
+        cube.position.set(...place(i, i / dots, chance, seconds));
+        cube.rotation.set(seconds * (0.15 + chance * 0.25) + i, seconds * 0.2 + chance * 6, 0);
+        cube.scale.setScalar(0.6 + chance * 0.8);
+        cube.updateMatrix();
+        cubes.setMatrixAt(i, cube.matrix);
+      }
+      cubes.instanceMatrix.needsUpdate = true;
+      lamp.position.lerp(goal, FOLLOW);
     };
     void refreshRate().then((monitor) => {
       if (!isGone) stage.play(sceneFps(fps, monitor), draw, onSlow);
     });
     return () => {
       isGone = true;
+      removeEventListener('pointermove', onMove);
+      cubes.dispose();
       geometry.dispose();
       material.dispose();
-      texture.dispose();
       stage.dispose();
     };
   }, [motion, fps, onSlow, onProblem]);

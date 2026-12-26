@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { Button } from './ui/index.js';
 import { BrowserLinks } from './browserLinks.js';
 import { BROWSER_ENGINES, SEARCH_ENGINES, foundPages, usedEngines } from '../shared/searchEngines.js';
 
@@ -40,8 +41,8 @@ export function SearchElsewhere({ query }: { query: string }) {
     return (
       <div className="elsewhere small">
         <span className="muted">Google, Bing and Yandex do not let programs search. Show links to open searches there yourself?</span>
-        <button className="outline small" onClick={() => choose('on')}>Yes, show links</button>
-        <button className="outline small" onClick={() => choose('off')}>No thanks</button>
+        <Button variant="outline" className="small" onClick={() => choose('on')}>Yes, show links</Button>
+        <Button variant="outline" className="small" onClick={() => choose('off')}>No thanks</Button>
       </div>
     );
   }

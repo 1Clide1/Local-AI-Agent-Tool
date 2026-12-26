@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { estimateTokens, speedFor } from '../src/server/hub/speed.js';
-import { bestOf, betterForAgents, defaultModel, drawbacksOf } from '../src/shared/modelAdvice.js';
+import { bestOf, byDefault, defaultModel, drawbacksOf, performanceOf } from '../src/shared/modelAdvice.js';
 import { blend, speedIn } from '../src/server/llama/speeds.js';
 
 const GIB = 1024 ** 3;
@@ -49,19 +49,30 @@ test('the default is the most capable model that is quick and has a large contex
   const [small, main, short, large] = [model('Qwen3.5-4B', 2.6, 95), model('Qwen4-35B-A3B-UD-IQ4_XS', 30, 45), model('Coder-7B', 4.4, 80, 32768), model('Inkling-2-Mini', 14.7, 21)];
   assert.equal(defaultModel([small, main, short, large])?.id, small.id);
   assert.equal(defaultModel([main, short, large])?.id, main.id);
-  assert.equal(defaultModel([small, { ...main, tokensPerSecond: 60 }])?.id, main.id); // on a stronger computer
+  assert.equal(defaultModel([small, { ...main, tokensPerSecond: 85 }])?.id, main.id); // on a stronger computer
   assert.equal(defaultModel([short, large])?.id, short.id);
-  assert.equal(defaultModel([{ ...main, tokensPerSecond: 39 }, short])?.id, short.id);
-  assert.equal(defaultModel([{ ...main, context: 65536 }, short])?.id, short.id);
+  assert.equal(defaultModel([{ ...small, tokensPerSecond: 70 }, main])?.id, small.id);
+  assert.equal(defaultModel([{ ...main, context: 65536 }, short])?.id, main.id);
+  assert.equal(defaultModel([{ ...main, context: 32768 }, short])?.id, short.id);
+  // A wish of the user comes first.
+  assert.equal(defaultModel([small, main, short, large], 20)?.id, main.id);
+  assert.equal(defaultModel([small, main, short, large], 90)?.id, small.id);
+  assert.equal(defaultModel([small, main, short, large], 500)?.id, small.id);
   assert.equal(defaultModel<typeof small>([]), undefined);
 });
 
-test('agents get the hint to use a more capable model than a small one', () => {
-  const model = (id: string, sizeGb: number, tokensPerSecond: number, defaultContext = 131072) => ({ id, sizeGb, tokensPerSecond, defaultContext, fitsGpu: sizeGb < 6, speed: speedFor(tokensPerSecond) });
-  const all = [model('small', 2.6, 95), model('coder', 4.4, 80, 32768), model('inkling', 14.7, 21), model('main', 30, 40)];
-  assert.equal(betterForAgents(all, 'small'), 'main');
-  assert.equal(betterForAgents(all, 'main'), undefined);
-  assert.equal(betterForAgents([model('small', 2.6, 95)], 'small'), undefined);
+test('every model says how it performs here', () => {
+  const model = (id: string, sizeGb: number, fitsGpu: boolean, defaultContext: number, tokensPerSecond: number) => performanceOf({ id, sizeGb, fitsGpu, defaultContext, tokensPerSecond, isMeasured: true, speed: speedFor(tokensPerSecond) });
+  assert.deepEqual(model('Qwen3.5-4B', 2.6, true, 131072, 95).facts, ['95 tokens per second', 'remembers 128K', '2.6 GB']);
+  assert.match(model('Qwen3.5-4B', 2.6, true, 131072, 95).goodFor, /several agents/);
+  assert.match(model('Qwen4', 30, false, 65536, 48).goodFor, /building software/);
+  assert.match(model('Inkling', 14.7, false, 65536, 21).goodFor, /time does not matter/);
+  assert.match(model('Qwen2.5-Coder-7B', 4.4, true, 32768, 80).goodFor, /Short coding/);
+});
+
+test('the menu starts with the default, and then the quickest', () => {
+  const model = (id: string, sizeGb: number, tokensPerSecond: number, defaultContext: number) => ({ id, sizeGb, tokensPerSecond, defaultContext });
+  assert.deepEqual(byDefault([model('main', 30, 45, 65536), model('tiny', 2, 128, 49152), model('small', 2.6, 95, 131072)]).map(({ id }) => id), ['small', 'tiny', 'main']);
 });
 
 test('agents that share a model hardly change its measured speed', () => {

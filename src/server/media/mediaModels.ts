@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { MediaKind, MediaSettings, Shape } from '../../shared/media.js';
+import type { MediaChoice, MediaKind, MediaSettings, Shape } from '../../shared/media.js';
 import { ffmpegPath, mediaServerPath } from '../config.js';
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { modelDirs } from '../modelFolders.js';
 import { must } from '../../shared/must.js';
+import type { SkillKind } from '../../shared/skillKind.js';
 
 /** Video has two models: a quick one, and one that makes the sound together with the picture. */
 export type MediaModel = 'image' | 'reference' | 'silentVideo' | 'soundVideo';
@@ -41,6 +42,14 @@ const FILES: Record<MediaModel, Record<string, string>> = {
     '--audio-vae': 'ltx-2.3-22b-distilled_audio_vae.safetensors',
   },
 };
+
+const CHOICES: MediaChoice[] = [
+  { id: 'image', kind: 'image', name: 'Z-Image Turbo', detail: 'Pictures in about 15 seconds. With a reference picture, FLUX.2 klein takes over if it is installed.' },
+  { id: 'silentVideo', kind: 'video', name: 'FastWan 2.2', detail: 'Videos of a few seconds without sound, in about 2 minutes.' },
+  { id: 'soundVideo', kind: 'video', name: 'LTX-2.3', detail: 'Videos of a few seconds with sound, in about 3 minutes.' },
+];
+/** What the user can choose in the chat. */
+export const mediaChoices = (): MediaChoice[] => CHOICES.filter(({ id }) => isModelInstalled(id));
 
 export const MODEL_NAMES: Record<MediaModel, string> = { image: 'Z-Image Turbo', reference: 'FLUX.2 klein', silentVideo: 'FastWan 2.2', soundVideo: 'LTX-2.3' };
 
@@ -113,3 +122,10 @@ export function readerFile(): string | undefined {
   const file = locate(must(FILES.image['--llm'], 'text model'));
   return existsSync(file) ? file : undefined;
 }
+
+/** What the installed models can make. A skill for pictures only helps where pictures can be made. */
+export const usableKinds = (): SkillKind[] => [
+  'text',
+  ...(isModelInstalled('image') ? ['image' as const] : []),
+  ...(isModelInstalled('silentVideo') || isModelInstalled('soundVideo') ? ['video' as const] : []),
+];

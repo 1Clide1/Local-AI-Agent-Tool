@@ -2,11 +2,11 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 
 const SplashScene = lazy(() => import('./SplashScene.js'));
 const SEEN = 'welcomed';
-/** Five seconds, and then a short fade. The fade is in styles.css. */
-const SHOWN_MS = 5400;
+/** Three seconds with the short fade at the end. The fade is in styles.css. */
+const SHOWN_MS = 3000;
 
 /**
- * The welcome animation. Plays only once: the first time that everything is installed.
+ * The logo builds itself. Plays only once: the first time that everything is installed.
  * `isSetUp` is unknown until the first answer of the server. `isReplay` is set when the user asked to see it again.
  */
 export function Splash({ isSetUp, isReplay = false }: { isSetUp?: boolean; isReplay?: boolean }) {
@@ -28,7 +28,6 @@ export function Splash({ isSetUp, isReplay = false }: { isSetUp?: boolean; isRep
       <Suspense fallback={null}>
         <SplashScene onProblem={finish} />
       </Suspense>
-      <b>Welcome</b>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TOO_SLOW } from '../shared/modelAdvice.js';
 import type { Computer, Status, SuggestedModel } from '../shared/types.js';
+import { Button, Input } from './ui/index.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { ModelFacts, modelName } from './ModelFacts.js';
 import { api } from './api.js';
@@ -31,8 +32,8 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
         </p>
       </span>
       <form className="model-search" onSubmit={(e) => { e.preventDefault(); search(); }}>
-        <input type="search" value={text} maxLength={200} placeholder="For example: good at math" aria-label="What the model should be good at" onChange={(e) => setText(e.target.value)} />
-        <button className="primary" disabled={isLooking}>{isLooking ? 'Looking…' : 'Search'}</button>
+        <Input type="search" value={text} maxLength={200} placeholder="For example: good at math" aria-label="What the model should be good at" onChange={(e) => setText(e.target.value)} />
+        <Button variant="primary" disabled={isLooking}>{isLooking ? 'Looking…' : 'Search'}</Button>
       </form>
       {status.download && <DownloadProgress download={status.download} onError={onError} />}
       {found?.models.length === 0 && <p className="small notice" role="status">{found.reason}</p>}
@@ -44,7 +45,7 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
                 <b>{modelName(model.repo)}</b>
                 <ModelFacts model={model} computer={status.settings.computer ?? UNKNOWN} />
               </span>
-              <button className="outline small" aria-label={`Download ${modelName(model.repo)}`} disabled={isLoading} onClick={() => download(model)}>Download</button>
+              <Button variant="outline" className="small" aria-label={`Download ${modelName(model.repo)}`} disabled={isLoading} onClick={() => download(model)}>Download</Button>
             </li>
           ))}
         </ul>

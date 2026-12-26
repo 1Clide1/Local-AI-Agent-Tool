@@ -30,7 +30,7 @@ llama.warmUp = () => warmUp({ llama, library, chats, memory, settings: loadSetti
 const memory = new Memory(MEMORY_FILE);
 const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings, helperLlama);
 const login = new Login(LOGIN_FILE);
-const wifi = new Wifi({ port: APP_PORT, isAllowed: () => loadSettings().wifi && login.isOn });
+const wifi = new Wifi({ port: APP_PORT, isAllowed: () => loadSettings().wifi });
 const app = createApp({ wifi, chats, library, llama, engines, login, memory, helperLlama, shutDown: () => void shutdown() });
 
 /** Chats that were in the recycle bin for too long, with their files. */

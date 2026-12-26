@@ -58,6 +58,7 @@ test('the page and the service worker are always checked for a newer version', a
 
 test('only the computer that runs the app counts as this computer', () => {
   assert.equal(isOnThisComputer('localhost'), true);
+  assert.equal(isOnThisComputer('localhost', 'iPhone'), false);
   for (const name of ['my-pc.tail1234.ts.net', '192.168.1.5', 'localhost.example.com']) assert.equal(isOnThisComputer(name), false);
 });
 

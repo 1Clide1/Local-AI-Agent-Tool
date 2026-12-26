@@ -1,4 +1,5 @@
 import { closeSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR } from '../config.js';
 
@@ -29,6 +30,31 @@ const REFUSES_LATER_INSTRUCTIONS = /\{\{-? *raise_exception\('System message mus
 export function allowLaterInstructions(template: string): string | undefined {
   if (!REFUSES_LATER_INSTRUCTIONS.test(template) || !template.includes('<|im_start|>')) return undefined;
   return template.replace(REFUSES_LATER_INSTRUCTIONS, () => String.raw`{{- '<|im_start|>system\n' + content + '<|im_end|>\n' }}`);
+}
+
+const STEP_BYTES = 4 * 1024 * 1024;
+const known = new Map<string, boolean>();
+
+/** Whether the template of a model has a place for tools. Looked up once for each file, because the word list before it is long. */
+export async function knowsTools(modelFile: string): Promise<boolean> {
+  const before = known.get(modelFile);
+  if (before !== undefined) return before;
+  const handle = await open(modelFile);
+  try {
+    let data = Buffer.alloc(0);
+    let template: string | undefined;
+    while (template === undefined && data.length < SEARCH_BYTES) {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(STEP_BYTES), 0, STEP_BYTES, data.length);
+      if (bytesRead === 0) break;
+      data = Buffer.concat([data, buffer.subarray(0, bytesRead)]);
+      template = findTemplate(data);
+    }
+    const isAble = template !== undefined && /\btools?\b/.test(template);
+    known.set(modelFile, isAble);
+    return isAble;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Writes a corrected template next to the app's data and returns its path, if the model needs one. */

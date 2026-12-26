@@ -111,6 +111,13 @@ async function findSmall(machine: Machine, signal?: AbortSignal): Promise<Sugges
 }
 
 /** Chat models for this computer: the defaults that fit, then what Hugging Face offers for code, and one for finance. */
+/** Models that reach a speed on this computer, the most capable first. */
+export async function modelsWithSpeed(machine: Machine, wish: number, signal?: AbortSignal): Promise<SuggestedModel[]> {
+  const found = await Promise.all([recommendModels(machine, signal), findSmall(machine, signal).catch(() => [])]);
+  const all = [...new Map(found.flat().map((m) => [m.repo, m])).values()];
+  return all.filter((m) => m.tokensPerSecond >= wish).sort((a, b) => b.bytes - a.bytes);
+}
+
 export async function recommendModels(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
   const searches = machine.isLowSpec
     ? [findSmall(machine, signal)]

@@ -4,11 +4,13 @@ import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
-import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath } from '../config.js';
+import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath, loadSettings } from '../config.js';
 import { launchArgs, type MemoryMode } from './args.js';
 import { correctedTemplate } from './chatTemplate.js';
-import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
+import { freeLimit } from '../../shared/load.js';
+import { hostWeightsIn, knownHostWeights, mustStayLight, rememberHostWeights, shouldPin } from './hostWeights.js';
 import { readAhead } from './readAhead.js';
+import { LiveSpeed, type Live } from './liveSpeed.js';
 import { rememberSpeed, speedIn } from './speeds.js';
 import { rememberEngine } from '../oldEngines.js';
 import { SYSTEM } from '../platform.js';
@@ -62,6 +64,10 @@ export class LlamaServer {
   /** Runs once the server answers and before it counts as ready. */
   warmUp?: () => Promise<void>;
   private current?: Launch;
+  private readonly liveSpeed = new LiveSpeed(async () => {
+    const response = await fetch(`${this.url}/slots`, { headers: { authorization: `Bearer ${this.apiKey}` }, signal: AbortSignal.timeout(1_000) });
+    return response.json();
+  });
   private reservedGb = 0;
 
   /** `role` tells the files of a second engine apart from those of the first. */
@@ -109,6 +115,11 @@ export class LlamaServer {
     if (this.current === launch) this.launch(model, contextTokens, attempt + 1);
   }
 
+  /** How quickly it writes right now, if it does. */
+  async live(): Promise<Live | undefined> {
+    return this.state === 'ready' ? this.liveSpeed.read() : undefined;
+  }
+
   /** Saves the open conversation and stops the engine. */
   async stop(): Promise<void> {
     const launch = this.current;
@@ -132,17 +143,19 @@ export class LlamaServer {
     for (const dir of [promptCache, savedState]) mkdirSync(dir, { recursive: true });
     // Measured before the start, because the engine soon uses some of it.
     const freeGb = os.freemem() / GB;
+    const limitGb = freeLimit(os.totalmem() / GB);
     const args = launchArgs({
       promptCache,
       savedState,
       model: model.path,
       template: correctedTemplate(model.id, model.path),
-      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb),
+      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb, limitGb),
       vision: model.vision,
-      memory: MEMORY_MODES[attempt] ?? 'light',
+      memory: mustStayLight(knownHostWeights(model.id), model.sizeGb, freeGb, limitGb) ? 'light' : (MEMORY_MODES[attempt] ?? 'light'),
       fitsGpu: model.fitsGpu,
       // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
       hasGpu: model.hasGpu && SYSTEM !== 'mac',
+      gpuGb: loadSettings().computer?.gpuGb ?? 0,
       cores: physicalCores(),
       ramGb: readRam().totalGb,
       predictsAhead: model.predictsAhead,
@@ -166,14 +179,15 @@ export class LlamaServer {
         log.write(data);
         tail = (tail + data.toString()).slice(-4000);
         const tokensPerSecond = data.includes('eval time') ? speedIn(data.toString()) : undefined;
-        if (tokensPerSecond) rememberSpeed(model.id, tokensPerSecond);
+        // Agents that write at the same time share the speed, so that says nothing about one answer alone.
+        if (tokensPerSecond) void this.liveSpeed.busy().then((others) => others === 0 && rememberSpeed(model.id, tokensPerSecond));
         if (this.current !== launch || this.state !== 'starting') return;
         const hostGb = hostWeightsIn(tail);
         if (hostGb === undefined || isMeasured) return;
         isMeasured = true;
         rememberHostWeights(model.id, hostGb);
         if (!SHORT_OF_MEMORY.test(tail)) return;
-        if (attempt === 0 && shouldPin(hostGb, freeGb)) {
+        if (attempt === 0 && shouldPin(hostGb, freeGb, limitGb)) {
           // Only the first time with a model, because the next start knows its size.
           launch.startsAgain = true;
           child.kill();

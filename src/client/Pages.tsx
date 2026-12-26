@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LibraryHit } from '../shared/types.js';
+import { Input } from './ui/index.js';
 import { api } from './api.js';
 
 /** Searches the saved web pages. */
@@ -19,7 +20,7 @@ export function LibraryPage({ onError }: { onError: (e: Error) => void }) {
   return (
     <section className="page">
       <h1>Saved pages</h1>
-      <input
+      <Input
         type="search"
         aria-label="Search saved pages"
         placeholder="Search saved pages"
