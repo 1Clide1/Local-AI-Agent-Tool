@@ -1,6 +1,5 @@
 import type { Helper } from '../shared/agents.js';
 import type { ChatMessage, UserPrompt } from '../shared/types.js';
-import { Button } from './ui/index.js';
 import { TOOL_LABELS, toolTarget } from './ToolLine.js';
 
 const STATES: Record<Helper['state'], string> = { waiting: 'Waits', working: 'Works', done: 'Finished', failed: 'Not finished' };
@@ -11,12 +10,10 @@ interface Props {
   prompt?: UserPrompt;
   /** What happened, in short sentences. The latest is last. */
   news: string[];
-  isReadAloud: boolean;
-  onReadAloud: (isOn: boolean) => void;
 }
 
 /** The whole team at a glance: the main agent, its sub-agents next to each other, and what happens in words. */
-export function TeamPanel({ live, prompt, news, isReadAloud, onReadAloud }: Props) {
+export function TeamPanel({ live, prompt, news }: Props) {
   const helpers = live.parts.flatMap((part) => (part.type === 'helper' ? [part.helper] : []));
   const busy = helpers.filter(({ state }) => state === 'working').length;
   const last = live.parts.findLast((part) => part.type === 'tool');
@@ -43,7 +40,6 @@ export function TeamPanel({ live, prompt, news, isReadAloud, onReadAloud }: Prop
       </div>
       <div className="team-news">
         <ol className="small" aria-live="polite">{news.slice(-NEWS).map((text, i) => <li key={`${news.length - i}`}>{text}</li>)}</ol>
-        <Button variant="outline" className="small" aria-pressed={isReadAloud} title="Reads aloud what the team does" onClick={() => onReadAloud(!isReadAloud)}>{isReadAloud ? 'Stop reading aloud' : 'Read aloud'}</Button>
       </div>
       {busy > 1 && <p className="small muted">{busy} sub-agents work at the same time.</p>}
     </section>
