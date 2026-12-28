@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { relay } from '../src/server/agent/agent.js';
 import { noCircles } from '../src/server/agent/noRepeats.js';
-import { repeatsItself } from '../src/server/agent/repetition.js';
+import { LONG_INPUT, repeatsItself } from '../src/server/agent/repetition.js';
 import { Run } from '../src/server/agent/run.js';
 import { fits, sharesOf } from '../src/server/agents/helpers.js';
 
@@ -17,6 +17,14 @@ test('notices a model that is stuck, and leaves ordinary long texts alone', () =
   assert.ok(!repeatsItself('I will not talk in class. '.repeat(50)));
   assert.ok(!repeatsItself(Array.from({ length: 200 }, (_, i) => `INSERT INTO harbors (id, name, country, visits, repairs, opened) VALUES (${i}, 'Harbor ${i * 7}', 'NO', ${i * 31}, ${i % 9}, '19${i % 90}');`).join('\n')));
   assert.ok(!repeatsItself(`| a | b |\n${'-'.repeat(80)}\n`.repeat(3)));
+});
+
+test('the same few signs again and again are noticed long before the model runs out of room', () => {
+  // From a real session: a model filled the icon of a page with one emoji until its answer was full, which took four minutes.
+  const icon = `<link rel="icon" href="data:image/svg+xml,%3Csvg%3E${'%F0%9F%93%B1'.repeat(300)}`;
+  assert.ok(repeatsItself(icon, LONG_INPUT));
+  assert.ok(!repeatsItself(icon.slice(0, 2_500), LONG_INPUT));
+  assert.ok(!repeatsItself(`${'-'.repeat(120)}\n| name | value |\n`.repeat(40), LONG_INPUT));
 });
 
 test('a capable model is told when it goes in circles, but may repeat a test after a change', async () => {
