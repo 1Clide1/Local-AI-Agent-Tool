@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { VOICE_NAMES, type ChatMessage, type FoundModel, type PromptOption, type Speed, type VoiceKind } from '../../shared/types.js';
+import { VOICE_MODELS, VOICE_NAMES, type ChatMessage, type FoundModel, type PromptOption, type Speed, type VoiceKind } from '../../shared/types.js';
 import { searchChats } from '../chats/chatSearch.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import { MODELS_DIR, PREVIEWS_DIR, VERSION, loadSettings, saveSettings } from '../config.js';
@@ -430,12 +430,12 @@ export function createTools({ run, library, chats, memory, chatId, messages, swi
         const answer = await run.ask('Which voice should read the answers aloud?', `Now: ${now}`, [...voices.map(([value, label]) => ({ value, label })), { value: 'off', label: 'No voice' }, { value: 'keep', label: 'Leave it as it is' }]);
         if (answer === undefined || answer === 'keep') return ok('Nothing was changed.');
         const picked = voices.find(([value]) => value === answer)?.[0];
-        saveSettings({ ...loadSettings(), speaker: { isOn: picked !== undefined, voice: picked ?? speaker.voice, isAsked: true } });
+        saveSettings({ ...loadSettings(), speaker: { ...speaker, isOn: picked !== undefined, voice: picked ?? speaker.voice, isAsked: true } });
         if (!picked) return ok('Spoken answers are off now.');
         run.emit({ type: 'voice', voice: picked });
-        if (picked === 'sam' || findSpeaker()) return ok(`The voice is now: ${VOICE_NAMES[picked]}. Say one short sentence with it.`);
-        void installPacks(['speaker'], undefined);
-        return ok('This voice is being downloaded now, 28 MB. It speaks from the next answer on.');
+        if (picked === 'sam' || findSpeaker(speaker.model)) return ok(`The voice is now: ${VOICE_NAMES[picked]}. Say one short sentence with it.`);
+        void installPacks([speaker.model === 'kokoro' ? 'speaker' : 'speakerLight'], undefined);
+        return ok(`This voice is being downloaded now, ${VOICE_MODELS[speaker.model].download}. It speaks from the next answer on.`);
       },
     ),
     define(
