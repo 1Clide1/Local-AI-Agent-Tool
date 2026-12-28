@@ -5,6 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { threadsFor } from '../llama/hardware.js';
 import { whisperPath } from '../config.js';
 import { modelDirs } from '../modelFolders.js';
 
@@ -43,7 +44,7 @@ export async function transcribe(wav: Buffer): Promise<string> {
   const file = path.join(os.tmpdir(), `speech-${randomUUID()}.wav`);
   try {
     await writeFile(file, wav);
-    const args = ['--model', model, '--file', file, '--threads', '6', '--no-timestamps', '--no-prints'];
+    const args = ['--model', model, '--file', file, '--threads', String(threadsFor(6)), '--no-timestamps', '--no-prints'];
     const { stdout } = await run(whisperPath(), args, { windowsHide: true, timeout: TIMEOUT_MS });
     return cleanTranscript(stdout);
   } finally {
