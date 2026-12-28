@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { graphsText } from '../src/server/agents/pageGraphs.js';
 import { AgentBrowser } from '../src/server/agents/browser.js';
 
 const LOGIN = `<title>Trade</title><button onclick="d.showModal()">Start</button><dialog id="d"><h2>Log In</h2><input type="email" placeholder="Email"><input type="password" placeholder="Secret"></dialog>`;
@@ -27,6 +28,7 @@ let address: string;
 /** What the website received. */
 const visits: string[] = [];
 const asked: { title: string; isCritical: boolean }[] = [];
+const GRAPHS = '<title>Prices</title><h1>Prices</h1><canvas id="a" width="100" height="40"></canvas><canvas width="100" height="40"></canvas><script>document.getElementById("a").getContext("2d").fillRect(1, 1, 20, 20)</script>';
 let answers: string[] = [];
 let browser: AgentBrowser;
 let text = '';
@@ -37,7 +39,7 @@ before(async () => {
   server = createServer((req, res) => {
     visits.push(`${req.method} ${req.url}`);
     res.setHeader('content-type', 'text/html');
-    res.end(req.url === '/trade' ? LOGIN : req.url === '/boxes' ? BOXES : req.url === '/checked' && !hasPassed ? CHECK + '<script>setTimeout(() => location.reload(), 500)</script>' : PAGE);
+    res.end(req.url === '/graphs' ? GRAPHS : req.url === '/trade' ? LOGIN : req.url === '/boxes' ? BOXES : req.url === '/checked' && !hasPassed ? CHECK + '<script>setTimeout(() => location.reload(), 500)</script>' : PAGE);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   address = `http://localhost:${(server.address() as AddressInfo).port}/`;
@@ -198,4 +200,11 @@ test('refuses the app itself, files and unknown refs', async () => {
   const app = await use({ action: 'open', url: 'http://localhost:4317/' }).catch((error: unknown) => String(error));
   assert.match(app, /ERR_|403|net::|chrome-error|localhost:4317/);
   assert.doesNotMatch(app, /New chat/);
+});
+
+test('says which graphs a page has, because its list of texts cannot show them', async () => {
+  assert.match(await use({ action: 'open', url: `${address}graphs` }), /2 canvas elements, but only 1 of them show something/);
+  assert.match(await use({ action: 'find', text: 'canvas' }), /2 canvas elements/);
+  assert.equal(graphsText({ canvases: 0, drawn: 0, svgs: 0 }), '');
+  assert.match(graphsText({ canvases: 20, drawn: 20, svgs: 1 }), /20 canvas graphs, and all of them show something, and 1 larger svg drawing/);
 });
