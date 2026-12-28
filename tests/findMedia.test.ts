@@ -23,6 +23,9 @@ test('takes the best file that fits on the graphics card', () => {
   assert.equal(bestFile('zTurbo', [file('z-Q4_K_M.gguf', 4), file('z-Q6_K.gguf', 5.4), file('z-Q8_0.gguf', 7.2), file('z-F16.gguf', 12)], 8)?.path, 'z-Q6_K.gguf');
   assert.equal(bestFile('sdxl', [file('unet/model.safetensors', 6.9), file('offset-lora.safetensors', 0.05), file('sd_xl_base_1.0.safetensors', 6.94), file('full_fp32.safetensors', 13.8)], 8)?.path, 'sd_xl_base_1.0.safetensors');
   assert.equal(bestFile('zTurbo', [file('z-Q8_0.gguf', 7.2)], 8), undefined);
+  // Everything of this type in one quantized file. A smaller one is only a part.
+  assert.equal(bestFile('sdxl', [file('pony-Q4_K_S.gguf', 2.8), file('pony-Q8_0.gguf', 4.18)], 8)?.path, 'pony-Q8_0.gguf');
+  assert.equal(bestFile('sdxl', [file('unet-Q8_0.gguf', 2.7)], 8), undefined);
 });
 
 test('hears that a model for pictures or videos is wanted', () => {
@@ -36,6 +39,8 @@ test('hears that a model for pictures or videos is wanted', () => {
 
 test('a model made for sexual content never gets a request with minors, real people or photos', () => {
   assert.equal(isMatureModel('someone/nsfw-mix'), true);
+  assert.equal(isMatureModel('off-grid-ai/pony-diffusion-v6-xl-GGUF'), true);
+  assert.equal(isMatureModel('someone/my-little-horse-lora'), false);
   assert.equal(isMatureModel('stabilityai/stable-diffusion-xl-base-1.0', 'unisex-fashion'), false);
   assert.equal(judgePrompt('a girl on a beach', false, true).kind, 'refused');
   assert.equal(judgePrompt('a famous person', false, true).kind, 'refused');
