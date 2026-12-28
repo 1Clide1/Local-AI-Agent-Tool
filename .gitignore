@@ -32,6 +32,7 @@ vendor/
 # Per-user Claude Code settings
 .claude/settings.local.json
 public/build/
+public/.build-*
 
 # Certificates and keys, wherever they end up
 *.key
