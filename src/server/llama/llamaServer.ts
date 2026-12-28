@@ -5,19 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath, loadSettings } from '../config.js';
-import { launchArgs, type MemoryMode } from './args.js';
+import { withoutSecrets } from '../env.js';
+import { launchArgs } from './args.js';
 import { correctedTemplate } from './chatTemplate.js';
-import { freeLimit } from '../../shared/load.js';
-import { hostWeightsIn, knownHostWeights, mustStayLight, rememberHostWeights, shouldPin } from './hostWeights.js';
+import { fillsCard, freeLimit } from '../../shared/load.js';
+import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
+import { planMemory, type MemoryPlan } from './memoryPlan.js';
 import { readAhead } from './readAhead.js';
 import { LiveSpeed, type Live } from './liveSpeed.js';
 import { rememberSpeed, speedIn } from './speeds.js';
 import { guardRam } from './ramGuard.js';
 import { rememberEngine } from '../oldEngines.js';
+import { giveWay } from '../giveWay.js';
 import { SYSTEM } from '../platform.js';
 import { physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
 import { errorText } from '../../shared/errors.js';
+import { isLowSpec } from '../../shared/lowSpec.js';
+import { openShortForm } from '../agent/shortRequests.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
 
@@ -25,9 +30,17 @@ const START_TIMEOUT_MS = 5 * 60_000;
  * Tried in turn while a big model fails to load. The first failure is often Windows refusing memory
  * while it enlarges its page file, so the same mode usually works the second time.
  */
-const MEMORY_MODES: MemoryMode[] = ['fast', 'fast', 'light'];
+const MEMORY_MODES: MemoryPlan['memory'][] = ['fast', 'fast', 'light'];
 const RETRY_DELAY_MS = 3000;
 const GB = 1024 ** 3;
+/** Other programs may take RAM for a moment, such as while a page loads. After this many looks in a row, the model makes room. */
+const LOOKS_SHORT = 4;
+const LOOK_MS = 5_000;
+/** Windows needs a moment until the RAM of an engine that has ended counts as free. */
+const SETTLE_MS = 2_500;
+/** Once the other programs have closed again, a quicker way to hold the model pays for a new start of a minute. Not all the time, though. */
+const LOOKS_ROOMY = 24;
+const LEAST_BETWEEN_MS = 10 * 60_000;
 const STATE_FILE = 'last-conversation';
 const STATE_TIMEOUT_MS = 20_000;
 
@@ -36,8 +49,10 @@ interface Launch {
   child: ChildProcess;
   closed: Promise<void>;
   failure?: string;
-  /** Ended on purpose, to start again with the model locked in RAM. */
+  /** Ended on purpose, to start again with the model spread in another way over the graphics card, the RAM and the SSD. */
   startsAgain?: boolean;
+  /** It ended in the middle of some work, so the next one goes on with the same conversation. */
+  isInterrupted?: boolean;
 }
 
 /** Says how to add a library that small Linux systems do not have. Only the user can do this, because it needs their password. */
@@ -54,6 +69,8 @@ const SHORT_OF_MEMORY = /--load-mode\s*: auto \(the host weights/;
 /** Owns the llama-server process. */
 export class LlamaServer {
   readonly url: string;
+  /** Where agents send their requests on a weak computer. It shortens them on the way to the engine. */
+  shortUrl?: string;
   /** Stops other programs and web pages from using the model server. */
   readonly apiKey = randomBytes(24).toString('hex');
   state: ModelState = 'stopped';
@@ -70,6 +87,8 @@ export class LlamaServer {
     return response.json();
   });
   private reservedGb = 0;
+  /** Side questions take turns, so that none is mistaken for the open conversation. */
+  private asides: Promise<unknown> = Promise.resolve();
 
   /** `role` tells the files of a second engine apart from those of the first. */
   constructor(private readonly port = LLAMA_PORT, private readonly role = '') {
@@ -87,7 +106,7 @@ export class LlamaServer {
   }
 
   /** Starts the engine. Each attempt after a failure uses less memory. */
-  private launch(model: Model, contextTokens: number, attempt: number): void {
+  private launch(model: Model, contextTokens: number, attempt: number, goesOn = false): void {
     this.detail = undefined;
     this.isShortOfMemory = false;
     try {
@@ -97,13 +116,14 @@ export class LlamaServer {
       return;
     }
     this.state = 'starting';
-    void this.waitUntilReady(this.current);
+    void this.waitUntilReady(this.current, goesOn);
   }
 
   /** Called when the process ended by itself. */
   private async recover(launch: Launch, model: Model, contextTokens: number, attempt: number): Promise<void> {
     if (launch.startsAgain) {
-      this.launch(model, contextTokens, attempt);
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      if (this.current === launch) this.launch(model, contextTokens, attempt, launch.isInterrupted);
       return;
     }
     const canRetry = this.state === 'starting' && !model.fitsGpu && attempt + 1 < MEMORY_MODES.length;
@@ -123,6 +143,24 @@ export class LlamaServer {
   /** How quickly it writes right now, if it does. */
   async live(): Promise<Live | undefined> {
     return this.state === 'ready' ? this.liveSpeed.read() : undefined;
+  }
+
+  /**
+   * Asks the model something small next to the open conversation, such as what to suggest next. A model that shares the RAM has room for one
+   * conversation only, and would read all of it again afterwards: 15 seconds for a short one, minutes for a long one. Putting it back takes one.
+   */
+  async aside<T>(question: () => Promise<T>): Promise<T> {
+    if (this.state !== 'ready' || !this.model || (this.model.fitsGpu && this.model.hasGpu)) return question();
+    const turn = this.asides.then(async () => {
+      const isSaved = await this.conversation('save');
+      try {
+        return await question();
+      } finally {
+        if (isSaved) await this.conversation('restore');
+      }
+    });
+    this.asides = turn.catch(() => undefined);
+    return turn;
   }
 
   /** Saves the open conversation and stops the engine. */
@@ -149,21 +187,29 @@ export class LlamaServer {
     // Measured before the start, because the engine soon uses some of it.
     const freeGb = os.freemem() / GB;
     const limitGb = freeLimit(os.totalmem() / GB);
-    const memory = mustStayLight(knownHostWeights(model.id), model.sizeGb, freeGb, limitGb) ? 'light' : (MEMORY_MODES[attempt] ?? 'light');
+    const plan = planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb, limitGb });
+    // Each attempt after a failure uses less memory.
+    const memory = attempt === 0 || plan.memory === 'light' ? plan.memory : (MEMORY_MODES[attempt] ?? 'light');
+    const lean = memory === 'fast' ? plan.lean : undefined;
+    const gpuGb = loadSettings().computer?.gpuGb ?? 0;
     const args = launchArgs({
       promptCache,
       savedState,
       model: model.path,
       template: correctedTemplate(model.id, model.path),
-      pin: attempt === 0 && shouldPin(knownHostWeights(model.id), freeGb, limitGb),
+      pin: attempt === 0 && plan.pin,
+      ...(lean ? { lean } : {}),
       vision: this.hasEyes ? model.vision : undefined,
       memory,
       fitsGpu: model.fitsGpu,
       // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
       hasGpu: model.hasGpu && SYSTEM !== 'mac',
-      gpuGb: loadSettings().computer?.gpuGb ?? 0,
+      gpuGb,
+      isTight: fillsCard(model, gpuGb),
       cores: physicalCores(),
+      processors: os.cpus().length,
       ramGb: readRam().totalGb,
+      freeGb,
       predictsAhead: model.predictsAhead,
       alias: MODEL_ALIAS,
       port: this.port,
@@ -173,10 +219,14 @@ export class LlamaServer {
     const child = spawn(executable, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: { ...process.env, LLAMA_API_KEY: this.apiKey },
+      env: { ...withoutSecrets(process.env), LLAMA_API_KEY: this.apiKey },
     });
     rememberEngine(`llama-server${this.role}`, child.pid);
-    if (!model.fitsGpu && memory === 'light' && child.pid !== undefined) guardRam(child.pid, limitGb);
+    giveWay(child.pid);
+    let engineGb = 0;
+    if (!model.fitsGpu && memory === 'light') this.isShortOfMemory = true;
+    // Without a graphics card, the model is small enough, and every page of it is needed all the time.
+    if (!model.fitsGpu && child.pid !== undefined && (memory === 'light' || model.hasGpu)) guardRam(child.pid, limitGb, memory === 'fast', (gb) => (engineGb = gb));
     const log = createWriteStream(path.join(DATA_DIR, `llama-server${this.role}.log`));
     let tail = '';
     const ended = new AbortController();
@@ -192,6 +242,8 @@ export class LlamaServer {
         const hostGb = hostWeightsIn(tail);
         if (hostGb === undefined || isMeasured) return;
         isMeasured = true;
+        // The engine only counts what is not on the graphics card, which would be too little for the next plan.
+        if (lean?.layersInRam !== undefined) return;
         rememberHostWeights(model.id, hostGb);
         if (!SHORT_OF_MEMORY.test(tail)) return;
         if (attempt === 0 && shouldPin(hostGb, freeGb, limitGb)) {
@@ -205,6 +257,8 @@ export class LlamaServer {
         readAhead(model.parts, os.freemem(), ended.signal).catch(() => undefined);
       });
     }
+    // From the SSD to the RAM in one go. Otherwise the first answer fetches it in small pieces, which took a minute.
+    if (!model.fitsGpu && memory === 'light') readAhead(model.parts, Math.max(0, (freeGb - limitGb) * GB), ended.signal).catch(() => undefined);
     const launch: Launch = {
       child,
       closed: new Promise((resolve) => {
@@ -223,20 +277,70 @@ export class LlamaServer {
         });
       }),
     };
+    if (!model.fitsGpu && memory === 'fast') this.startAgainOnce(launch, () => os.freemem() / GB < limitGb, LOOKS_SHORT, `Less than ${limitGb} GB of RAM are free, so ${model.id} starts again with less.`);
+    if (!model.fitsGpu && memory === 'light') {
+      const startedAt = Date.now();
+      const isRoomy = () => engineGb > 0 && Date.now() - startedAt > LEAST_BETWEEN_MS && planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb: os.freemem() / GB + engineGb, limitGb }).memory === 'fast';
+      this.startAgainOnce(launch, isRoomy, LOOKS_ROOMY, `Enough RAM is free again, so ${model.id} starts again in the quicker way.`);
+    }
     return launch;
   }
 
+  /**
+   * Starts the engine again between two answers, once `isDue` was true for so many looks in a row, with a plan for the RAM that is free then.
+   * Other programs may have taken more, such as a browser with many new tabs, or given it back. The open conversation comes back with it.
+   */
+  private startAgainOnce(launch: Launch, isDue: () => boolean, looks: number, reason: string): void {
+    let due = 0;
+    let isLooking = false;
+    const isReady = () => this.current === launch && this.state === 'ready';
+    const look = async () => {
+      if (!isReady()) return;
+      due = isDue() ? due + 1 : 0;
+      if (due < looks || (await this.liveSpeed.busy()) > 0) return;
+      await this.conversation('save');
+      if (!isReady()) return;
+      console.warn(reason);
+      launch.startsAgain = true;
+      launch.isInterrupted = true;
+      this.state = 'starting';
+      launch.child.kill();
+    };
+    const timer = setInterval(() => {
+      if (this.current !== launch || launch.startsAgain) {
+        clearInterval(timer);
+        return;
+      }
+      if (isLooking) return;
+      isLooking = true;
+      void look().finally(() => (isLooking = false));
+    }, LOOK_MS);
+    timer.unref();
+  }
+
+  /**
+   * Brings back the last conversation, and has the model read the instructions that every chat starts with. In the middle of some work, that
+   * would push the conversation out again, and the model had to read all of it once more: almost 3 minutes for 80,000 tokens. Returns true if
+   * there was nothing to bring back.
+   */
+  async prepare(goesOn = false): Promise<boolean> {
+    const wasRestored = await this.conversation('restore');
+    // This only makes the first answer faster, so a failure is not a reason to stop.
+    if (!goesOn || !wasRestored) await this.warmUp?.().catch(() => undefined);
+    return !wasRestored;
+  }
+
   /** Waits until the model is loaded, brings back the last conversation, and prepares the instructions. */
-  private async waitUntilReady(launch: Launch): Promise<void> {
+  private async waitUntilReady(launch: Launch, goesOn: boolean): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS;
     // A stop or a crash replaces `current`, which ends the wait.
     while (this.current === launch) {
       if (await this.healthy()) {
-        const wasRestored = await this.conversation('restore');
-        // This only makes the first answer faster, so a failure is not a reason to stop.
-        await this.warmUp?.().catch(() => undefined);
+        // Without it, agents use the engine directly and only read more.
+        if (isLowSpec(loadSettings())) this.shortUrl ??= await openShortForm(this.url).catch(() => undefined);
+        const isNew = await this.prepare(goesOn);
         // From now on, the instructions are not lost if the app is closed the hard way.
-        if (!wasRestored && this.current === launch) await this.conversation('save');
+        if (isNew && this.current === launch) await this.conversation('save');
         if (this.current === launch && !launch.failure) this.state = 'ready';
         return;
       }
