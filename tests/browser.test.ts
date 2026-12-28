@@ -59,7 +59,8 @@ after(async () => {
 });
 
 const use = async (call: Parameters<AgentBrowser['use']>[0]) => {
-  ({ text } = await browser.use(call));
+  const now = await browser.use(call);
+  text = now.text + (now.fromApp ?? '');
   seen = `${text}\n${seen}`;
   return text;
 };
@@ -206,5 +207,8 @@ test('says which graphs a page has, because its list of texts cannot show them',
   assert.match(await use({ action: 'open', url: `${address}graphs` }), /2 canvas elements, but only 1 of them show something/);
   assert.match(await use({ action: 'find', text: 'canvas' }), /2 canvas elements/);
   assert.equal(graphsText({ canvases: 0, drawn: 0, svgs: 0 }), '');
-  assert.match(graphsText({ canvases: 20, drawn: 20, svgs: 1 }), /20 canvas graphs, and all of them show something, and 1 larger svg drawing/);
+  assert.match(graphsText({ canvases: 20, drawn: 20, svgs: 1 }), /20 canvas graphs, and all of them show something, and 1 svg graph\. They are there and a visitor sees them/);
+  assert.doesNotMatch(graphsText({ canvases: 2, drawn: 1, svgs: 0 }), /a visitor sees them/);
+  // It comes from the app, so it is kept apart from the text of the website, which could only claim such a thing.
+  assert.doesNotMatch((await browser.use({ action: 'read' })).text, /The app looked at the graphs/);
 });
