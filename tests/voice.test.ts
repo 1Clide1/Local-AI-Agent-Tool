@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Sam from 'sam-js';
-import { Speaker, findSpeaker } from '../src/server/speech/speaker.js';
+import { Speaker, installedVoices } from '../src/server/speech/speaker.js';
 import { PauseWatch, SentenceReader, toSpeech, joinShort } from '../src/shared/speech.js';
 import { wavSeconds } from '../src/shared/wav.js';
 
@@ -56,8 +56,8 @@ test('SAM speaks without a model', () => {
   assert.ok(sound.length > 10_000 && sound.some((s) => Math.abs(s) > 0.1));
 });
 
-test('the voice model speaks, if it is installed here', { skip: findSpeaker() === undefined && 'the voice is not installed' }, async () => {
-  const wav = await new Speaker().speak('Hello, how are you?', 'female');
+test('the voice model speaks, if it is installed here', { skip: installedVoices().length === 0 && 'the voice is not installed' }, async () => {
+  const wav = await new Speaker().speak('Hello, how are you?', 'female', installedVoices()[0] ?? 'kitten');
   const seconds = wavSeconds(wav.byteLength, 24_000);
   assert.ok(seconds > 0.7 && seconds < 5, `${seconds} s`);
 });
