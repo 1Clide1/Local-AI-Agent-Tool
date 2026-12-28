@@ -78,6 +78,13 @@ export function sharesOf(contextTokens: number, helpers: number): { main: number
 export const fits = (contextTokens: number, mainTokens: number, working: number, helpers: number): boolean =>
   Math.min(mainTokens + GROWTH, contextTokens) + (working + 1) * sharesOf(contextTokens, helpers).helper <= contextTokens;
 
+const CIRCLED = 'It did the same step again and again, so the app stopped it. Look at what is there, and do this part yourself in another way.';
+class Circled extends Error {
+  constructor() {
+    super(CIRCLED);
+  }
+}
+
 /** Runs one sub-agent and returns its report. It starts knowing nothing but its task. */
 async function work(team: Team, board: TeamBoard, helper: Helper, task: string, show: () => void, onRun: (run: Run) => void): Promise<string> {
   const { folder, policy } = team;
@@ -107,9 +114,16 @@ async function work(team: Team, board: TeamBoard, helper: Helper, task: string, 
   const skills = helper.kind === 'research' ? undefined : activeSkills(deps.settings.skills, ['text']);
   const tools = helper.kind === 'research' ? [] : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', ...(skills?.ids.length ? ['Skill'] : [])];
 
-  const options = agentOptions(chat, run, deps, { systemPrompt: helperPrompt(helper.kind, tab !== undefined), tools, server, policy, maxTurns: MAX_TURNS, isKept: false, skills, ...(team.breather ? { breathe: team.breather.hook(run.abort.signal) } : {}), team: { guard: board.guard(helper.id), tell: board.tell(helper.id) }, contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, team.limit).helper, onDecided: team.onDecided(helper.title) });
+  const options = agentOptions(chat, run, deps, { systemPrompt: helperPrompt(helper.kind, tab !== undefined), tools, server, policy, maxTurns: MAX_TURNS, isKept: false, skills, ...(team.breather ? { breathe: team.breather.hook(run.abort.signal) } : {}), team: { guard: board.guard(helper.id), tell: board.tell(helper.id) }, contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, team.limit).helper, onDecided: team.onDecided(helper.title), onStuck: () => {
+    if (run.abort.signal.aborted) return;
+    problem = CIRCLED;
+    run.abort.abort();
+  } });
   try {
-    await run.untilStopped(() => relay(ask(`${task}\n\n(The chosen folder is ${folder}. ${programs})${board.about(helper.id)}`, options), run, () => undefined));
+    await run.untilStopped(() => relay(ask(`${task}\n\n(The chosen folder is ${folder}. ${programs})${board.about(helper.id)}`, options), run, () => undefined, undefined, undefined, deps.llama));
+  } catch (error) {
+    if (problem === CIRCLED) throw new Circled();
+    throw error;
   } finally {
     await tab?.close();
     team.run.release(run);
@@ -186,7 +200,7 @@ export class TeamLead {
           helper.result = (await this.doWork(this.team, this.board, helper, task, show, (run) => (member.run = run))).slice(0, REPORT_CHARS);
           helper.state = 'done';
         } catch (error) {
-          helper.result = member.run?.abort.signal.aborted ? 'Stopped.' : errorText(error);
+          helper.result = member.run?.abort.signal.aborted && !(error instanceof Circled) ? 'Stopped.' : errorText(error);
           helper.state = 'failed';
         }
       }
