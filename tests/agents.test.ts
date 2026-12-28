@@ -116,6 +116,37 @@ test('one answer covers a kind of action until the work ends', async () => {
   assert.equal(await use('Bash', { command: 'npm test' }), 'deny');
 });
 
+test('a no counts for the action, also when it comes back in other words', async () => {
+  const { tries, policy } = agent();
+  policy.stopsOwn = () => Promise.resolve(false);
+  assert.equal(await tries(...command('taskkill /PID 16640 /F')), 'asks');
+  for (const text of ['taskkill /F /PID 16640', 'echo 1 | taskkill /F /PID 16640', 'npm run build; kill -9 16640']) assert.equal(await tries(...command(text)), 'off', text);
+  assert.equal(await tries(...command('taskkill /PID 7100 /F')), 'asks');
+  assert.equal(await tries(...command('rm -r old')), 'asks');
+  assert.equal(await tries(...command('cd . && rm -f "./old" 2>/dev/null')), 'off');
+  assert.equal(await tries(...command('pkill -f "tsx src/server.ts" 2>&1')), 'asks');
+  assert.equal(await tries(...command('pkill -f \'tsx src/server.ts\' || echo "nothing found"')), 'off');
+  // The user can change their mind.
+  policy.denied.clear();
+  assert.equal(await tries(...command('taskkill /F /PID 16640')), 'asks');
+});
+
+test('nobody can stop the app itself, also not with a yes', async () => {
+  const asked: UserPrompt[] = [];
+  const run: Run = new Run((event) => {
+    if (event.type !== 'prompt') return;
+    asked.push(event.prompt);
+    queueMicrotask(() => run.answer(event.prompt.id, ['allow']));
+  });
+  const check = askForPermission({ run, folder, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), stopsApp: (text) => Promise.resolve(text.includes('13680')) });
+  const use = (text: string) => check('Bash', { command: text }, { signal: run.abort.signal } as Parameters<typeof check>[2]);
+  const refused = await use('taskkill /PID 13680 /F');
+  assert.match(refused?.behavior === 'deny' ? refused.message : '', /this app itself/);
+  assert.equal(asked.length, 0);
+  assert.equal((await use('taskkill /PID 7100 /F'))?.behavior, 'allow');
+  assert.equal(asked.length, 1);
+});
+
 test('agents stop their own test server without a question, and any other program only with one', async () => {
   const { tries, policy } = agent();
   const stop = command('taskkill /PID 7100 /F');
@@ -136,6 +167,10 @@ test('after reading the web, commands that contact the internet ask', async () =
   // What curl shows is no address, but other signs could hide one.
   assert.equal(await tries(...command('curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ && echo " - page OK"')), 'yes');
   assert.equal(await tries(...command('curl http://localhost:3000/ %{evil}')), 'asks');
+  // Code that only reads the answer has names with dots, but they are no addresses.
+  const read = (code: string) => `curl -s http://localhost:3000/api/crypto | python3 -c "${code}"`;
+  assert.equal(await tries(...command(read('import sys, json; data = json.load(sys.stdin); print(json.dumps(data[0], indent=2))'))), 'yes');
+  for (const code of ['import sys, urllib.request; urllib.request.urlopen(sys.stdin.read())', "import json; open('a.txt', 'w')", "print('evil.example')"]) assert.equal(await tries(...command(read(code))), 'asks', code);
   assert.equal(await tries(...command('npm test')), 'yes');
 });
 
