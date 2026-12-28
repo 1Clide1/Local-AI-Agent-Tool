@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { readVerdict, runCheck } from '../src/server/agents/judge.js';
-import { assertHarmless, pursue, type RoundResult } from '../src/server/agents/missions.js';
+import { judge, readVerdict, runCheck, type Verdict } from '../src/server/agents/judge.js';
+import { assertHarmless, isUnheard, pursue, type RoundResult } from '../src/server/agents/missions.js';
 import type { Mission } from '../src/shared/agents.js';
 
 const WORKED: RoundResult = { usedTools: true };
@@ -46,6 +48,32 @@ test('asks the user when the second look keeps doubting, instead of doing the wo
   assert.match(mission.note ?? '', /shows no seconds/);
 });
 
+test('a new finding after a solved one is progress, so the work goes on, but not forever', async () => {
+  const look = async (findings: Partial<Verdict>[]) => {
+    const mission: Mission = { goal: 'Build a clock', state: 'paused', round: 0 };
+    const prompts: string[] = [];
+    const earlier: (string | undefined)[] = [];
+    await pursue(mission, 'start', {
+      round: async (prompt) => (prompts.push(prompt), REACHED),
+      verify: async (_summary, before) => {
+        earlier.push(before);
+        return { reached: findings.length === 0, missing: '', ...findings.shift() };
+      },
+      maxRounds: () => 20,
+      onChange: async () => undefined,
+    });
+    return { mission, prompts, earlier };
+  };
+  const solved = await look([{ missing: 'two values are wrong' }, { missing: 'only 8 of 10 are there', wasSolved: true }]);
+  assert.deepEqual([solved.mission.state, solved.mission.round, solved.earlier], ['done', 3, [undefined, 'two values are wrong', 'only 8 of 10 are there']]);
+  // Hiding a wrong value makes the finding go away, but not the fault.
+  assert.match(solved.prompts[1] ?? '', /two values are wrong[\s\S]*cause[\s\S]*do not hide/);
+  const same = await look([{ missing: 'two values are wrong' }, { missing: 'they are still wrong', wasSolved: false }]);
+  assert.deepEqual([same.mission.state, same.mission.round], ['needs-you', 2]);
+  const endless = await look(Array.from({ length: 9 }, (_, i) => ({ missing: `finding ${i}`, wasSolved: true })));
+  assert.deepEqual([endless.mission.state, endless.mission.round], ['needs-you', 4]);
+});
+
 test('an answer in words is enough for a question, but a promise is not', async () => {
   const answered = await play([{ usedTools: false, said: 'It is 4.' }]);
   assert.deepEqual([answered.mission.state, answered.mission.round, answered.mission.note], ['done', 1, 'It is 4.']);
@@ -59,11 +87,35 @@ test('reads a verdict that was cut off at the end', () => {
   assert.throws(() => readVerdict('I think so'), /no clear answer/);
 });
 
+test('the second look hears what it found before, and says whether that is solved', async (t) => {
+  const asked: string[] = [];
+  const engine = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk: Buffer) => (body += chunk.toString())).on('end', () => {
+      asked.push(body);
+      res.setHeader('content-type', 'application/json').end(JSON.stringify({ choices: [{ message: { content: '{"wasSolved":true,"parts":[],"reached":false,"missing":"only 8 of 10"}' } }] }));
+    });
+  });
+  t.after(() => engine.close());
+  await new Promise<void>((resolve) => engine.listen(0, '127.0.0.1', resolve));
+  const llama = { url: `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, apiKey: 'x' };
+  const look = (earlier?: string) => judge(llama, 'g', 'c', 'p', 'here', AbortSignal.timeout(5_000), earlier);
+  await look();
+  assert.doesNotMatch(asked[0] ?? '', /wasSolved/);
+  assert.deepEqual(await look('two values are wrong'), { wasSolved: true, parts: [], reached: false, missing: 'only 8 of 10' });
+  assert.match(asked[1] ?? '', /two values are wrong[\s\S]*wasSolved/);
+});
+
 test('stops when only the user can help, or nothing moves on', async () => {
   const asks = await play([{ usedTools: true, report: { status: 'needs_user', summary: 'Which color?' } }]);
   assert.deepEqual([asks.mission.state, asks.mission.note], ['needs-you', 'Which color?']);
   const idle = await play([WORKED, TALKED]);
   assert.deepEqual([idle.mission.state, idle.mission.round], ['needs-you', 4]);
+});
+
+test('a round without any word or step was not heard, so it starts again', () => {
+  assert.equal(isUnheard({ usedTools: false }), true);
+  for (const heard of [WORKED, REACHED, { usedTools: false, said: 'It is 4.' }, { usedTools: false, error: 'out of memory' }]) assert.equal(isUnheard(heard), false);
 });
 
 test('pauses after too many rounds or errors', async () => {
@@ -98,4 +150,30 @@ test('stops and answers when the model goes in circles', async () => {
   const { mission, outcome } = await play([{ usedTools: true, isCircling: true, error: 'the same step again' }]);
   assert.deepEqual([outcome, mission.state, mission.round], ['stuck', 'needs-you', 2]);
   assert.match(mission.note ?? '', /in circles/);
+});
+
+test('a round that only repeats earlier steps counts as going in circles', async () => {
+  const { mission, outcome } = await play([WORKED, { usedTools: true, isRepeat: true }]);
+  assert.deepEqual([outcome, mission.state, mission.round], ['stuck', 'needs-you', 3]);
+  // Repeating a step once, such as a last test before the report, is fine.
+  assert.equal((await play([WORKED, { usedTools: true, isRepeat: true }, WORKED, REACHED])).mission.state, 'done');
+});
+
+test('the same problem again and again goes to another model, also when only the numbers differ', async () => {
+  const mission: Mission = { goal: 'Build a clock', check: 'npm test', state: 'paused', round: 0 };
+  let count = 0;
+  const outcome = await pursue(mission, 'start', { round: async () => REACHED, verify: async () => ({ reached: false, missing: `the command "npm test" failed:\nError: port ${3000 + count++} is taken` }), maxRounds: () => 20, onChange: async () => undefined });
+  assert.deepEqual([outcome, mission.state, mission.round], ['stuck', 'needs-you', 4]);
+  assert.match(mission.note ?? '', /same thing is still not right/);
+  // Different problems one after another are progress.
+  const other: Mission = { goal: 'Build a clock', check: 'npm test', state: 'paused', round: 0 };
+  const problems = ['no hands', 'no seconds', 'no numbers', 'no color', 'no sound', 'no name'];
+  await pursue(other, 'start', { round: async () => REACHED, verify: async () => ({ reached: problems.length === 0, missing: problems.shift() ?? '' }), maxRounds: () => 20, onChange: async () => undefined });
+  assert.equal(other.state, 'done');
+});
+
+test('stops and asks when the user keeps saying no, and no other model tries it instead', async () => {
+  const { mission, outcome } = await play([{ usedTools: true, isRefused: true }]);
+  assert.deepEqual([outcome, mission.state, mission.round], ['ended', 'needs-you', 1]);
+  assert.match(mission.note ?? '', /do not want/);
 });
