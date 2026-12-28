@@ -51,6 +51,12 @@ interface Candidate {
   tokensPerSecond: number;
 }
 
+/** Models that did best in the whole test on a computer like the one that the app is made for, although others write faster. */
+const BEST_IN_TEST = /^Qwen4-35B-A3B/i;
+/** The default for the chat on the computer that the app is made for. A wish for more speed comes first. */
+export const bestInTest = <T extends { id: string }>(models: T[], { gpuGb, ramGb }: { gpuGb: number; ramGb: number }, wish = 0): T | undefined =>
+  wish === 0 && gpuGb >= 7.5 && ramGb >= 30 ? models.find(({ id }) => BEST_IN_TEST.test(id)) : undefined;
+
 /**
  * The model to start with until the user picks one: the quickest that remembers a long chat. Where several are quick enough, the most
  * capable of them. A wish of the user comes before all of that.
