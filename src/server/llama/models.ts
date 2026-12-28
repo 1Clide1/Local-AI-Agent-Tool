@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModelInfo, Settings } from '../../shared/types.js';
-import { MOST_USED } from './args.js';
+import { MOST_USED } from './hardware.js';
 import { CONTEXT } from '../../shared/types.js';
 import { modelDirs } from '../modelFolders.js';
 import { knowsTools } from './chatTemplate.js';
@@ -55,6 +55,8 @@ const MEASURED: [name: RegExp, gpuGb: number, tokens: number][] = [[/^Qwen3\.5-4
 const GPU_OVERHEAD_GB = 2.35;
 /** Tested well in long work. Larger ones cost more than half of the speed. */
 const LARGE_CONTEXT = 131_072;
+/** Qwen 4 on an 8 GB card: the user's wish for long work. The way args.ts stores the conversation makes it as fast as 64K was. */
+const LONG_WORK: [name: RegExp, gpuGb: number, tokens: number][] = [[/^Qwen4-35B-A3B/i, 8, 114_688]];
 /**
  * For models that share RAM, a larger conversation takes room on the card away from the model itself. Measured with Qwen 4: 64K instead
  * of 128K writes 9% faster and reads 31% faster, which counts most when agents browse. Older messages are summarised sooner.
@@ -69,7 +71,7 @@ const SHARED_CONTEXT = 65_536;
 export function defaultContext(model: { id: string; sizeGb: number; fitsGpu: boolean; maxContext: number; bytesPerToken?: number }, gpuGb: number): number {
   const { id, sizeGb, fitsGpu, maxContext, bytesPerToken } = model;
   if (gpuGb === 0) return CONTEXT.min;
-  if (!fitsGpu) return Math.min(SHARED_CONTEXT, maxContext);
+  if (!fitsGpu) return Math.min(LONG_WORK.find(([name, least]) => name.test(id) && gpuGb >= least)?.[2] ?? SHARED_CONTEXT, maxContext);
   const measured = MEASURED.find(([name, least]) => name.test(id) && gpuGb >= least)?.[2];
   if (measured) return Math.min(measured, maxContext);
   if (FAST_WHEN_LARGE.test(id)) return Math.min(LARGE_CONTEXT, maxContext);
