@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { defaultContext, findModels, markUsed } from '../src/server/llama/models.js';
 import { deleteFiles } from '../src/server/modelList.js';
 import { must } from '../src/shared/must.js';
+import { contextFor, type Settings } from '../src/shared/types.js';
 
 const text = (s: string) => {
   const length = Buffer.alloc(8);
@@ -81,12 +82,24 @@ test('keeps recently used models in order, without doubles', () => {
   assert.deepEqual(recent.map((m) => m.id), ['a', 'b']);
 });
 
+test('agents get at least 64K on a graphics card, because they forget what they have read with less', () => {
+  const model = { id: 'Small-9B', defaultContext: 32768, maxContext: 262144 };
+  const settings = { contexts: {}, computer: { gpuGb: 8 } } as unknown as Settings;
+  assert.deepEqual([contextFor(model, settings), contextFor(model, settings, true)], [32768, 65536]);
+  // More stays more, the model may not allow it, the user may have chosen, and a processor alone reads too slowly.
+  assert.equal(contextFor({ ...model, defaultContext: 98304 }, settings, true), 98304);
+  assert.equal(contextFor({ ...model, maxContext: 40960 }, settings, true), 40960);
+  assert.equal(contextFor(model, { ...settings, contexts: { 'Small-9B': 32768 } }, true), 32768);
+  assert.equal(contextFor(model, { contexts: {}, computer: { gpuGb: 0 } } as unknown as Settings, true), 32768);
+});
+
 test('the default context is the largest that keeps a model fully on the graphics card', () => {
   const llama = { id: 'Llama-3.2-3B', sizeGb: 2.46, fitsGpu: true, maxContext: 131072, bytesPerToken: 60_928 };
   // Measured on an RTX 3070: quick with 32K, and three times slower with 64K.
   assert.equal(defaultContext(llama, 8), 32768); // more would fill the graphics card above 75 percent
   assert.equal(defaultContext({ id: 'Qwen3.5-4B', sizeGb: 2.55, fitsGpu: true, maxContext: 262144, bytesPerToken: 17_408 }, 8), 65536);
-  assert.equal(defaultContext({ id: 'Qwen4-35B-A3B', sizeGb: 29.8, fitsGpu: false, maxContext: 262144 }, 8), 65536); // more would take room from the model itself
+  assert.equal(defaultContext({ id: 'Qwen4-35B-A3B', sizeGb: 29.8, fitsGpu: false, maxContext: 262144 }, 8), 114688); // as fast as 64K, because the conversation is stored in less space
+  assert.equal(defaultContext({ id: 'Other-MoE', sizeGb: 29.8, fitsGpu: false, maxContext: 262144 }, 8), 65536); // more would take room from the model itself
   assert.equal(defaultContext(llama, 0), 32768);
   assert.equal(defaultContext({ ...llama, sizeGb: 5.9 }, 8), 32768);
 });
