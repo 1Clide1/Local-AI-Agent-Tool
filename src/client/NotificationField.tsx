@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { toError } from '../shared/errors.js';
-import { Button, Check } from './ui/index.js';
+import { Button, Switch } from './ui/index.js';
 import { isIos } from './device.js';
 import { canNotify, notify, notifyChoice, saveNotifyChoice, turnOffNotifications, turnOnNotifications } from './notifications.js';
 
@@ -24,11 +24,11 @@ export function NotificationField({ onError }: { onError: (e: Error) => void }) 
               : isIos() ? 'On an iPhone or iPad, first add the app to the home screen: tap Share, then "Add to Home Screen". Then open it from there.' : 'This browser cannot show notifications here.'}
           </p>
         </span>
-        <Check type="checkbox" checked={choice.isOn} disabled={!canNotify()} onChange={(e) => change(e.target.checked)} />
+        <Switch checked={choice.isOn} disabled={!canNotify()} onChange={(e) => change(e.target.checked)} />
       </label>
       {choice.isOn && (
         <div className="choices">
-          <label className="tick"><Check type="checkbox" checked={choice.hasSound} onChange={(e) => { const next = { ...choice, hasSound: e.target.checked }; saveNotifyChoice(next); setChoice(next); }} /> Soft sound</label>
+          <label className="tick"><Switch checked={choice.hasSound} onChange={(e) => { const next = { ...choice, hasSound: e.target.checked }; saveNotifyChoice(next); setChoice(next); }} /> Soft sound</label>
           <Button variant="outline" className="small" onClick={() => void notify('Your approval is needed', 'This is only a test.').catch(onError)}>Try it</Button>
         </div>
       )}
