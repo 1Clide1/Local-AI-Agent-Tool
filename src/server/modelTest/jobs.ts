@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { withoutSecrets } from '../env.js';
+import { forCommands } from '../env.js';
 
 /** What came out of a job, for the check. */
 export interface JobEnd {
@@ -29,7 +29,7 @@ export interface Job {
 const CHECK_MS = 30_000;
 /** Runs a line of code next to the files of the model. Whatever goes wrong there is a wrong result, and no fault of the app. */
 function works(folder: string, code: string, args: string[] = ['--input-type=module', '-e', code]): Promise<boolean> {
-  return new Promise((resolve) => execFile(process.execPath, args, { cwd: folder, timeout: CHECK_MS, windowsHide: true, env: withoutSecrets(process.env) }, (error) => resolve(!error)));
+  return new Promise((resolve) => execFile(process.execPath, args, { cwd: folder, timeout: CHECK_MS, windowsHide: true, env: forCommands(process.env) }, (error) => resolve(!error)));
 }
 const read = (folder: string, name: string): Promise<string> => readFile(path.join(folder, name), 'utf8').catch(() => '');
 const jsonIn = async (folder: string, name: string): Promise<unknown> => {
