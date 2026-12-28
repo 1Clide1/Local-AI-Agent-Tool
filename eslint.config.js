@@ -53,7 +53,7 @@ export default tseslint.config(
       // The videos are made by a model, and nobody knows what is heard in them.
       'jsx-a11y/media-has-caption': 'off',
       // Labels here hold a title and an explanation, which lie a little deeper.
-      'jsx-a11y/label-has-associated-control': ['error', { depth: 5, controlComponents: ['Input', 'TextArea', 'Select', 'Check'] }],
+      'jsx-a11y/label-has-associated-control': ['error', { depth: 5, controlComponents: ['Input', 'TextArea', 'Select', 'Check', 'Switch'] }],
     },
   },
 );
