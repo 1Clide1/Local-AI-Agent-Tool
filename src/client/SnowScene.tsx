@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { effects, pieces, sceneFps } from './effects.js';
+import { isBackgroundStill, pieces, sceneFps } from './effects.js';
 import { limiter, refreshRate, slownessCheck } from './frameRate.js';
 import { COLUMN, Snow, type Ball, type Hand, type Pile, type Surface } from './snow.js';
 
@@ -119,7 +119,7 @@ export default function SnowScene({ fps, onSlow }: Props) {
       const check = slownessCheck(rate, onSlow);
       const draw = (now: number) => {
         frame = requestAnimationFrame(draw);
-        if ((effects.isPaused && last > 0) || !isTime(now)) return;
+        if ((last > 0 && isBackgroundStill()) || !isTime(now)) return;
         check(now);
         const seconds = Math.min(now - last, 60) / 1000;
         last = now;
