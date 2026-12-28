@@ -6,7 +6,9 @@ import { z } from 'zod';
 import type { MediaSettings } from '../../shared/media.js';
 import type { ModelState } from '../../shared/types.js';
 import { DATA_DIR, MEDIA_PORT, mediaServerPath } from '../config.js';
+import { withoutSecrets } from '../env.js';
 import { rememberEngine } from '../oldEngines.js';
+import { giveWay } from '../giveWay.js';
 import { fitInto } from './video.js';
 import { familyOf, kindOf, mediaRequest, modelArgs, type MediaModel } from './mediaModels.js';
 
@@ -74,10 +76,11 @@ export class MediaServer {
         '--output-dir', outputs,
         '--eager-load',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, cwd: path.dirname(executable) },
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, cwd: path.dirname(executable), env: withoutSecrets(process.env) },
     );
     this.child = child;
     rememberEngine('sd-server', child.pid);
+    giveWay(child.pid);
     const log = createWriteStream(path.join(DATA_DIR, 'media-server.log'));
     let tail = '';
     for (const stream of [child.stdout, child.stderr]) {
