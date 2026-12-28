@@ -57,6 +57,8 @@ export interface Assistant {
   picked?: MediaModel;
   /** The shape that videos get. */
   shape?: MediaSettings['video']['shape'];
+  /** Lets the app's own model finish the picture that a model from Hugging Face began. */
+  finishes?: boolean;
   /** The skill for pictures or videos that fits a wish. */
   guideFor?: (kind: MediaKind, wish: string) => { name: string; text: string } | undefined;
 }
@@ -216,6 +218,13 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   const name = await addPreview(chatId, kind, prompt, data, run.abort.signal, cut);
   const blur = isBlurred ? { isBlurred } : {};
   run.emit({ type: 'media', kind, name, prompt, ...blur, ...(kind === 'video' ? { hasSound: familyOf(model) === 'soundVideo' } : {}) });
+  // The first model decides on the pose and the composition, and the second one adds what it does better: light, skin and what the words say.
+  if (assistant.finishes && kind === 'image' && own && familyOf(own) !== 'image' && judgePrompt(prompt).kind === 'normal' && references.length === 0 && isModelInstalled('image')) {
+    run.emit({ type: 'progress', text: `${nameOf('image')} finishes the picture` });
+    const finished = await engines.create('image', 'image', prompt, (progress) => run.emit({ type: 'progress', ...progress }), () => undefined, run.abort.signal, [data]);
+    run.emit({ type: 'media', kind, name: await addPreview(chatId, kind, prompt, finished, run.abort.signal), prompt });
+    run.emit({ type: 'notice', text: `The first picture is from ${nameOf(own)}. ${nameOf('image')} made the second one from it.` });
+  }
   if (choice === 'both') {
     run.emit({ type: 'media', kind, name: await addSilentCopy(chatId, name), prompt, ...blur, hasSound: false });
   }
