@@ -56,11 +56,13 @@ need action from you the first one.
 - The page check of the app also finds names that are cut off, and the second look reads what a visitor sees, such as a falling stock in a list of rising ones.
 - No engine gets more than three quarters of the processor any more, also on weak computers with two or four threads.
 - Agents correct the cause of a wrong value and do not hide it. If a second look finds something new after the last finding is solved, they go on by themselves.
+- Qwen 4 always has at least 2 layers only on the graphics card, so that the card and the SSD are used before the RAM.
 - **Continue** in the chat: after a stop, an error or a closed app, the answer goes on where it ended. Answers are saved while they are written, so a crash of the computer no longer costs them.
 - After a crash or a closed app, the start pages of Chat and Agents offer to continue what was interrupted.
 - "Test" in the list of models gives a model eight small jobs in Chat and Agents and shows how many it got right, so you know what to trust it with.
 - Keys and passwords in your messages stay out of the chat and are never saved. The model only knows a name such as `$KEY_1`, and every command that needs the key asks you first.
-- Agents stop their own test server without asking. Any other program still always asks.
+- Agents stop their own test server without asking. Any other program still always asks, and the app itself can never be stopped by a command.
+- Fixed: a web server that agents build could start on the port of the app, because it got the app's settings.
 - A model that takes over knows which files are finished already.
 - Models on the graphics card keep less in RAM when other programs need it.
 - Model statistics in the settings: how often agents reached their goals with each model on this computer, coding on its own, and how long it took. They are kept in a small database and stay when you delete a model.
