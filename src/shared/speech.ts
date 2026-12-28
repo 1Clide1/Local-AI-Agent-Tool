@@ -1,5 +1,7 @@
 /** Longer answers are not read to the end. */
 const MAX_CHARS = 1_500;
+/** About five minutes, which is enough for what the agents explain. */
+export const REPORT_CHARS = 5_000;
 const REST = 'The rest is on the screen.';
 const MAX_SENTENCE = 400;
 
@@ -79,6 +81,10 @@ export function joinShort(sentences: string[]): string[] {
  */
 export class SentenceReader {
   private spoken = 0;
+
+  /** Answers stop after a while. The report about a long work may take longer, because it is there to be listened to. */
+  constructor(private readonly most = MAX_CHARS) {}
+
   private isFull = false;
 
   next(markdown: string, isDone: boolean): string[] {
@@ -92,7 +98,7 @@ export class SentenceReader {
     this.spoken += end;
     const sentences = ready.match(/.+?(?:[.!?]+(?=\s|$)|$)/g)?.map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s)).flatMap(cut) ?? [];
     const together = joinShort(sentences);
-    if (this.spoken <= MAX_CHARS || together.length === 0) return together;
+    if (this.spoken <= this.most || together.length === 0) return together;
     this.isFull = true;
     return [...together, REST];
   }
