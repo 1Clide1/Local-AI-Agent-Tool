@@ -36,22 +36,66 @@ export function programsStoppedBy(command: string): string[] | undefined {
   return numbers.length > 0 && numbers.every((number) => Number(number) >= LEAST_NUMBER) ? numbers : undefined;
 }
 
+/** The numbers of all programs that a command would stop, whatever else it does. */
+export const programsHitBy = (command: string): string[] =>
+  (command.match(/\b(?:taskkill|kill|stop-process)\b[^;&|\n]*/gi) ?? []).flatMap((part) => part.match(/(?<![\w.$-])\d+\b(?!>)/g) ?? []);
+
 /** Git Bash writes drives as /c/ instead of C:/. */
 const plain = (text: string): string => text.replaceAll('\\', '/').toLowerCase().replace(/(^|[\s"'=])\/([a-z])\//g, '$1$2:/');
 /** Every command of an agent begins with a file from this folder. No other program on the computer has it. */
 const OWN_SHELL = plain(`${path.join(AGENT_CONFIG_DIR, 'shell-snapshots')}/`);
 
-/** Whether an agent of this app started a program, and not before the given time. */
-export function isOwnProgram(number: string, all: Map<string, Program>, mark: string, since: number): boolean {
+/** What an agent started, and when. */
+export interface Start {
+  at: number;
+  /** The words of every command in it, without options. */
+  commands: string[][];
+}
+/** A build can come first in the same command. */
+const STARTED_WITHIN_MS = 3 * 60_000;
+const NO_PROGRAM = /^(?:cd|echo|sleep|export|set|true|test|\[)$/;
+
+/** The programs that a command starts, each with the words after it. One word alone, such as "node", would fit too much. */
+export const startsIn = (command: string): string[][] =>
+  command.replace(/\d?>&?\s*\S+/g, ' ').split(/&&|\|\||[;|&\n]/)
+    .map((part) => (part.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => plain(word.replace(/^["']|["']$/g, ''))).filter((word) => !word.startsWith('-') && !/^\w+=/.test(word)))
+    .filter(([first = '', ...rest]) => rest.length > 0 && !NO_PROGRAM.test(first));
+
+/** The shell of an agent can end before the programs that it started. Then the command of the agent has to fit one of them. */
+const wasStartedBy = (chain: Program[], starts: Start[]): boolean =>
+  starts.some(({ at, commands }) => chain.some(({ startedAt, command }) => startedAt >= at - 1_000 && startedAt <= at + STARTED_WITHIN_MS && commands.some((words) => words.every((word) => plain(command).includes(word)))));
+
+/**
+ * Whether an agent of this app started a program, and not before the given time. What the user started comes from an older program, such as
+ * the desktop or a terminal.
+ */
+export function isOwnProgram(number: string, all: Map<string, Program>, mark: string, since: number, starts: Start[] = []): boolean {
+  const chain: Program[] = [];
   let program = all.get(number);
   for (let i = 0; program && i < MOST_PARENTS; i++) {
     if (program.startedAt < since) return false;
     if (plain(program.command).includes(mark)) return true;
+    chain.push(program);
     const parent = all.get(program.parent);
     // A parent is older. Otherwise its number was given to another program meanwhile.
     program = parent && parent.startedAt <= program.startedAt ? parent : undefined;
   }
-  return false;
+  return program === undefined && wasStartedBy(chain, starts);
+}
+
+/** Whether a program is the app, started the app, or works for it, such as an engine. What agents started is not part of it. */
+export function belongsToApp(number: string, all: Map<string, Program>, mark: string, app = String(process.pid)): boolean {
+  if (number === app) return true;
+  const climb = (from: string, isEnd: (id: string, program: Program) => boolean | undefined): boolean => {
+    for (let id = from, i = 0; i < MOST_PARENTS; i++) {
+      const program = all.get(id);
+      const answer = program && isEnd(id, program);
+      if (!program || answer !== undefined) return answer ?? false;
+      id = program.parent;
+    }
+    return false;
+  };
+  return climb(app, (_id, { parent }) => (parent === number ? all.has(number) : undefined)) || climb(number, (_id, { parent, command }) => (plain(command).includes(mark) ? false : parent === app ? true : undefined));
 }
 
 const windowsSchema = z.array(z.object({ i: z.number(), p: z.number(), t: z.number().nullable(), c: z.string().nullable() }));
@@ -72,13 +116,21 @@ async function allPrograms(): Promise<Map<string, Program>> {
   }));
 }
 
+/** True if a command would stop this app or a part of it. Nobody may do that, because all work would end. */
+export async function stopsTheApp(command: string, look = allPrograms): Promise<boolean> {
+  const numbers = programsHitBy(command);
+  if (numbers.length === 0) return false;
+  const all = await look().catch(() => new Map<string, Program>());
+  return numbers.some((number) => belongsToApp(number, all, OWN_SHELL));
+}
+
 /**
  * True if a command only stops programs that agents of this app started since then, such as a test server with old code. Stopping any other
  * program is critical and always asks. If anything is not certain, it counts as another one.
  */
-export async function stopsOnlyOwn(command: string, since: number, look = allPrograms): Promise<boolean> {
+export async function stopsOnlyOwn(command: string, since: number, starts: Start[], look = allPrograms): Promise<boolean> {
   const numbers = programsStoppedBy(command);
   if (!numbers) return false;
   const all = await look().catch(() => new Map<string, Program>());
-  return numbers.every((number) => isOwnProgram(number, all, OWN_SHELL, since));
+  return numbers.every((number) => isOwnProgram(number, all, OWN_SHELL, since, starts));
 }
