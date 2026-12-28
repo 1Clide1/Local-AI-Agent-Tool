@@ -4,9 +4,13 @@ import { z } from 'zod';
 import type { Chat, ChatMessage } from '../../shared/types.js';
 import { UNDERSTANDING } from '../../shared/understanding.js';
 import { textOf } from '../../shared/textOf.js';
+import { workDone } from '../agent/recall.js';
 import { isInside } from '../agent/guardrails.js';
 import { MODEL_ALIAS } from '../config.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
+
+/** The engine as the short questions need it. */
+export type Asked = Pick<LlamaServer, 'url' | 'apiKey'> & Partial<Pick<LlamaServer, 'aside'>>;
 
 const MOST_NAMES = 40;
 const LATEST_STEPS = 12;
@@ -43,7 +47,7 @@ const askedBefore = (messages: ChatMessage[]): string[] =>
   messages.flatMap(({ role, parts }) => (role === 'assistant' ? parts.flatMap((part) => (part.type === 'text' && part.text.trim().endsWith('?') ? [part.text.trim().split('\n').at(-1) ?? ''] : [])) : [])).slice(-MOST_ASKED);
 
 /** Every end is a beginning: asks for the next request in a way that fits the last one, and never twice in the same way. */
-export async function followUp(llama: Pick<LlamaServer, 'url' | 'apiKey'>, { goal, note, messages }: { goal: string; note?: string; messages: ChatMessage[] }, signal: AbortSignal, usual?: string): Promise<string> {
+export async function followUp(llama: Asked, { goal, note, messages }: { goal: string; note?: string; messages: ChatMessage[] }, signal: AbortSignal, usual?: string): Promise<string> {
   const before = askedBefore(messages);
   const facts = `${earlier(messages)}The request: ${goal.slice(0, 600)}\nThe result: ${(note ?? '').slice(0, 1_200)}${before.length > 0 ? `\n\nYou asked these before. The purpose stays the same, but say it in another way:\n${before.join('\n')}` : ''}`;
   for (let tries = 0; tries < 2; tries++) {
@@ -67,13 +71,27 @@ function stepsOf(messages: ChatMessage[]): string {
   return calls.slice(-LATEST_STEPS).map(({ name, input, isError }) => `- ${name.replace('mcp__harness__', '')} ${textOf(input).replace(/\s+/g, ' ').slice(0, 140)}${isError ? ' (failed)' : ''}`).join('\n') || '- nothing yet';
 }
 
+/** For a model that takes over a goal: why the one before got stuck, what it did last, and which files and commands are there already. */
+export const takeOver = (reason: string, messages: ChatMessage[]): string =>
+  `Another model worked on this goal and got stuck. Why: ${reason.slice(0, 800)}\nIts latest steps:\n${stepsOf(messages)}${workDone(messages)}\n\nDo not start from nothing, and do not repeat these steps. First look at the files that are there and run them once, then go on in another way.`;
+
+const EXPLAIN = 'The user has to allow or refuse something on their computer, and first asks you about it. Answer in English, in 2 to 4 short and simple sentences for somebody who does not program: what it does, why it is needed for the goal, and what stays on the computer or could go wrong. Be honest. Do not tell them what to choose, and do not say that it was already done.';
+/** Explains what a question is about, while it stays open. Only with what is needed for it, so that also a slow model answers soon. */
+export const explainQuestion = (llama: Asked, { goal, title, body, warning, asked }: { goal: string; title: string; body: string; warning?: string; asked: string }, signal: AbortSignal): Promise<string> =>
+  ask(llama, EXPLAIN, `Goal:\n${goal.slice(0, 600)}\n\n${title}\n${body.slice(0, 1_500)}${warning ? `\nWarning of the app: ${warning}` : ''}\n\nThe user asks:\n${asked}`, signal);
+
 interface Facts {
   goal: string;
   folder: string;
   messages: ChatMessage[];
 }
 
-async function ask(llama: Pick<LlamaServer, 'url' | 'apiKey'>, instructions: string, facts: string, signal: AbortSignal, temperature = 0.2): Promise<string> {
+const ask = (llama: Asked, instructions: string, facts: string, signal: AbortSignal, temperature?: number): Promise<string> => {
+  const question = () => askNow(llama, instructions, facts, signal, temperature);
+  return llama.aside ? llama.aside(question) : question();
+};
+
+async function askNow(llama: Asked, instructions: string, facts: string, signal: AbortSignal, temperature = 0.2): Promise<string> {
   const response = await fetch(`${llama.url}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${llama.apiKey}` },
@@ -88,7 +106,7 @@ async function ask(llama: Pick<LlamaServer, 'url' | 'apiKey'>, instructions: str
 export function keepAnswer({ messages, mission }: Chat): void {
   const last = messages.at(-1);
   if (!mission || last?.role !== 'assistant' || (mission.state !== 'done' && mission.state !== 'needs-you')) return;
-  const text = [mission.isSaid ? undefined : mission.note, mission.followUp].filter(Boolean).join('\n\n');
+  const text = [mission.isSaid ? undefined : mission.note, mission.explained, mission.followUp].filter(Boolean).join('\n\n');
   if (text) last.parts.push({ type: 'text', text, isAnswer: true });
   mission.followUp = undefined;
 }
@@ -103,7 +121,7 @@ function earlier(messages: ChatMessage[]): string {
 }
 
 /** What the agent understood and what it does first. The user gets it before any work starts. */
-export async function opening(llama: Pick<LlamaServer, 'url' | 'apiKey'>, { goal, folder, messages }: Facts, signal: AbortSignal): Promise<string> {
+export async function opening(llama: Asked, { goal, folder, messages }: Facts, signal: AbortSignal): Promise<string> {
   const names = await namesIn(folder);
   const fallback = `I work on this in ${folder}.`;
   const text = await ask(llama, OPENING, `${earlier(messages)}Goal of the user now:\n${goal}\n\nFolder: ${folder}\nIn it: ${names.length > 0 ? names.slice(0, MOST_NAMES).join(', ') : 'nothing, it is empty'}`, signal).catch(() => '');
@@ -112,7 +130,7 @@ export async function opening(llama: Pick<LlamaServer, 'url' | 'apiKey'>, { goal
 }
 
 /** An answer right away to what the user says while the agents work. */
-export async function answerMeanwhile(llama: Pick<LlamaServer, 'url' | 'apiKey'>, said: string, { goal, folder, messages }: Facts, signal: AbortSignal): Promise<string> {
+export async function answerMeanwhile(llama: Asked, said: string, { goal, folder, messages }: Facts, signal: AbortSignal): Promise<string> {
   const files = filesOf(messages, folder);
   const facts = `Goal of the user:\n${goal}\n\nFolder that you work in: ${folder}\nFiles written so far: ${files.join(', ') || 'none'}\nLatest steps:\n${stepsOf(messages)}\n\nThe user says now:\n${said}`;
   const text = await ask(llama, ANSWER, facts, signal).catch(() => '');
