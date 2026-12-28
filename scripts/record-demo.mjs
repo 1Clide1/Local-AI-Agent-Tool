@@ -5,8 +5,9 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { PORT } from './port.mjs';
 
-const [folder = 'demo', address = `http://localhost:${process.env.PORT ?? 4317}`] = process.argv.slice(2);
+const [folder = 'demo', address = `http://localhost:${PORT}`] = process.argv.slice(2);
 const FRAME_MS = 250;
 const ANSWER_MS = 5 * 60_000;
 const QUESTION = 'Run the command "uname -sr" and tell me which operating system this is.';
