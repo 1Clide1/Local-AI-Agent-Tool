@@ -2,7 +2,7 @@ import { mkdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { helperLimit, type Mission } from '../../shared/agents.js';
+import { helperLimit, type AgentSettings, type Mission } from '../../shared/agents.js';
 import { errorText } from '../../shared/errors.js';
 import { noteTradingRisk } from '../agent/riskNote.js';
 import { hasBrowser } from '../platform.js';
@@ -16,6 +16,7 @@ import { agentEnv, agentOptions, ask, type Dependencies, knownAbout, relay } fro
 import { judgeCommand } from '../agent/guardrails.js';
 import { LOW_SPEC_AGENT } from '../agent/lowSpecPrompts.js';
 import { PREFIX } from '../agent/moreTools.js';
+import { Repeating } from '../agent/repetition.js';
 import { toolHint } from '../agent/toolHint.js';
 import { Run } from '../agent/run.js';
 import { createTools, define, ok, textPart, type Tool } from '../agent/tools.js';
@@ -35,12 +36,22 @@ import { LEAD, TeamBoard } from './teamBoard.js';
 import { usableKinds } from '../media/mediaModels.js';
 import { activeSkills } from '../agent/skills.js';
 import { knowHowFor } from './knowHow.js';
+import { downloadWish } from '../../shared/downloadWish.js';
+import { askForModel } from '../hub/askForModel.js';
+import { handOverFirst, isCodingSession, missingFor, savePicture } from './handover.js';
 import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
 import { needsRealData, useRealData } from './madeUp.js';
 import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
 import { mayHaveParts, planParts } from './plan.js';
 import { judge, proofOf, runCheck, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
+import { sameError } from './bugHunt.js';
+import type { GoalResult } from '../statistics.js';
+import { KEY_NOTE, hasHiddenKey } from '../../shared/keys.js';
+import { keyRing } from '../keys.js';
+import { Patience } from './patience.js';
+import { askInstead, withQuestion } from './questions.js';
+import { TIMES, fixTests, hasOwnTests, strengthenTests, testedProof, testedText, tryTests, weakTests } from './ownTests.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
 import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
 import { programsHere } from './programs.js';
@@ -50,10 +61,10 @@ import { givesOrders, wrapOutside } from './untrusted.js';
 
 /** Rounds in a row in which the agent only talked, or failed. */
 const MAX_IDLE = 3;
-/** Working time without a result, before a more reliable model takes over. Waiting for the user does not count. */
-const PATIENCE_MS = 10 * 60_000;
 /** The second time, the model will not find the way out either. */
 const MAX_CIRCLES = 2;
+/** The same thing is still missing after so many tries, so another one would not help either. */
+const MAX_SAME = 4;
 /** The model neither writes nor uses a tool. Reading a long conversation takes a minute, and on weak computers much longer. */
 const SILENCE_MS = 4 * 60_000;
 const LIGHT_SILENCE_MS = 20 * 60_000;
@@ -61,8 +72,13 @@ const LOOK_MS = 5_000;
 const DECIDE = 'decide';
 const ANSWER_MS = 2 * 60_000;
 const MAX_ERRORS = 3;
-/** The second look can be wrong too. After this many doubts in a row, the user decides. A check command is never wrong, so it counts on. */
+/** The second look can be wrong too. If the same doubt comes twice, the user decides. A check command is never wrong, so it counts on. */
 const MAX_DOUBTS = 2;
+/** A new doubt after a solved one is progress. After this many, the user decides all the same. */
+const MOST_FINDINGS = 4;
+/** One model hid two values that looked wrong, although the calculation of all of them was. */
+const FIND_CAUSE = 'Look for the cause first, and correct that. If a value is wrong or does not fit, do not hide it or filter it out: compare how it is calculated with what its source means.';
+const STOPPED_REPEATING = 'you wrote the same thoughts again and again without deciding anything. Maybe the fault that you were looking for is not there at all: check it with one command, and if you cannot prove it, leave it and go on with the goal, or report';
 /** Failed or refused actions in a row before a round ends. The next one starts with a fresh hint. */
 const MAX_FAILURES = 8;
 const SAVE_MS = 5_000;
@@ -86,15 +102,25 @@ export interface RoundResult {
   said?: string;
   /** It did the same again and again, or nothing at all, and was stopped. */
   isCircling?: boolean;
+  /** Every step of this round was already made in an earlier one, word for word. */
+  isRepeat?: boolean;
+  /** The agent kept asking for what the user does not allow. */
+  isRefused?: boolean;
   /** The work goes on in another folder. */
   hasMoved?: boolean;
 }
 
+/** The agent neither did nor said anything. Then it has not read its task: a note about an old program that is gone can end a round before that. */
+export const isUnheard = ({ usedTools, said, report, error }: RoundResult): boolean => !usedTools && !said && report === undefined && error === undefined;
+
+/** What is missing, without numbers, so that the same problem is recognised in every try. */
+const problemOf = (missing: string): string => (sameError(missing) ?? missing.replace(/\d+/g, '').replace(/\s+/g, ' ').slice(0, 200)).toLowerCase();
+
 export interface Steps {
   /** Lets the main agent work until it stops by itself. */
   round: (prompt: string) => Promise<RoundResult>;
-  /** Looks for proof that the goal is reached. */
-  verify: (summary: string) => Promise<Verdict>;
+  /** Looks for proof that the goal is reached. `earlier` is what the look before found. */
+  verify: (summary: string, earlier?: string) => Promise<Verdict>;
   /** What the user said meanwhile and nobody has read yet. */
   takeNews?: () => string | undefined;
   maxRounds: () => number;
@@ -111,7 +137,11 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
   let idle = 0;
   let errors = 0;
   let doubts = 0;
+  let findings = 0;
+  let finding: string | undefined;
   let circles = 0;
+  let problem = '';
+  let tries = 0;
   const end = async (state: Mission['state'], note: string): Promise<'ended'> => {
     Object.assign(mission, { state, note });
     await onChange(mission);
@@ -127,7 +157,7 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     if (count > maxRounds()) return end('paused', `Paused after ${count - 1} rounds. Continue if it should go on.`);
     mission.round++;
     await onChange(mission);
-    const { report, said, usedTools, error, isCircling, hasMoved } = await round(prompt);
+    const { report, said, usedTools, error, isCircling, isRepeat, isRefused, hasMoved } = await round(prompt);
     if (hasMoved) {
       Object.assign(mission, { state: 'waiting', note: undefined });
       return 'moved';
@@ -137,7 +167,9 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
       prompt = news;
       continue;
     }
-    if (!report && isCircling && ++circles >= MAX_CIRCLES) return stuck('needs-you', 'I went in circles or got stuck at the same step, and could not get further by myself.');
+    // The user said no several times, so only they know how it should go on.
+    if (!report && isRefused) return end('needs-you', 'I stopped, because I kept asking for something that you do not want. Tell me what I should do instead, or that I should go on without it.');
+    if (!report && (isCircling || isRepeat) && ++circles >= MAX_CIRCLES) return stuck('needs-you', 'I went in circles or got stuck at the same step, and could not get further by myself.');
     if (!report && isTooLong()) return stuck('paused', 'The goal was not reached in time.');
     errors = error === undefined ? 0 : errors + 1;
     if (errors >= MAX_ERRORS) return stuck('paused', `Paused after ${MAX_ERRORS} errors in a row: ${error ?? ''}`);
@@ -147,7 +179,7 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     }
     if (report?.status === 'needs_user') return end('needs-you', report.summary);
     if (report) {
-      const verdict = await verify(report.summary);
+      const verdict = await verify(report.summary, finding);
       const late = takeNews();
       if (late !== undefined) {
         prompt = late;
@@ -157,11 +189,20 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
         mission.next = report.next;
         return end('done', report.summary);
       }
-      if (mission.check === undefined && !verdict.isReminder && ++doubts >= MAX_DOUBTS) {
+      if (!verdict.isReminder) {
+        doubts = verdict.wasSolved ? 1 : doubts + 1;
+        findings++;
+        finding = verdict.missing || undefined;
+      }
+      if (mission.check === undefined && !verdict.isReminder && (doubts >= MAX_DOUBTS || findings >= MOST_FINDINGS)) {
         mission.isClaimed = true;
         return stuck('needs-you', `${report.summary}\n\nI think that this is finished, but a second look has a doubt: ${verdict.missing || 'the proof is missing.'}`);
       }
-      prompt = nextRound(mission, verdict.missing || 'the proof is missing.');
+      const now = problemOf(verdict.missing);
+      tries = now === problem ? tries + 1 : 1;
+      problem = now;
+      if (now !== '' && tries >= MAX_SAME) return stuck('needs-you', `I tried ${MAX_SAME} times, and the same thing is still not right: ${verdict.missing}`);
+      prompt = nextRound(mission, verdict.missing ? (verdict.isReminder ? verdict.missing : `${verdict.missing}\n${FIND_CAUSE}`) : 'the proof is missing.');
       idle = 0;
       continue;
     }
@@ -194,23 +235,27 @@ interface Current {
   board: TeamBoard;
   /** The folder in which this work started. */
   place: string;
+  /** What the user allowed and refused during this work. */
+  policy?: AgentPolicy;
   /** The work goes on in another folder, with these words for the main agent. */
   moved?: string;
   /** The model gave no sign of life, so its round was ended. */
   isSilent?: boolean;
   /** The model or a tool did something at this time. */
   signAt: number;
-  /** Tools that run now. They can take long, and have limits of their own. */
-  running: Set<string>;
+  /** Tools that run now, with their names. They can take long, and have limits of their own. */
+  running: Map<string, string>;
+  patience: Patience;
 }
 
 type Listener = (event: MissionEvent) => void;
 
 const MOST_INVENTED = 2;
+const ALL_ALLOWED: AgentSettings['permissions'] = { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'off', media: 'off' };
 /** How often the agents may repair a page that does not work, before the user hears about it. */
 const MOST_REPAIRS = 4;
-/** How often to ask again whether another model could take over. */
-const ASK_AGAIN_MS = 60_000;
+/** How often the agents are sent back to explain their work. */
+const MOST_HANDOVERS = 2;
 export interface Desk {
   deps: () => Dependencies;
   save: (chat: Chat) => Promise<void>;
@@ -227,7 +272,7 @@ export interface Desk {
   /** The mission has another folder now. Starts it again there, with these words for the main agent. */
   onMoved: (chat: Chat, text: string) => Promise<boolean>;
   /** A goal was reached, or the model got nowhere with it. */
-  onResult: (isRight: boolean) => void;
+  onResult: (result: Pick<GoalResult, 'isRight' | 'isCoding' | 'rounds' | 'minutes'>) => void;
   /** Something needs the user: a question, or the end of the work. */
   onCall: (reason: 'asks' | 'needs-you' | 'done' | 'paused', isStillOpen?: () => boolean) => void;
   extraTools?: (run: Run, chat: Chat) => Tool[];
@@ -272,12 +317,19 @@ export class Missions {
       run.emit({ type: 'answer', text: heard === 'waiting' ? 'Take your time. Tell me when you are done.' : 'Something could be lost here, so please click your answer in the question.' });
       return;
     }
+    // They may have changed their mind. Critical actions then ask once more.
+    current.policy?.denied.clear();
     if (folder) {
       this.moveTo(chat, folder, text);
       return;
     }
     current.board.order(LEAD, text);
     if (heard === 'answered-and-more') return;
+    // The agents wait for the user right now, so nothing would happen until the question is answered.
+    if (run.openPrompt()) {
+      run.emit({ type: 'answer', text: 'I will do that. I still wait for your answer to the question first, and then go on.' });
+      return;
+    }
     // The work can take a while until its next step, so the answer comes on its own.
     const { llama } = this.desk.deps();
     void answerMeanwhile(llama, text, { goal: chat.mission?.goal ?? '', folder: chat.folder, messages: chat.messages }, run.abort.signal).then((answer) => {
@@ -297,18 +349,22 @@ export class Missions {
     const reply: ChatMessage = { role: 'assistant', parts: [] };
     const prompts = new Map<string, UserPrompt>();
     let savedAt = Date.now();
-    const run = new Run((event) => {
+    const run = new Run((given) => {
       if (this.current?.run !== run) return; // stopped, but still winding down
+      const event = given.type === 'tool_result' ? { ...given, result: keyRing.mask(chat.id, given.result) } : given;
       applyEvent(reply, event);
       if (event.type === 'usage') chat.contextUsed = event.contextUsed;
       if (event.type === 'prompt') {
         prompts.set(event.prompt.id, event.prompt);
         const { id } = event.prompt;
-        this.desk.onCall('asks', () => prompts.has(id) && this.current?.run === run);
+        if (!mission.isTest) this.desk.onCall('asks', () => prompts.has(id) && this.current?.run === run);
       }
       if (event.type === 'prompt_closed') prompts.delete(event.id);
-      if (event.type === 'tool') current.running.add(event.call.id);
-      if (event.type === 'tool_result') current.running.delete(event.id);
+      if (event.type === 'tool') current.running.set(event.call.id, event.call.name);
+      if (event.type === 'tool_result') {
+        if (!event.isError && ['Write', 'Edit'].includes(current.running.get(event.id) ?? '')) current.patience.sawProgress();
+        current.running.delete(event.id);
+      }
       current.signAt = Date.now();
       this.desk.onEvent?.(event);
       this.tell(event);
@@ -322,7 +378,7 @@ export class Missions {
     chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(mission.attached?.length ? { attachments: mission.attached } : {}) }, reply);
     const board = new TeamBoard(chat.folder);
     board.join(LEAD, 'Main agent', 'Works on the goal');
-    const current: Current = { chat, run, reply, prompts, board, breather: new Breather(), place: chat.folder, signAt: Date.now(), running: new Set() };
+    const current: Current = { chat, run, reply, prompts, board, breather: new Breather(), place: chat.folder, signAt: Date.now(), running: new Map(), patience: new Patience() };
     this.current = current;
     this.desk.onStart(chat, run);
     noteTradingRisk(text, chat.messages, run);
@@ -342,7 +398,9 @@ export class Missions {
     const deps = this.desk.deps();
     const { run } = current;
     const undo = new UndoPoints(chat.id, chat.folder);
-    const policy = new AgentPolicy(() => loadSettings().agents, (agents) => saveSettings({ ...loadSettings(), agents }));
+    // A test gives every model the same rights, and may not change what the user allows.
+    const policy = mission.isTest ? new AgentPolicy(() => ({ ...loadSettings().agents, permissions: ALL_ALLOWED })) : new AgentPolicy(() => loadSettings().agents, (agents) => saveSettings({ ...loadSettings(), agents }));
+    current.policy = policy;
     policy.hold = () => this.whileUserActs(run);
     policy.keepCopies = (files) => undo.keepCopies(files).catch(() => false);
     policy.isWary = mission.isWary ?? false;
@@ -361,17 +419,15 @@ export class Missions {
     );
     // With a more reliable model in reserve, there is no point in trying forever.
     const silence = isLowSpec(deps.settings) ? LIGHT_SILENCE_MS : SILENCE_MS;
-    const time = { worked: 0, isUp: false, askAt: PATIENCE_MS };
+    const time = { isUp: false };
     const clock = setInterval(() => {
       if (current.prompts.size > 0 || !current.round) {
         // The user thinks, or nothing has started.
         current.signAt = Date.now();
         return;
       }
-      time.worked += LOOK_MS;
-      if (time.worked > time.askAt && !time.isUp) {
+      if (current.patience.passed(LOOK_MS) && !time.isUp) {
         // Asked only now, because the other model needs room for everything that was said so far.
-        time.askAt = time.worked + ASK_AGAIN_MS;
         void this.desk.hasStronger(chat).catch(() => false).then((hasReserve) => {
           if (!hasReserve || current.prompts.size > 0 || !current.round) return;
           time.isUp = true;
@@ -392,6 +448,10 @@ export class Missions {
     let hasTidied = false;
     let inventions = 0;
     let repairs = 0;
+    let handovers = 0;
+    let testRepairs = 0;
+    let hasStrengthened = false;
+    let picture: string | undefined;
     try {
       const setUp = this.mainAgent(chat, run, deps, policy, browser);
       const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -411,11 +471,19 @@ export class Missions {
           Object.assign(mission, { state: 'needs-you', note: 'This computer is not powerful enough for that. Give me another goal, and I start right away.' });
           return;
         }
+        const wanted = isStart || message === mission.goal ? downloadWish(mission.goal) : undefined;
+        if (wanted) {
+          const answer = await askForModel(wanted, run, true);
+          run.emit({ type: 'answer', text: answer });
+          Object.assign(mission, { state: 'done', note: answer, isSaid: true });
+          return;
+        }
         const files = mission.attached ?? [];
         mission.attached = undefined;
         const pictures = picturesOf(files);
         const seen = pictures.length > 0 ? await this.desk.look?.(pictures, run) : undefined;
         if (seen) run.emit({ type: 'notice', text: `I looked at what you attached: ${pictures.map(({ name }) => name).join(', ')}.`, details: seen });
+        if (hasHiddenKey(message ?? mission.goal)) run.emit({ type: 'notice', text: KEY_NOTE });
         const know = isStart || message === mission.goal ? knowHowFor(mission.goal) : { titles: [], text: '' };
         if (know.titles.length > 0) run.emit({ type: 'notice', text: `I use what I know about: ${know.titles.join(', ')}.`, details: know.text.trim() });
         const attached = attachedText(files, seen);
@@ -435,9 +503,10 @@ export class Missions {
           canUndo = isSaved;
           return setUp(prompt);
         },
-        verify: async (summary) => {
+        verify: async (summary, earlier) => {
           const own = chat.messages.slice(-1);
-          const untried = hasReminded ? [] : [...new Set([...untriedCode(own), ...hardlyTried(own)])];
+          // Code that never ran is always sent back. Another round for unusual input takes a laptop about a minute, and confuses small models.
+          const untried = hasReminded ? [] : [...new Set([...untriedCode(own), ...(isLowSpec(deps.settings) ? [] : hardlyTried(own))])];
           if (untried.length > 0) {
             hasReminded = true;
             run.emit({ type: 'notice', text: `I try the code with unusual input before I finish: ${untried.join(', ')}.` });
@@ -454,12 +523,19 @@ export class Missions {
           }
           if (invented.length > 0) return { reached: false, missing: useRealData(invented) };
           const page = pageOf(mission.goal);
+          let shown = '';
           if (page && hasBrowser()) {
             run.emit({ type: 'progress', text: `Looking at ${page}` });
-            const wrong = await wrongWithPage(mission.goal, run.abort.signal);
+            const { wrong, picture: shot, text: visible } = await wrongWithPage(mission.goal, run.abort.signal);
+            if (visible) shown = `\n\nWhat a visitor of ${page} reads right now, from the app itself. Compare it with every part of the goal, also the values, their order and their signs:\n${visible}`;
             if (wrong.length > 0) {
               run.emit({ type: 'notice', text: `I opened ${page} and it does not work yet: ${wrong.join('; ')}.` });
               return { reached: false, missing: fixPage(page, wrong), isReminder: repairs++ < MOST_REPAIRS };
+            }
+            if (shot && isCodingSession(changed)) {
+              const isFirst = picture === undefined;
+              picture = await savePicture(chat.folder, shot, picture).catch(() => undefined);
+              if (picture && isFirst) run.emit({ type: 'notice', text: `I saved a picture of the app for the README: ${picture}.` });
             }
           }
           const untidy = hasTidied ? [] : await withTrialsLeft(chat.folder, changed);
@@ -468,7 +544,36 @@ export class Missions {
             run.emit({ type: 'notice', text: `I remove my trial lines before I finish: ${untidy.join(', ')}.` });
             return { reached: false, missing: tidyFirst(untidy), isReminder: true };
           }
-          return this.verify(mission, chat, run, deps, summary, changed);
+          // The word of the agent is not enough here either: tests that passed once can fail the next time.
+          if (mission.check === undefined && (await hasOwnTests(chat.folder, chat.messages))) {
+            const weak = hasStrengthened ? [] : await weakTests(chat.folder, changed);
+            if (weak.length > 0) {
+              hasStrengthened = true;
+              run.emit({ type: 'notice', text: `These tests only look for words in the code: ${weak.join(', ')}. I replace them with ones that check what the program really does.` });
+              return { reached: false, missing: strengthenTests(weak), isReminder: true };
+            }
+            run.emit({ type: 'progress', text: 'Running the tests of the project' });
+            const env = safeEnv(deps);
+            const tested = await tryTests(() => runCheck('npm test', chat.folder, env, run.abort.signal), isLowSpec(deps.settings) ? 1 : TIMES);
+            run.abort.signal.throwIfAborted();
+            if (tested.failed > 0) {
+              run.emit({ type: 'notice', text: testedText(tested), ...(tested.output ? { details: tested.output } : {}) });
+              return { reached: false, missing: fixTests(tested), isReminder: testRepairs++ < MOST_REPAIRS };
+            }
+            run.emit({ type: 'notice', text: testedText(tested) });
+            shown += testedProof(tested);
+          }
+          const verdict = await this.verify(mission, chat, run, deps, summary, changed, shown, earlier);
+          // Weak computers write only a short report, because every round takes them minutes.
+          if (!verdict.reached || isLowSpec(deps.settings) || !isCodingSession(changed)) return verdict;
+          const missing = await missingFor(chat.folder, mission.explained, picture);
+          if (missing.length === 0) return verdict;
+          if (handovers++ < MOST_HANDOVERS) {
+            run.emit({ type: 'notice', text: 'The work is checked. I still explain it and complete the README.' });
+            return { reached: false, missing: handOverFirst(missing), isReminder: true };
+          }
+          run.emit({ type: 'notice', text: `The app works, but the explanation is not complete: ${missing.join('; ')}.` });
+          return verdict;
         },
         takeNews: () => current.moved ?? (current.board.hasOrders(LEAD) ? current.board.newsFor(LEAD) : undefined),
         maxRounds: () => loadSettings().agents.maxRounds,
@@ -492,7 +597,11 @@ export class Missions {
       const isKept = await undo.save('After the last round').catch(() => false);
       const changed = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
       if (mission.state === 'done') mission.followUp = await followUp(deps.llama, { ...mission, messages: chat.messages }, run.abort.signal);
-      if (!mission.isClaimed && (mission.state === 'done' || outcome.end === 'stuck')) this.desk.onResult(mission.state === 'done');
+      if (!mission.isTest && !mission.isClaimed && (mission.state === 'done' || outcome.end === 'stuck')) {
+        // After another model got stuck, only the time since then belongs to this one.
+        const worked = (mission.tried?.length ? 0 : (mission.workedMs ?? 0)) + Date.now() - startedAt;
+        this.desk.onResult({ isRight: mission.state === 'done', isCoding: isCodingSession(changed ?? filesOf(chat.messages.slice(-1), chat.folder)), rounds: mission.round, minutes: worked / 60_000 });
+      }
       chat.updatedAt = Date.now();
       // Every end is an answer: what came out, and where it is.
       if (mission.state !== 'working' && mission.note !== undefined && !mission.note.includes('Files written in') && !(mission.isSaid && !changed?.length)) mission.note = `${mission.note}\n\n${filesLine(chat.messages.slice(-1), current.place, changed)}`;
@@ -503,7 +612,7 @@ export class Missions {
       this.desk.onEnd(run.abort.signal.aborted);
       this.tell({ type: 'mission', mission: { ...mission } });
       this.tell({ type: 'done' });
-      if (mission.state !== 'working' && mission.state !== 'waiting' && !run.abort.signal.aborted && !goesOn) this.desk.onCall(mission.state);
+      if (mission.state !== 'working' && mission.state !== 'waiting' && !run.abort.signal.aborted && !goesOn && !mission.isTest) this.desk.onCall(mission.state);
       this.listeners.clear();
     }
   }
@@ -562,10 +671,12 @@ export class Missions {
       noteTradingRisk(target, chat.messages, run);
       this.desk.log.record({ who, tool: tool.replace(PREFIX, ''), target, decision: isAllowed ? 'allowed' : 'refused' });
     };
+    /** It wanted to end for a question once, and was sent back. */
+    let hasAsked = false;
     const report = define(
       'report',
-      'End your work. "reached": the goal is reached, and summary names the proof for every part. "needs_user": you cannot go on without the user, and summary says exactly what you need.',
-      { status: z.enum(['reached', 'needs_user']), summary: z.string().min(1).max(4_000), next: z.array(z.string().max(120)).max(3).optional().describe('Up to 3 short ideas how the user could improve or extend the result, written as requests to you') },
+      'End your work. "reached": the goal is reached, and summary names the proof for every part. "needs_user": you cannot go on without the user, and summary says exactly what you need, with the question itself.',
+      { status: z.enum(['reached', 'needs_user']), summary: z.string().min(1).max(4_000), explanation: z.string().max(8_000).optional().describe('Needed after you built or changed a program: for the user, in plain words and short paragraphs, what you built, how it works, what you decided and why, what went wrong and how you solved it, what you tested, and what does not work yet'), next: z.array(z.string().max(120)).max(3).optional().describe('Up to 3 short ideas how the user could improve or extend the result, written as requests to you') },
       async (input) => {
         if (board.hasOrders(LEAD)) return ok(`${board.newsFor(LEAD) ?? ''}\nDo this first. Then report.`);
         const busy = team?.busy ?? [];
@@ -575,7 +686,13 @@ export class Missions {
           const { text, source } = await browser.use({ action: 'login' });
           return ok(`${onOutside(textPart(text, 1, PAGE_CHARS), source)}\nThe user was asked and is done. Go on with the goal now.`);
         }
-        result.report = input;
+        const instead = input.status === 'needs_user' && !isLight ? askInstead(input, { hasAsked, isRefused: policy.denied.size > 0 }) : undefined;
+        if (instead) {
+          hasAsked = true;
+          return ok(instead);
+        }
+        if (input.explanation && chat.mission) chat.mission.explained = input.explanation;
+        result.report = input.status === 'needs_user' ? { ...input, summary: withQuestion(input.summary, input.explanation) } : input;
         return ok('Noted. Stop here with one short sentence.');
       },
     );
@@ -649,7 +766,7 @@ export class Missions {
         // Anybody may answer with a click, in text or by voice. Without an answer, the work goes on.
         const { value, text } = await run.askFreely(question, 'Click an answer, or type or say one below. After 2 minutes, the main agent decides by itself.', [...options.map((option, i) => ({ value: String(i), label: option })), { value: DECIDE, label: 'You decide' }], ANSWER_MS);
         if (text !== undefined) return ok(`The user answered: ${text}`);
-        return ok(value === undefined || value === DECIDE ? 'The user leaves it to you. Decide sensibly and go on.' : `The user chose: ${options[Number(value)] ?? ''}`);
+        return ok(value === undefined || value === DECIDE ? 'The user leaves it to you. Decide sensibly and go on. This is no permission: deleting, replacing, installing, publishing and paying still need a yes.' : `The user chose: ${options[Number(value)] ?? ''}`);
       },
     );
     // Every tool costs a weak computer time at the start, so it only gets what it needs.
@@ -671,8 +788,12 @@ export class Missions {
         this.current?.round?.abort.abort();
       }, ...(skills ? { skills } : {}),
       ...(limit > 0 ? { contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, limit).main } : {}), team: { guard: board.guard(LEAD), tell: board.tell(LEAD) }, onDecided: onDecided('Main agent') };
+    /** Every step of the earlier rounds. */
+    const before = new Set<string>();
+    policy.onRefusedOften = () => (result.isRefused = true);
     return async (given) => {
       result = { usedTools: false };
+      const steps: string[] = [];
       // It stopped while others were still working, so their reports come with the next round.
       const reports = team ? await team.wait() : '';
       const prompt = reports ? `${given}\n\nReports of your sub-agents:\n${reports}` : given;
@@ -682,6 +803,7 @@ export class Missions {
         if (event.type === 'tool') {
           result.usedTools = true;
           result.said = undefined;
+          if (event.call.name !== `${PREFIX}report`) steps.push(JSON.stringify([event.call.name, event.call.input]));
         }
         if (event.type === 'text') result.said = `${result.said ?? ''}${event.text}`;
         if (event.type === 'error') result.error = event.message;
@@ -691,13 +813,24 @@ export class Missions {
       });
       if (this.current) this.current.round = round;
       try {
-        await relay(ask(prompt, agentOptions(chat, round, deps, role)), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined);
+        const work = () => relay(ask(prompt, agentOptions(chat, round, deps, role)), round, (id) => (chat.sessionId = id), undefined, () => result.report !== undefined, deps.llama);
+        await work();
+        if (isUnheard(result) && !round.abort.signal.aborted) await work();
       } catch (error) {
+        if (error instanceof Repeating) {
+          // One attempt is over, not the work. The next one gets a hint, and after that another model goes on.
+          result.isCircling = true;
+          result.error = STOPPED_REPEATING;
+          round.abort.abort();
+          run.emit({ type: 'notice', text: 'The model wrote the same thoughts again and again, so the app stopped this attempt. It goes on in another way.' });
+        }
         // Ended on purpose, because it failed too often or took too long.
         if (run.abort.signal.aborted || !round.abort.signal.aborted) throw error;
       } finally {
         run.release(round);
       }
+      result.isRepeat = steps.length > 0 && steps.every((step) => before.has(step));
+      for (const step of steps) before.add(step);
       if (this.current?.moved !== undefined) return { ...result, hasMoved: true };
       if (this.current?.isSilent) {
         this.current.isSilent = undefined;
@@ -710,12 +843,10 @@ export class Missions {
     };
   }
 
-  private async verify(mission: Mission, chat: Chat, run: Run, deps: Dependencies, summary: string, changed: string[]): Promise<Verdict> {
+  private async verify(mission: Mission, chat: Chat, run: Run, deps: Dependencies, summary: string, changed: string[], shown: string, earlier?: string): Promise<Verdict> {
     if (mission.check) {
       run.emit({ type: 'progress', text: `Checking with: ${mission.check}` });
-      const env = agentEnv(deps.llama, deps.llama.contextTokens ?? CONTEXT.min, deps.settings);
-      const safe = Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'ANTHROPIC_AUTH_TOKEN'));
-      const { isGood, output } = await runCheck(mission.check, chat.folder, safe, run.abort.signal);
+      const { isGood, output } = await runCheck(mission.check, chat.folder, safeEnv(deps), run.abort.signal);
       run.abort.signal.throwIfAborted();
       run.emit({ type: 'notice', text: `The check "${mission.check}" ${isGood ? 'succeeded' : 'failed'}.`, ...(output ? { details: output } : {}) });
       if (!isGood) return { reached: false, missing: `the command "${mission.check}" failed:\n${output}` };
@@ -723,7 +854,7 @@ export class Missions {
     run.emit({ type: 'phase', phase: 'checking' });
     run.emit({ type: 'progress', text: 'Checking whether the goal is reached' });
     try {
-      const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(chat.messages.slice(-1)) + (await filesNow(chat.folder, changed)), `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal);
+      const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(chat.messages.slice(-1)) + (await filesNow(chat.folder, changed)) + shown, `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal, earlier);
       run.emit({ type: 'notice', text: verdict.reached ? 'A second look confirmed that the goal is reached.' : `A second look found something missing: ${verdict.missing}` });
       return verdict;
     } catch (error) {
@@ -734,6 +865,10 @@ export class Missions {
     }
   }
 }
+
+/** For programs of the project that the app runs itself. They must not see the key of the engine. */
+const safeEnv = ({ llama, settings }: Dependencies): Record<string, string> =>
+  Object.fromEntries(Object.entries(agentEnv(llama, llama.contextTokens ?? CONTEXT.min, settings)).filter(([name]) => name !== 'ANTHROPIC_AUTH_TOKEN'));
 
 /** The check runs without asking again, so it must be harmless. */
 export function assertHarmless(check: string): void {
