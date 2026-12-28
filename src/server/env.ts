@@ -18,6 +18,15 @@ export function withoutSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !SECRET_NAME.test(entry[0])));
 }
 
+/** Other programs know this one, too, and may need it. */
+const SHARED = ['HF_HOME', 'FFMPEG_PATH'];
+/**
+ * The environment for commands and programs of agents, without keys and without the settings of this app. With them, a web server that reads
+ * PORT started on the port of the app, and an agent then wanted to stop the app to make room.
+ */
+export const forCommands = (env: NodeJS.ProcessEnv): Record<string, string> =>
+  Object.fromEntries(Object.entries(withoutSecrets(env)).filter(([name]) => SHARED.includes(name) || !ENV_SETTINGS.includes(name)));
+
 /** Reads the app's own settings from a .env file. Anything else in there, such as a key, is left alone. The terminal comes first. */
 export function readEnvFile(file: string, env: NodeJS.ProcessEnv): void {
   if (!existsSync(file)) return;
