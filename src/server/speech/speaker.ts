@@ -1,26 +1,34 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { threadsFor } from '../llama/hardware.js';
 import { encodeWav } from '../../shared/wav.js';
-import type { VoiceKind } from '../../shared/types.js';
-import { VILLAIN_SPEED, toVillain, trimSilence } from './villain.js';
+import type { VoiceKind, VoiceModel } from '../../shared/types.js';
+import { trimSilence } from './trim.js';
 import { modelDirs } from '../modelFolders.js';
 
-export const SPEAKER_FOLDER = 'speaker';
-/** The model, and the part of espeak-ng that turns English words into sounds. */
-export const SPEAKER_FILES = [
-  'model.int8.onnx', 'tokens.txt', 'voices.bin',
-  ...['phondata', 'phonindex', 'phontab', 'intonations', 'en_dict', 'lang/gmw/en', 'lang/gmw/en-US', 'lang/gmw/en-GB-x-rp'].map((name) => `espeak-ng-data/${name}`),
-];
+/** The part of espeak-ng that turns English words into sounds. */
+const SOUNDS = ['phondata', 'phonindex', 'phontab', 'intonations', 'en_dict', 'lang/gmw/en', 'lang/gmw/en-US', 'lang/gmw/en-GB-x-rp'].map((name) => `espeak-ng-data/${name}`);
+
+interface VoiceSource {
+  folder: string;
+  files: string[];
+  /** The number of each voice in the model. */
+  voices: Record<ModelVoice, number>;
+  threads: number;
+}
+/** Measured on a Ryzen 5 3600. Kokoro speaks 2.1 times as fast as one listens with 2 threads, 2.8 times with 4, and no faster with 6. */
+export const VOICE_SOURCES: Record<VoiceModel, VoiceSource> = {
+  // Not the smaller int8 version: processors without special commands for it, like this one, need three times as long and leave gaps.
+  kokoro: { folder: 'speaker-kokoro', files: ['model.onnx', 'tokens.txt', 'voices.bin', 'lexicon-us-en.txt', ...SOUNDS], voices: { female: 3, male: 16 }, threads: 4 },
+  // More than two hardly make it faster, and the chat model needs the others.
+  kitten: { folder: 'speaker', files: ['model.int8.onnx', 'tokens.txt', 'voices.bin', ...SOUNDS], voices: { female: 3, male: 2 }, threads: 2 },
+};
 
 /** SAM needs no model and speaks in the browser. */
 type ModelVoice = Exclude<VoiceKind, 'sam'>;
 
-/** Two of the eight voices of Kitten TTS. The villain is made from one of them. */
-const VOICES: Record<ModelVoice, number> = { female: 3, male: 2, villain: 2 };
-/** More than two hardly make it faster, and the chat model needs the others. */
-const THREADS = 2;
-/** It takes about 250 MB of RAM, so it goes after a while without use. */
+/** It takes up to 600 MB of RAM, so it goes after a while without use. */
 const KEEP_MS = 5 * 60_000;
 export const MAX_SPOKEN_CHARS = 600;
 
@@ -33,10 +41,12 @@ interface Engine {
 }
 type MakeEngine = (config: unknown) => Engine;
 
-/** The folder of the voice model, if every file is there. */
-export function findSpeaker(): string | undefined {
-  return modelDirs().map((dir) => path.join(dir, SPEAKER_FOLDER)).find((dir) => SPEAKER_FILES.every((file) => existsSync(path.join(dir, file))));
+/** The folder of a voice model, if every file is there. */
+export function findSpeaker(model: VoiceModel): string | undefined {
+  const { folder, files } = VOICE_SOURCES[model];
+  return modelDirs().map((dir) => path.join(dir, folder)).find((dir) => files.every((file) => existsSync(path.join(dir, file))));
 }
+export const installedVoices = (): VoiceModel[] => (Object.keys(VOICE_SOURCES) as VoiceModel[]).filter((model) => findSpeaker(model) !== undefined);
 
 /** The program is part of the app's packages. A few systems have no ready-made one. */
 function loadEngine(): MakeEngine | undefined {
@@ -50,40 +60,42 @@ function loadEngine(): MakeEngine | undefined {
 
 /** Reads text aloud on the processor, one text after another. */
 export class Speaker {
-  private engine?: Engine;
+  private engine?: { model: VoiceModel; speaks: Engine };
   private timer?: ReturnType<typeof setTimeout>;
   private queue: Promise<unknown> = Promise.resolve();
   private make?: MakeEngine;
 
   get isInstalled(): boolean {
-    return findSpeaker() !== undefined;
+    return installedVoices().length > 0;
   }
 
-  /** Returns a WAV file. */
-  speak(text: string, voice: ModelVoice): Promise<ArrayBuffer> {
-    const result = this.queue.then(() => this.generate(text.slice(0, MAX_SPOKEN_CHARS), voice));
+  /** Returns a WAV file. If the wished model is not here yet, the other one speaks. */
+  speak(text: string, voice: ModelVoice, wished: VoiceModel): Promise<ArrayBuffer> {
+    const result = this.queue.then(() => this.generate(text.slice(0, MAX_SPOKEN_CHARS), voice, wished));
     this.queue = result.catch(() => undefined);
     return result;
   }
 
-  private async generate(text: string, voice: ModelVoice): Promise<ArrayBuffer> {
+  private async generate(text: string, voice: ModelVoice, wished: VoiceModel): Promise<ArrayBuffer> {
     clearTimeout(this.timer);
-    this.engine ??= this.start();
+    const model = findSpeaker(wished) ? wished : installedVoices()[0] ?? wished;
+    if (this.engine?.model !== model) this.engine = { model, speaks: this.start(model) };
     try {
-      const { samples, sampleRate } = await this.engine.generateAsync({ text, sid: VOICES[voice], speed: voice === 'villain' ? VILLAIN_SPEED : 1, enableExternalBuffer: false });
-      return encodeWav(trimSilence(voice === 'villain' ? toVillain(samples, sampleRate) : samples, sampleRate), sampleRate);
+      const { samples, sampleRate } = await this.engine.speaks.generateAsync({ text, sid: VOICE_SOURCES[model].voices[voice], speed: 1, enableExternalBuffer: false });
+      return encodeWav(trimSilence(samples, sampleRate), sampleRate);
     } finally {
       this.timer = setTimeout(() => (this.engine = undefined), KEEP_MS).unref();
     }
   }
 
-  private start(): Engine {
-    const dir = findSpeaker();
+  private start(model: VoiceModel): Engine {
+    const dir = findSpeaker(model);
     if (!dir) throw new Error('The voice is not installed. Settings can download it.');
     this.make ??= loadEngine();
     if (!this.make) throw new Error('Spoken answers do not work on this system.');
     const inFolder = (name: string) => path.join(dir, name);
-    const kitten = { model: inFolder('model.int8.onnx'), voices: inFolder('voices.bin'), tokens: inFolder('tokens.txt'), dataDir: inFolder('espeak-ng-data') };
-    return this.make({ model: { kitten, numThreads: THREADS, provider: 'cpu', debug: false }, maxNumSentences: 1 });
+    const shared = { voices: inFolder('voices.bin'), tokens: inFolder('tokens.txt'), dataDir: inFolder('espeak-ng-data') };
+    const config = model === 'kokoro' ? { kokoro: { ...shared, model: inFolder('model.onnx'), lexicon: inFolder('lexicon-us-en.txt'), lang: 'en-us' } } : { kitten: { ...shared, model: inFolder('model.int8.onnx') } };
+    return this.make({ model: { ...config, numThreads: threadsFor(VOICE_SOURCES[model].threads), provider: 'cpu', debug: false }, maxNumSentences: 1 });
   }
 }
