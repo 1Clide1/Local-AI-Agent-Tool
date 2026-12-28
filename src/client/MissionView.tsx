@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { isLowSpec } from '../shared/lowSpec.js';
 import type { Mission, MissionState } from '../shared/agents.js';
 import { applyEvent, snapshot } from '../shared/transcript.js';
@@ -15,7 +15,9 @@ import { SilentHint } from './SilentHint.js';
 import { TurnLine } from './TurnLine.js';
 import { TeamPanel } from './TeamPanel.js';
 import { Narrator } from '../shared/narrate.js';
-import { chooseVoice, forgetSaid, isSpeaking, speakAnswer, stopSpeaking, unlockVoice } from './voicePlayer.js';
+import { chooseVoice, forgetSaid, isSpeaking, speakAnswer, speakReport, stopSpeaking } from './voicePlayer.js';
+import { asksBack } from '../shared/explainCommand.js';
+import { VoiceWishes } from './VoicePicker.js';
 import { api } from './api.js';
 import { callForAnswer } from './notifications.js';
 import { englishLocale } from '../shared/understanding.js';
@@ -23,16 +25,9 @@ import { englishLocale } from '../shared/understanding.js';
 export const MISSION_LABELS: Record<MissionState, string> = { waiting: 'Waits for its turn', working: 'Working', 'needs-you': 'Needs you', done: 'Goal reached', paused: 'Paused' };
 const RECONNECT_MS = 1_500;
 const DRAW_MS = 250;
-const READ_ALOUD = 'agents-read-aloud';
 const MOST_NEWS = 30;
 const GO_ON = 'What would you like next?';
-const WORDS = ['Working on the goal'];
-
-/** The last message to the agents was spoken, so their report may be spoken too. Kept outside, because a new mission has a new page. */
-let wasSpoken = false;
-export function markSpoken(): void {
-  wasSpoken = true;
-}
+const WORDS = ['Working on the goal', 'Building', 'Checking', 'Putting it together'];
 
 interface Props {
   id: string;
@@ -50,6 +45,8 @@ interface Props {
 
 /** One mission: its goal, what the agents did, their questions, and the way back. */
 export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, onChanged, onUsage, onSkills, onError }: Props) {
+  const takeVoiceWish = useContext(VoiceWishes);
+  const [asked, setAsked] = useState<{ id: string; text: string }>();
   const [chat, setChat] = useState<Chat>();
   const [mission, setMission] = useState<Mission>();
   const [live, setLive] = useState<ChatMessage>();
@@ -58,8 +55,6 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
   const [news, setNews] = useState<string[]>([]);
   /** Counts on, although only the latest are kept. */
   const [told, setTold] = useState(0);
-  /** Goals that were spoken are also explained aloud. The button changes it for all. */
-  const [isReadAloud, setReadAloud] = useState(() => wasSpoken || localStorage.getItem(READ_ALOUD) === 'on');
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [points, setPoints] = useState<UndoPoint[]>();
@@ -109,7 +104,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
         if (event.type === 'usage') onUsage(event.contextUsed);
         if (event.type === 'mission') {
           setMission(event.mission);
-          if (event.mission.state !== 'working') setReport([event.mission.note, event.mission.followUp ?? (event.mission.state === 'done' ? GO_ON : undefined)].filter(Boolean).join('\n\n'));
+          if (event.mission.state !== 'working') setReport([event.mission.note, event.mission.explained, event.mission.followUp ?? (event.mission.state === 'done' ? GO_ON : undefined)].filter(Boolean).join('\n\n'));
         }
         if (event.type === 'prompt') setPrompts((list) => [...list, event.prompt]);
         if (event.type === 'prompt_closed') setPrompts((list) => list.filter((p) => p.id !== event.id));
@@ -158,6 +153,8 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
 
   // The report is read aloud once, when the agents have finished or need the user.
   const { speaker } = status.settings;
+  /** One switch in the settings for Chat and Agents. */
+  const isReadAloud = speaker.isOn;
   const [report, setReport] = useState('');
   const toldAloud = useRef(0);
   const latest = news.at(-1);
@@ -170,25 +167,10 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
     chooseVoice(speaker.voice);
     speakAnswer(latest, true, onError);
   }, [latest, told, isReadAloud, speaker, onError]);
-  const readAloud = (isOn: boolean) => {
-    unlockVoice();
-    if (!isOn) stopSpeaking();
-    else if (!status.speaker && speaker.voice !== 'sam') api.install(['speaker']).catch(onError);
-    // Only what happens from now on.
-    toldAloud.current = told;
-    if (isOn && (status.speaker || speaker.voice === 'sam')) {
-      chooseVoice(speaker.voice);
-      // An answer right away, so that the user hears that it works.
-      speakAnswer(`I am reading along now. ${latest ?? 'The agents are just starting.'}`, true, onError);
-    }
-    localStorage.setItem(READ_ALOUD, isOn ? 'on' : 'off');
-    setReadAloud(isOn);
-  };
   useEffect(() => {
-    if (!report || !(isReadAloud || (wasSpoken && speaker.isOn))) return;
-    wasSpoken = false;
+    if (!report || !isReadAloud) return;
     chooseVoice(speaker.voice);
-    speakAnswer(report, true, onError);
+    speakReport(report, onError);
   }, [report, isReadAloud, speaker, onError]);
 
   if (!chat || !mission) return null;
@@ -197,6 +179,16 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
   const prompt = prompts[0];
   const attach = (picked: File[]) => picked.forEach((file) => void api.upload(id, file).then((saved) => setFiles((list) => [...list.filter((x) => x.path !== saved.path), saved]), onError));
   const goOn = (message: string) => {
+    // A question about the open question is answered there, and it stays open.
+    if (prompt && prompt.options.length > 0 && !prompt.takesText && asksBack(message)) {
+      setAsked({ id: prompt.id, text: message });
+      setText('');
+      return;
+    }
+    if (takeVoiceWish(message)) {
+      setText('');
+      return;
+    }
     forgetSaid();
     if (isWorking) {
       api.continueAgents(id, message).then(() => setText(''), onError);
@@ -232,7 +224,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
           {points.map((p) => <li key={p.id}><span>{p.label} <span className="muted">{new Date(p.time).toLocaleString(englishLocale(navigator.language))}</span></span><Button variant="outline" className="small" onClick={() => goBack(p)}>Go back to this</Button></li>)}
         </ol>
       )}
-      {isWorking && live && <TeamPanel live={live} prompt={prompt} news={news} isReadAloud={isReadAloud} onReadAloud={readAloud} />}
+      {isWorking && live && <TeamPanel live={live} prompt={prompt} news={news} />}
       <div className="log" ref={log} onScroll={(e) => {
         const el = e.currentTarget;
         // Growing content also leaves the end behind. Only moving up means that the user wants to read.
@@ -243,14 +235,15 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
         <div ref={followEnd}>
           {chat.messages.map((m, i) => <Message key={i} message={m} chatId={id} isDone />)}
           {live && <Message message={live} chatId={id} />}
-          {isWorking && !prompt && <Loader words={progress ? [progress] : WORDS} label={progress || 'Working'} />}
-          {prompt && <Prompt key={prompt.id} prompt={prompt} onError={onError} />}
+          {isWorking && !prompt && <Loader worker="agents" words={progress ? [progress] : WORDS} label={progress || 'Working'} />}
+          {prompt && <Prompt key={prompt.id} prompt={prompt} {...(asked?.id === prompt.id ? { asked: asked.text } : {})} onError={onError} />}
           {isWaiting && !mission.note && <p className="notice" role="status">Other agents or a chat are using the model. This goal starts by itself as soon as they are done, with a main agent and sub-agents of its own.</p>}
           {isWaiting && mission.note && <p className="notice" role="status">{mission.note}</p>}
           {!isWorking && !isWaiting && mission.note && (
             <div className={`mission-note ${mission.state}`}>
               <p><b>{MISSION_LABELS[mission.state]}.</b></p>
               {!mission.isSaid && <Markdown text={mission.note} />}
+              {mission.explained && <details className="explained" open={mission.state === 'done'}><summary>What I did and how it works</summary><Markdown text={mission.explained} /></details>}
             </div>
           )}
           {!isWorking && !isWaiting && (mission.state === 'done' || mission.isClaimed === true || mission.followUp !== undefined || mission.next !== undefined) && (
@@ -261,13 +254,13 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
           )}
         </div>
       </div>
-      <SilentHint isReadAloud={isReadAloud || speaker.isOn} />
+      <SilentHint isReadAloud={isReadAloud} />
       {!isWaiting && <TurnLine status={status} id={id} isWorking={isWorking} />}
       {!isWaiting && (
         <form className="composer mission-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim() || !isWorking) goOn(text.trim() || 'Go on.'); }}>
           <Input type="text" value={text} maxLength={20_000} placeholder={prompt?.options.length === 0 ? 'Write or say "done" when you are finished in the browser' : isWorking ? 'Answer, add or correct something while they work' : mission.state === 'done' ? 'Ask for a change, or something more' : 'Answer or correct the agents, or just continue'} aria-label="Message to the agents" onChange={(e) => setText(e.target.value)} />
           {status.speech && status.settings.voice && (isWorking || (isModelReady && !isModelBusy)) && (
-            <MicButton onText={(said) => { onSpoken(); markSpoken(); goOn(said); }} onError={onError} />
+            <MicButton onText={(said) => { onSpoken(); goOn(said); }} onError={onError} />
           )}
           {!isWorking && <><AttachedFiles files={files} onChange={setFiles} /><AttachButtons onFiles={attach} /></>}
           <SkillPicker skills={status.settings.skills} kinds={isLowSpec(status.settings) ? ['text'] : ['text', 'image', 'video']} onChange={onSkills} onError={onError} />
