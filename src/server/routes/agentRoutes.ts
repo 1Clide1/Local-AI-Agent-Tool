@@ -15,6 +15,7 @@ import { errorText } from '../../shared/errors.js';
 import { ownAttachments } from '../agents/attached.js';
 import { saveUpload } from '../chats/uploads.js';
 import { HttpError } from '../httpError.js';
+import { keyRing } from '../keys.js';
 
 interface Options {
   chats: ChatStore;
@@ -94,15 +95,18 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
     if (input.check) assertHarmless(input.check);
     const folder = await checkFolder(input.folder);
     const mission: Mission = { goal: input.goal, state: 'working', round: 0, ...(input.id && input.attachments.length > 0 ? { attached: ownAttachments(input.id, input.attachments) } : {}), ...(input.check ? { check: input.check } : {}) };
-    const chat = Object.assign(await chats.create(folder, input.id), { title: input.goal.replace(/\s+/g, ' ').slice(0, 60), mission });
+    const created = await chats.create(folder, input.id);
+    mission.goal = keyRing.hide(created.id, input.goal);
+    const chat = Object.assign(created, { title: mission.goal.replace(/\s+/g, ' ').slice(0, 60), mission });
     await chats.save(chat);
-    if (!(await go(chat, input.goal, true, false))) await begin(chat, input.goal);
+    if (!(await go(chat, mission.goal, true, false))) await begin(chat, mission.goal);
     res.status(201).json(chat);
   });
 
   /** Goes on, with a correction or an answer of the user. Agents that work right now hear it after their next step. */
   app.post('/api/agents/:id/messages', async (req, res) => {
-    const { text, attachments: files } = z.object({ text: goal, attachments }).parse(req.body);
+    const { text: said, attachments: files } = z.object({ text: goal, attachments }).parse(req.body);
+    const text = keyRing.hide(req.params.id, said);
     if (missions.activeId === req.params.id) {
       const { folder } = await findChat(req.params.id);
       const place = await placeFor(text, folder, false);
@@ -113,8 +117,9 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
     const found = await findMission(req.params.id);
     keepAnswer(found);
     const chat = { ...found, mission: nextGoal(found.mission, text) };
+    const isSameGoal = chat.mission.goal === found.mission.goal && chat.mission.round === found.mission.round;
     chat.mission.attached = files.length > 0 ? ownAttachments(chat.id, files) : undefined;
-    if (!(await go(chat, text, false, chat.mission === found.mission && chat.messages.length > 0))) await begin(chat, text);
+    if (!(await go(chat, text, false, isSameGoal && chat.messages.length > 0))) await begin(chat, text);
     res.status(202).end();
   });
 
