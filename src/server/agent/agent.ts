@@ -4,7 +4,7 @@ import type { Attachment, Chat, ModelState, Settings } from '../../shared/types.
 import { isLowSpec } from '../../shared/lowSpec.js';
 import { CONTEXT } from '../../shared/types.js';
 import { AGENT_CONFIG_DIR, MODEL_ALIAS, UPLOADS_DIR, WORKSPACE_DIR, loadSettings, saveSettings } from '../config.js';
-import { withoutSecrets } from '../env.js';
+import { forCommands } from '../env.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import type { Library } from '../library/library.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
@@ -103,7 +103,7 @@ export function agentEnv(
   isSmall = false,
 ): Record<string, string> {
   // Commands of the model must not see keys. Inherited Claude settings go too, so that a real endpoint is never used.
-  const inherited = Object.entries(withoutSecrets(process.env)).filter(([name]) => !/^(ANTHROPIC|CLAUDE)/i.test(name));
+  const inherited = Object.entries(forCommands(process.env)).filter(([name]) => !/^(ANTHROPIC|CLAUDE)/i.test(name));
   const plan = planContext(contextTokens);
   return {
     ...Object.fromEntries(inherited),
