@@ -6,7 +6,7 @@ import { MODELS_DIR, ROOT, ffmpegPath, llamaServerPath, mediaServerPath, whisper
 import { MEDIA_FOLDER } from '../llama/models.js';
 import { isModelInstalled } from '../media/mediaModels.js';
 import { modelDirs } from '../modelFolders.js';
-import { SPEAKER_FOLDER, findSpeaker } from '../speech/speaker.js';
+import { VOICE_SOURCES, findSpeaker } from '../speech/speaker.js';
 import { SPEECH_FOLDER, speechAvailable } from '../speech/whisper.js';
 
 export interface Archive {
@@ -121,6 +121,20 @@ export interface Pack extends Omit<SetupPack, 'isInstalled' | 'blocked'> {
 }
 
 /** The files of the voice model, with the fingerprints of the version that was tested. */
+const KOKORO: [name: string, bytes: number, sha256: string][] = [
+  ['model.onnx', 325_560_556, 'b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11'],
+  ['tokens.txt', 687, '6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425'],
+  ['voices.bin', 28_200_960, '1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29'],
+  ['lexicon-us-en.txt', 5_956_885, '7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14'],
+  ['espeak-ng-data/en_dict', 166_944, '71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35'],
+  ['espeak-ng-data/intonations', 2_040, '3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc'],
+  ['espeak-ng-data/lang/gmw/en', 140, '4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83'],
+  ['espeak-ng-data/lang/gmw/en-GB-x-rp', 249, 'd0625af7f58561b1b8cf96fd7f93eee6553bcb3eadb9020ae0757bf96e5115e5'],
+  ['espeak-ng-data/lang/gmw/en-US', 257, '41534c2a22df5dd4f1052ff9e1a33a3ea7bff5a26b5c02bdad5ba8ddb7524704'],
+  ['espeak-ng-data/phondata', 550_424, '4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3'],
+  ['espeak-ng-data/phonindex', 39_074, '3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4'],
+  ['espeak-ng-data/phontab', 55_796, '886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6'],
+];
 const KITTEN: [name: string, bytes: number, sha256: string][] = [
   ['model.int8.onnx', 24_370_878, '0ba1e21eda9c8bcc4a70ada7e0d27fefc9ba775aaa037547248ec71f9a3d9b7d'],
   ['tokens.txt', 1_064, '934a4188addc7665dd3410256bb622169242357fbb99d840d9351209b486dabb'],
@@ -155,9 +169,14 @@ export const PACKS: Record<PackId, Pack> = {
     engines: ['whisper'], files: [file(SPEECH_FOLDER, 'ggerganov/whisper.cpp', 'ggml-small.en-q5_1.bin')], isInstalled: speechAvailable,
   },
   speaker: {
-    id: 'speaker', name: 'Spoken answers', detail: 'Kitten TTS reads answers aloud, with a female or a male voice', sizeGb: 0.03, licenses: [{ name: 'Kitten TTS (Apache 2.0)', url: 'https://github.com/KittenML/KittenTTS' }, { name: 'eSpeak NG (GPL 3.0)', url: 'https://github.com/espeak-ng/espeak-ng' }],
-    engines: [], isInstalled: () => findSpeaker() !== undefined,
-    files: KITTEN.map(([name, bytes, sha256]) => ({ repo: 'csukuangfj2/kitten-nano-en-v0_8-int8', path: name, to: path.join(MODELS_DIR, SPEAKER_FOLDER, name), known: { revision: '90dfe12687f7822a90e5afc5931b536ba6caf22a', bytes, sha256 } })),
+    id: 'speaker', name: 'Spoken answers', detail: 'Kokoro reads answers aloud with a human voice, female or male', sizeGb: 0.36, licenses: [{ name: 'Kokoro (Apache 2.0)', url: 'https://huggingface.co/hexgrad/Kokoro-82M' }, { name: 'eSpeak NG (GPL 3.0)', url: 'https://github.com/espeak-ng/espeak-ng' }],
+    engines: [], isInstalled: () => findSpeaker('kokoro') !== undefined,
+    files: KOKORO.map(([name, bytes, sha256]) => ({ repo: 'csukuangfj/kokoro-multi-lang-v1_0', path: name, to: path.join(MODELS_DIR, VOICE_SOURCES.kokoro.folder, name), known: { revision: '8da34122463e59320677a45b8b86ff182ba07c82', bytes, sha256 } })),
+  },
+  speakerLight: {
+    id: 'speakerLight', name: 'Spoken answers, light', detail: 'Kitten TTS reads answers aloud and needs very little memory', sizeGb: 0.03, licenses: [{ name: 'Kitten TTS (Apache 2.0)', url: 'https://github.com/KittenML/KittenTTS' }, { name: 'eSpeak NG (GPL 3.0)', url: 'https://github.com/espeak-ng/espeak-ng' }],
+    engines: [], isInstalled: () => findSpeaker('kitten') !== undefined,
+    files: KITTEN.map(([name, bytes, sha256]) => ({ repo: 'csukuangfj2/kitten-nano-en-v0_8-int8', path: name, to: path.join(MODELS_DIR, VOICE_SOURCES.kitten.folder, name), known: { revision: '90dfe12687f7822a90e5afc5931b536ba6caf22a', bytes, sha256 } })),
   },
   eyes: {
     id: 'eyes', gpuGb: 4, name: 'Look at photos', detail: 'Qwen 3.5 4B sees the photos that you add, in the chat and as help for pictures and videos', sizeGb: 0.7, licenses: [{ name: 'Qwen 3.5 4B (Apache 2.0)', url: `https://huggingface.co/${EYES}` }],
