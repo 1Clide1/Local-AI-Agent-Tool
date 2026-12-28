@@ -1,7 +1,8 @@
+import type { ModelStatistics } from '../shared/reliability.js';
 import type { Weather } from '../shared/weather.js';
 import type { EngineId, FoundMedia, MediaChoice, MediaKind } from '../shared/media.js';
 import { newId } from './newId.js';
-import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, FileEntry, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, OtherModel, SuggestedModel } from '../shared/types.js';
+import type { MemoryInfo, VoiceKind, Access, LoggedAction, MissionEvent, UndoPoint, Attachment, Chat, ChatSummary, LibraryHit, MessagePart, ModelList, PackId, RecycleBin, RunEvent, SetupInfo, Settings, Skill, SkillSource, Status, OtherModel, SuggestedModel } from '../shared/types.js';
 import { must } from '../shared/must.js';
 
 const PAGE = newId();
@@ -113,6 +114,9 @@ export const api = {
   renameChat: (id: string, title: string) => json<Chat>('PATCH', `/api/chats/${id}`, { title }),
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
+  modelStatistics: () => json<ModelStatistics[]>('GET', '/api/models/statistics'),
+  testModel: (id: string) => request('POST', `/api/models/${encodeURIComponent(id)}/test`),
+  stopModelTest: () => request('DELETE', '/api/models/test'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
   searchModels: (description: string, atLeast = 0, kind: 'any' | 'chat' | MediaKind = 'chat') => json<{ models: SuggestedModel[]; media?: FoundMedia[]; others?: OtherModel[]; reason?: string; largestGb?: number }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&atLeast=${atLeast}&kind=${kind}`),
   downloadMedia: (repo: string) => request('POST', '/api/models/download-media', { repo }),
@@ -157,6 +161,7 @@ export const api = {
   restoreChat: (id: string) => request('POST', `/api/recycle-bin/${id}/restore`),
   removeRecycled: (id: string) => request('DELETE', `/api/recycle-bin/${id}`),
   stop: (id: string) => request('POST', `/api/chats/${id}/stop`),
+  explainPrompt: (id: string, asked: string) => json<{ text: string }>('POST', `/api/prompts/${id}/explain`, { asked }),
   answerPrompt: (id: string, values: string[]) => request('POST', `/api/prompts/${id}`, { values }),
   /** Opens the folder dialog of the computer. From another device, the user types the folder instead. */
   pickFolder: async (): Promise<{ folder: string | null }> => {
@@ -165,10 +170,6 @@ export const api = {
     const typed = window.prompt('Which folder on the computer that runs the app?')?.trim();
     return { folder: typed === undefined || typed === '' ? null : typed };
   },
-  tree: (id: string, path: string) =>
-    json<FileEntry[]>('GET', `/api/chats/${id}/tree?path=${encodeURIComponent(path)}`),
-  preview: (id: string, path: string) =>
-    json<{ text: string }>('GET', `/api/chats/${id}/preview?path=${encodeURIComponent(path)}`),
   library: (query: string) => json<LibraryHit[]>('GET', `/api/library?q=${encodeURIComponent(query)}`),
 
   /** For agents that do not exist yet. They get this ID when they start. */
