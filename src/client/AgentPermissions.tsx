@@ -11,7 +11,7 @@ const ROWS: { id: AgentAction; label: string; detail: string }[] = [
 ];
 
 export const ALWAYS_ASKS =
-  'At "Ask first", a kind of action stays allowed once you said yes three times. Always asks with a warning, whatever you choose: deleting or replacing files, files outside the folder, files with passwords, installing programs, publishing, changing the system, and buttons on websites that send, buy or confirm something.';
+  'At "Ask first", a kind of action stays allowed once you said yes three times. Always asks with a warning, whatever you choose: deleting or replacing files, files outside the folder, files with passwords, installing programs, publishing, stopping programs that the agents did not start themselves, changing the system, and buttons on websites that send, buy or confirm something.';
 
 interface Props {
   value: AgentSettings['permissions'];
