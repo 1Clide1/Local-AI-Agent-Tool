@@ -3,8 +3,9 @@ import { Abilities } from './abilities.js';
 import { ALLOW_STEPS, formatMinutes } from '../shared/duration.js';
 import { toError } from '../shared/errors.js';
 import { isLowSpec, isWeak } from '../shared/lowSpec.js';
+import { isRamFull } from '../shared/load.js';
 import { contextFor, type Feature, type Settings, type Status } from '../shared/types.js';
-import { Button, Check, Select, Slider } from './ui/index.js';
+import { Button, Switch, Select, Slider } from './ui/index.js';
 import { AccessField } from './AccessField.js';
 import { SpeedWishField } from './SpeedWishField.js';
 import { PhoneLink } from './PhoneLink.js';
@@ -16,6 +17,7 @@ import { MemoryField } from './MemoryField.js';
 import { ModelListField } from './ModelListField.js';
 import { ModelSearchField } from './ModelSearchField.js';
 import { ModelsField } from './ModelsField.js';
+import { ModelStatistics } from './ModelStatistics.js';
 import { NotificationField } from './NotificationField.js';
 import { RecentModels } from './RecentModels.js';
 import { SetupField } from './Setup.js';
@@ -51,7 +53,7 @@ interface FieldsProps {
   onError: (e: Error) => void;
 }
 
-function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & { onPlayIntro: () => void }) {
+function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsProps & { onPlayIntro: () => void }) {
   const monitor = useRefreshRate();
   return (
     <>
@@ -76,7 +78,7 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
             Terminal theme
             <p className="small muted">The whole app looks like a classic terminal, with animations made of text. Goes with dark and light.</p>
           </span>
-          <Check type="checkbox" checked={settings.terminalStyle} onChange={(e) => {
+          <Switch checked={settings.terminalStyle} onChange={(e) => {
             applyTerminal(e.target.checked);
             save({ terminalStyle: e.target.checked });
           }} />
@@ -87,7 +89,7 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
           Cursor and trail
           <p className="small muted">A cursor of its own with a trail behind the mouse, different in every theme. It rests while the mouse does.</p>
         </span>
-        <Check type="checkbox" checked={settings.cursorEffects} onChange={(e) => save({ cursorEffects: e.target.checked })} />
+        <Switch checked={settings.cursorEffects} onChange={(e) => save({ cursorEffects: e.target.checked })} />
       </label>
       <NotificationField onError={onError} />
       <MemoryField isOn={settings.memory} onChange={(memory) => save({ memory })} onError={onError} />
@@ -108,9 +110,9 @@ function GeneralFields({ settings, save, onPlayIntro, onError }: FieldsProps & {
       <label className="field">
         <span>
           Welcome animations
-          <p className="small muted">Moving pictures behind the greeting.</p>
+          <p className="small muted">Moving pictures behind the greeting.{isRamFull(status) && ` All animations rest while ${status.model.id ?? 'this model'} is loaded, because it needs nearly all of the RAM.`}</p>
         </span>
-        <Check type="checkbox" checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
+        <Switch checked={settings.holidayAnimations} onChange={(e) => save({ holidayAnimations: e.target.checked })} />
       </label>
       {settings.holidayAnimations && (
         <label className="field">
@@ -211,7 +213,7 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           Reason before answering
           <p className="small muted">Better on hard tasks, but answers take longer.{can.agents && ' Also counts for agents.'}</p>
         </span>
-        <Check type="checkbox" checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
+        <Switch checked={settings.thinking} onChange={(e) => save({ thinking: e.target.checked })} />
       </label>
       {model && (
         <ContextField key={model.id} model={model} saved={contextFor(model, settings)} onApply={(tokens) => save({ contexts: { ...settings.contexts, [model.id]: tokens } })} />
@@ -221,7 +223,7 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           Links to Google, Bing and Yandex
           <p className="small muted">Searches use DuckDuckGo, Wikipedia and Reddit. This also shows links to open the same search on engines that do not let programs search.</p>
         </span>
-        <Check type="checkbox" checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
+        <Switch checked={settings.browserLinks === 'on'} onChange={(e) => save({ browserLinks: e.target.checked ? 'on' : 'off' })} />
       </label>
       {!isLowSpec(settings) && <>
       <label className="field">
@@ -229,21 +231,28 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
           Understand my words for pictures
           <p className="small muted">Works out what you mean before a picture or video is made, and asks if something important is open. Takes about 5 seconds. Off uses your words exactly.</p>
         </span>
-        <Check type="checkbox" checked={settings.pictures.interpret} onChange={(e) => save({ pictures: { ...settings.pictures, interpret: e.target.checked } })} />
+        <Switch checked={settings.pictures.interpret} onChange={(e) => save({ pictures: { ...settings.pictures, interpret: e.target.checked } })} />
       </label>
       <label className="field">
         <span>
           Ask for reference pictures
           <p className="small muted">The first question for every new picture. You can always attach pictures to your message instead.</p>
         </span>
-        <Check type="checkbox" checked={settings.pictures.askReference} onChange={(e) => save({ pictures: { ...settings.pictures, askReference: e.target.checked } })} />
+        <Switch checked={settings.pictures.askReference} onChange={(e) => save({ pictures: { ...settings.pictures, askReference: e.target.checked } })} />
+      </label>
+      <label className="field">
+        <span>
+          Two models work together
+          <p className="small muted">When you pick a picture model that you downloaded, such as Pony Diffusion, it makes the first picture, and Z-Image Turbo makes a second one from it with more realistic light and detail. You get both. Takes about half a minute longer.</p>
+        </span>
+        <Switch checked={settings.pictures.finish} onChange={(e) => save({ pictures: { ...settings.pictures, finish: e.target.checked } })} />
       </label>
       <label className="field">
         <span>
           Blur 18+ and suggestive pictures
           <p className="small muted">Hides such pictures and videos until you click on them. {settings.blurMature === 'ask' ? 'The app asks once, the first time it matters.' : 'Content with minors or real people is never made, whatever you choose.'}</p>
         </span>
-        <Check type="checkbox" checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
+        <Switch checked={settings.blurMature === 'on'} onChange={(e) => save({ blurMature: e.target.checked ? 'on' : 'off' })} />
       </label>
       </>}
       <SkillsField skills={settings.skills} onChange={(skills) => save({ skills })} onError={onError} />
@@ -293,6 +302,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
             <ModelSearchField status={status} onError={onError} />
             <ModelListField status={status} onError={onError} />
             <ModelsField status={status} onError={onError} />
+            <ModelStatistics status={status} onError={onError} />
             <RecentModels status={status} />
           </>
         )}
