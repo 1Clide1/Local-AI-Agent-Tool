@@ -7,6 +7,7 @@ import { errorText } from '../../shared/errors.js';
 import { BROWSER_CHANNEL, hasScreen } from '../platform.js';
 import { LOCAL_ONLY, startProxy, type Proxy } from '../web/publicProxy.js';
 import { Watch, readCards } from './watch.js';
+import { graphsOn } from './pageGraphs.js';
 import { describeChange, describePage, findOnPage, type Line } from './pageText.js';
 
 const TOUCHES = new Set<BrowserStep['action']>(['click', 'type', 'choose']);
@@ -225,7 +226,7 @@ export class AgentBrowser {
       case 'read':
         break;
       case 'find':
-        return { text: findOnPage(await this.snapshot(page), step.text ?? ''), source: page.url() };
+        return { text: findOnPage(await this.snapshot(page), step.text ?? '') + (await graphsOn(page)), source: page.url() };
       case 'click':
         await this.click(this.element(page, step.ref));
         break;
@@ -508,9 +509,8 @@ export class AgentBrowser {
     await this.settle(this.currentPage());
     const page = this.currentPage();
     const { visit } = this;
-    const [snapshot, title, isCheck, isLogin] = await Promise.all([
-      
-      this.snapshot(page), page.title(), this.wantsPerson(page), this.wantsLogin(page), this.onScreenshot?.(page).catch(() => undefined),
+    const [snapshot, title, isCheck, isLogin, graphs] = await Promise.all([
+      this.snapshot(page), page.title(), this.wantsPerson(page), this.wantsLogin(page), graphsOn(page), this.onScreenshot?.(page).catch(() => undefined),
     ]);
     const { text, lines } = describePage(snapshot);
     const change = !isWhole && this.known?.visit === visit ? describeChange(this.known.lines, lines) : undefined;
@@ -518,6 +518,6 @@ export class AgentBrowser {
     const person = isCheck ? '\nThis website wants to see a person first. Use action "login" now, so that the user can do it. Never click the check yourself.' : '';
     const hint = person || (isLogin && !(this.askedToSignIn && change) ? '\nThis page asks to sign in. If you need that, use action "login" now, so that the user can do it. Never ask for passwords in text.' : '');
     this.askedToSignIn = isLogin;
-    return { text: `${title}\n${page.url()}${hint}\n\n${change ?? text}`, source: page.url() };
+    return { text: `${title}\n${page.url()}${hint}\n\n${change ?? text}${graphs}`, source: page.url() };
   }
 }
