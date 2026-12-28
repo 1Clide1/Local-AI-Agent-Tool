@@ -711,8 +711,8 @@ export class Missions {
           if (lists.length > 1) return ok(`This page has ${lists.length} lists: ${lists.join(', ')}. Do not watch them one after another. Call ${PREFIX}delegate now with one "research" task for each list, such as: Use the browser with action "watch", list "${lists[0] ?? ''}", seconds ${call.seconds ?? 60}, and report the names, values and changes exactly. The tabs of the sub-agents start on this page.`);
         }
         // Only a longer page is read in parts, so nothing is done twice.
-        const { text, source } = part > 1 ? await own.use({ action: 'read' }) : await own.use(call);
-        return ok(onOutside(textPart(text, part, PAGE_CHARS), source));
+        const { text, source, fromApp = '' } = part > 1 ? await own.use({ action: 'read' }) : await own.use(call);
+        return ok(onOutside(textPart(text, part, PAGE_CHARS), source) + fromApp);
       },
     );
     const coinTool = define(
