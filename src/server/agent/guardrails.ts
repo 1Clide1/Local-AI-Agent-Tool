@@ -29,13 +29,19 @@ const BLOCKED: [RegExp, string][] = [
 ];
 
 const OVERWRITES = 'This can overwrite or move files. What is in them now would be deleted.';
+/** Modules of Python that only read and calculate. With any other, a line of code could start programs or change files. */
+const HARMLESS_MODULE = String.raw`(?:sys|json|re|math|csv|collections|datetime|statistics|itertools)`;
+const ONLY_HARMLESS = String.raw`\s+${HARMLESS_MODULE}(?:\s*,\s*${HARMLESS_MODULE})*\s*(?:[;"'\\\n]|$)`;
+/** What could turn a downloaded text into a program, inside a line of code that reads it. */
+const RUNS_TEXT = String.raw`\b(?:eval|exec\w*|Function|spawn\w*|__import__(?!\(['"]${HARMLESS_MODULE}['"]\))|import(?!${ONLY_HARMLESS})|compile|system|popen|runIn\w*)\b`;
 /** Allowed only with the user's approval, shown with a warning. */
 const RISKY: [RegExp, string][] = [
   [/\b(rm|rmdir|rd|del|erase|unlink|shred|remove-item|ri|rimraf)\b|\bfind\b.*-delete\b|\b(unlink|rm|rmdir|rmtree|remove)(Sync)?\s*\(|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files. They do not go to the Recycle Bin.'],
   [/\bgit\s+(reset\s+--hard|clean|checkout\s+(--|-f\b|\.)|switch\s+-f\b|restore|push\s+.*(-f\b|--force)|branch\s+-D|stash\s+(drop|clear))/i, 'This can permanently discard work in git.'],
   [/\b(shutdown|taskkill|stop-process|kill|pkill|stop-service|sc\s+(delete|stop))\b/i, 'This stops programs or the computer.'],
   [/\b(reg|setx|schtasks|netsh|icacls|takeown|attrib|chmod|chown|set-executionpolicy)\b/i, 'This changes system settings or permissions.'],
-  [/\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(ba|z)?(sh|iex|invoke-expression|node|python\d?|powershell)\b/i, 'This downloads a program and runs it.'],
+  // A program that stands in the command itself only reads what was downloaded, unless it runs that too.
+  [new RegExp(String.raw`\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*(ba|z)?(sh|iex|invoke-expression|node|python\d?|powershell)\b(?!\s+-m\s+json\.tool\b|\s+(?:-[cep]|--eval|--print)\s(?![\s\S]*${RUNS_TEXT}))`, 'i'), 'This downloads a program and runs it.'],
   [/\b(winget|choco|scoop|msiexec)\b|\b(npm|pnpm|yarn)\s+(i|install|add)\b.*\s(-g|--global)\b/i, 'This installs software on this computer.'],
   [/\bgit\s+push\b|\bnpm\s+publish\b/i, 'This publishes to the internet.'],
   [/\b(mv|move|ren|rename-item|move-item|truncate|cp|copy|copy-item|xcopy|robocopy|tee|set-content|clear-content|out-file)\b|\bsed\b.*\s(-[a-z]*i|--in-place)|\bwriteFile(Sync)?\s*\(|(^|[^>])>\|?(?![>&|])(?!\s*(\/dev\/null|nul\b|\$null))/i, OVERWRITES],
@@ -50,6 +56,30 @@ export function mayHoldSecrets(input: Record<string, unknown>): boolean {
   return [command, file_path, folder, glob, pattern].some((v) => typeof v === 'string' && SECRET_FILE.test(v));
 }
 
+/** Code for Node.js inside a command. Its arrow functions look like "=> file", which would overwrite a file in a shell. */
+const INLINE_CODE = /\b(?:node|bun)\b(?:\s+-[-\w=]+)*\s+(?:-e|-p|--eval|--print)\s+("(?:[^"\\]|\\[\s\S])*"|'[^']*')/gi;
+const withoutArrows = (command: string): string => command.replace(INLINE_CODE, (code) => (/\$\(|`/.test(code) ? code : code.replaceAll('=>', '  ')));
+
+/** Commands that only search for the text in quotes, or show it. */
+const ONLY_SHOWS = /^\s*(?:[ef]?grep|rg|echo|printf)\s/i;
+/** Here a text could still become a command, or quotes mean something else. */
+const UNCLEAR = /<<|<\(|\$'|(?:^|\s)#|\beval\b|\bsource\b|\bxargs\b|\|\s*(?:\S*\/)?(?:(?:ba|z|da|k)?sh|node|python\d?|perl|ruby|powershell|pwsh|cmd)\b/i;
+
+/** Takes the signs of tags such as <title> out of texts that are only searched for. They look like "> file", which would overwrite a file. */
+function withoutTags(command: string): string {
+  if (UNCLEAR.test(command)) return command;
+  let result = '';
+  /** The command that the text belongs to, up to here. */
+  let current = '';
+  // Quotes count from the start, as in a shell. Otherwise a ">" between two texts would seem to be inside one.
+  for (const [token] of command.matchAll(/"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[\s\S]/g)) {
+    const isText = token.length > 1 && !token.startsWith('\\');
+    result += isText && ONLY_SHOWS.test(current) && !/\$\(|`/.test(token) ? token.replace(/[<>]/g, ' ') : token;
+    current = isText ? current + '""' : /[;|&\n(){}]/.test(token) ? '' : current + token;
+  }
+  return result;
+}
+
 export type Verdict = { kind: 'blocked' | 'risky'; reason: string } | { kind: 'normal' };
 
 /**
@@ -58,7 +88,8 @@ export type Verdict = { kind: 'blocked' | 'risky'; reason: string } | { kind: 'n
  */
 export function judgeCommand(command: string): Verdict {
   for (const [pattern, reason] of BLOCKED) if (pattern.test(command)) return { kind: 'blocked', reason };
-  const reasons = RISKY.filter(([pattern]) => pattern.test(command)).map(([, reason]) => reason);
+  const plain = withoutTags(withoutArrows(command));
+  const reasons = RISKY.filter(([pattern]) => pattern.test(plain)).map(([, reason]) => reason);
   return reasons.length ? { kind: 'risky', reason: reasons.join(' ') } : { kind: 'normal' };
 }
 
