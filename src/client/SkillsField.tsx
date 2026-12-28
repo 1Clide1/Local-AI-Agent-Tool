@@ -2,7 +2,7 @@ import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
 import { Abilities } from './abilities.js';
 import type { Settings, Skill, SkillSource } from '../shared/types.js';
 import { SKILL_KINDS, type SkillKind } from '../shared/skillKind.js';
-import { Button, Check, Details, Input, Select, Summary } from './ui/index.js';
+import { Button, Switch, Details, Input, Select, Summary } from './ui/index.js';
 import { api } from './api.js';
 
 interface Props {
@@ -54,7 +54,7 @@ export function SkillsField({ skills, onChange, onError }: Props) {
     <div className="field stack">
       <label className="heading">
         <span>Skills</span>
-        <Check type="checkbox" checked={skills.isOn} onChange={(e) => onChange({ ...skills, isOn: e.target.checked })} />
+        <Switch checked={skills.isOn} onChange={(e) => onChange({ ...skills, isOn: e.target.checked })} />
       </label>
       <p className="small muted">
         Skills are written instructions for certain kinds of work, such as finding bugs. {can.agents ? 'Chat and Agents both use them, and pick one when it fits.' : 'The model picks one when it fits.'}
@@ -98,7 +98,7 @@ export function SkillsField({ skills, onChange, onError }: Props) {
                 </div>
                 {source.skills.map((s) => (
                   <label key={s.id} className="skill">
-                    <Check type="checkbox" checked={!skills.off.includes(s.id)} onChange={(e) => toggle([s.id], e.target.checked)} />
+                    <Switch checked={!skills.off.includes(s.id)} onChange={(e) => toggle([s.id], e.target.checked)} />
                     <span>{s.name} <span className="small muted">{s.description}</span></span>
                     <Select aria-label={`What ${s.name} is for`} value={skills.kinds?.[s.id] ?? s.kind} onChange={(e) => onChange({ ...skills, kinds: { ...skills.kinds, [s.id]: e.target.value as SkillKind } })}>
                       {Object.entries(SKILL_KINDS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
