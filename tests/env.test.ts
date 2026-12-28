@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { ENV_SETTINGS, readEnvFile, withoutSecrets, isOn } from '../src/server/env.js';
+import { ENV_SETTINGS, readEnvFile, withoutSecrets, isOn, forCommands } from '../src/server/env.js';
 
 test('the .env file sets the app up, the terminal comes first, and keys stay out', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'env-'));
@@ -39,4 +39,8 @@ test('Git gets no .env file, private data or key', { skip: !existsSync('.git') }
 
 test('a switch in the .env file can also be turned off with 0 or false', () => {
   assert.deepEqual(['1', 'true', 'yes', '0', 'false', 'No', '', ' ', undefined].map(isOn), [true, true, true, false, false, false, false, false, false]);
+});
+
+test('commands do not get the settings of the app, so that a server of the user never starts on its port', () => {
+  assert.deepEqual(forCommands({ PORT: '4317', LLAMA_PORT: '4318', NO_OPEN: '1', MY_API_KEY: 'x', HF_HOME: 'D:/hf', PATH: '/bin' }), { HF_HOME: 'D:/hf', PATH: '/bin' });
 });
