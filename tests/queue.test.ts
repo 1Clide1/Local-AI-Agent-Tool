@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { knock, passes } from '../src/client/knock.js';
 import { applyEvent, snapshot } from '../src/shared/transcript.js';
 import type { ChatMessage } from '../src/shared/types.js';
-import { endedEarly, nextStep, type Situation, type Waiting } from '../src/client/queue.js';
+import { nextStep, type Situation, type Waiting } from '../src/client/queue.js';
+import { endedEarly } from '../src/shared/goOn.js';
 
 const first: Waiting = { id: 'a', chatId: 'c', text: 'Hi', files: [] };
 const ready: Situation = { isBusy: false, isPaused: false, status: { model: { state: 'ready' } } };
