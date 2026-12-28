@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import type { Settings, Status } from '../shared/types.js';
+import { VOICE_MODELS, type Settings, type Status } from '../shared/types.js';
 import { Button, Dialog } from './ui/index.js';
 import { api } from './api.js';
+import { packOf } from './voicePack.js';
 
 interface Props {
   status: Status;
@@ -16,15 +17,15 @@ export function VoiceOffer({ status, onAnswered, onError }: Props) {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
   const answer = (isOn: boolean, voice = status.settings.speaker.voice) => {
-    if (isOn && !status.speaker) api.install(['speaker']).catch(onError);
-    onAnswered({ speaker: { isOn, voice, isAsked: true } });
+    if (isOn && !status.speaker) api.install([packOf(status.settings.speaker.model)]).catch(onError);
+    onAnswered({ speaker: { ...status.settings.speaker, isOn, voice, isAsked: true } });
   };
   return (
     <Dialog ref={dialog} className="offer" aria-labelledby="voice-offer-title" onClose={() => answer(false)}>
       <h2 id="voice-offer-title">Should the answers be spoken too?</h2>
       <p>
         When you speak, a small voice model reads the answer aloud. It runs on this computer&apos;s processor.
-        {!status.speaker && ' It is downloaded once, 28 MB from Hugging Face.'}
+        {!status.speaker && ` It is downloaded once, ${VOICE_MODELS[status.settings.speaker.model].download} from Hugging Face.`}
       </p>
       <div>
         <Button variant="primary" autoFocus onClick={() => answer(true, 'female')}>Yes, a female voice</Button>
