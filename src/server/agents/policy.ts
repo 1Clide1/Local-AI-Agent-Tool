@@ -6,6 +6,7 @@ import { featuresOf } from '../agent/features.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { textOf } from '../../shared/textOf.js';
 import { OwnFiles } from './ownFiles.js';
+import { stopsOnlyOwn } from './ownPrograms.js';
 
 export const ACTION_NAMES: Record<AgentAction, string> = {
   read: 'Reading files', files: 'Creating and editing files', commands: 'Running commands', web: 'Searching and reading the web', browser: 'Using the browser', media: 'Making pictures and videos',
@@ -24,6 +25,8 @@ export function actionsOf(tool: string, input: Record<string, unknown>): AgentAc
 const INSTALLS = /\b(npm|pnpm|yarn|bun|pip[23x]?|uv|cargo|gem|go|composer|dotnet|apt(-get)?|dnf|brew)\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(ci|i|install|add|get|tool install)\b|\b(pnpm\s+dlx|bunx|uvx)\b|\bpython[23]?\s+-m\s+pip\s+install\b/i;
 const NPX = /\bnpx\s+(?:-\S+\s+)*([@\w./-]+)/gi;
 const LOCAL_ADDRESS = /https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(?=[/\s"']|$)\S*/gi;
+/** How curl is told what to show, such as the number of the answer. The sign in it could otherwise hide an address. */
+const SHOWN_BY_CURL = /%\{(?:http_code|response_code|content_type|num_redirects|time_\w+|size_\w+|speed_\w+)\}/g;
 const LONG_ADDRESS = 300;
 const LOOKS_LIKE_ADDRESS = /:\/\/|[\w-]+\.[a-z]{2,}\b|\d+\.\d+\.\d+\.\d+|[$`%]/i;
 const TO_INTERNET = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|scp|sftp|ssh|ftp|nc|ncat|netcat|telnet)\b/i;
@@ -34,7 +37,7 @@ export function riskOf(command: string, folder: string, hasReadWeb: boolean): st
   const isUnknown = tools.some((name) => !existsSync(path.join(folder, 'node_modules', '.bin', path.basename(name))));
   if (INSTALLS.test(command) || isUnknown) return 'This installs or downloads programs from the internet.';
   // Programs on this computer may be tried out, as long as no other address is involved.
-  const rest = command.replace(LOCAL_ADDRESS, '');
+  const rest = command.replace(LOCAL_ADDRESS, '').replace(SHOWN_BY_CURL, '').replace(/\bpython\d?\s+-m\s+json\.tool\b/gi, '');
   const isLocalOnly = rest !== command && !LOOKS_LIKE_ADDRESS.test(rest);
   if (hasReadWeb && !isLocalOnly && TO_INTERNET.test(command)) return 'The agents read websites before this, and the command contacts the internet. Check that it does what you want.';
   return undefined;
@@ -53,6 +56,14 @@ export class AgentPolicy {
   isWary = false;
   /** Kinds of actions that the user allowed until the work ends. */
   private readonly granted = new Set<AgentAction>();
+
+  /** Critical actions that the user said no to during this work. A new message of the user clears them. */
+  readonly denied = new Set<string>();
+  /** The agents kept asking for what the user does not want. Then the work stops until the user says something. */
+  onRefusedOften?: () => void;
+
+  /** The command only stops what these agents started during this work, such as their test server. */
+  stopsOwn = (command: string): Promise<boolean> => (this.isWary ? Promise.resolve(false) : stopsOnlyOwn(command, this.startedAt));
 
   /** Ends when all agents may go on. They wait while the user does something in the browser. */
   hold?: () => Promise<void>;
