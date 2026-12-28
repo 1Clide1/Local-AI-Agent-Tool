@@ -1,7 +1,7 @@
 import type { AgentSettings, Helper, Mission, MissionState } from './agents.js';
 import type { MarketChart } from './market.js';
 import type { Phase, Turn } from './turn.js';
-import type { Reliability } from './reliability.js';
+import type { Reliability, ModelTestStatus } from './reliability.js';
 import type { SkillKind } from './skillKind.js';
 import type { WeatherChoice } from './weather.js';
 import type { EngineId, MediaChoice, MediaKind, MediaSettings } from './media.js';
@@ -10,8 +10,14 @@ import type { EngineId, MediaChoice, MediaKind, MediaSettings } from './media.js
 
 /** SAM is a speaking program from 1982 that runs in the browser. The others need the voice model. */
 export type WelcomeScene = 'auto' | 'snow' | 'holiday' | 'weather' | 'calm';
-export type VoiceKind = 'female' | 'male' | 'villain' | 'sam';
-export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 'Male', villain: 'Tiny villain, small with big plans', sam: 'SAM, the robot from 1982' };
+export type VoiceKind = 'female' | 'male' | 'sam';
+/** What turns text into speech. SAM needs none of them. */
+export type VoiceModel = 'kokoro' | 'kitten';
+export const VOICE_MODELS: Record<VoiceModel, { name: string; detail: string; download: string }> = {
+  kokoro: { name: 'Kokoro, the most human', detail: 'Sounds like a person, with natural emphasis. Speaks about two to three times faster than it takes to listen, and needs 0.6 GB of RAM while it speaks.', download: '360 MB' },
+  kitten: { name: 'Kitten, the lightest', detail: 'Simpler and a bit flatter. Needs 0.2 GB of RAM and little of the processor, so it is good for weak computers.', download: '28 MB' },
+};
+export const VOICE_NAMES: Record<VoiceKind, string> = { female: 'Female', male: 'Male', sam: 'SAM, the robot from 1982' };
 
 /** What the models remember about the user. */
 export interface MemoryInfo {
@@ -69,6 +75,8 @@ export interface Settings {
     interpret: boolean;
     /** Ask for reference pictures first. */
     askReference: boolean;
+    /** The app's own model finishes what a picture model from Hugging Face began. */
+    finish: boolean;
   };
   /** Shape and length of pictures and videos. */
   media: MediaSettings;
@@ -85,7 +93,7 @@ export interface Settings {
   /** Voice input. Slows the model's writing while speech is turned into text. */
   voice: boolean;
   /** Answers to spoken messages are read aloud. `isAsked`: the app offered it once. */
-  speaker: { isOn: boolean; voice: VoiceKind; isAsked: boolean };
+  speaker: { isOn: boolean; voice: VoiceKind; model: VoiceModel; isAsked: boolean };
   /** Chats and agents share notes about the user. */
   memory: boolean;
   /** `off` lists the skills the user turned off. New ones start turned on. */
@@ -158,9 +166,16 @@ export interface ModelInfo {
   speed: Speed;
 }
 
-/** The context size for a model: the user's choice, or the model's default. */
-export function contextFor(model: Pick<ModelInfo, 'id' | 'defaultContext' | 'maxContext'>, settings: Settings): number {
-  return Math.min(settings.contexts[model.id] ?? model.defaultContext, model.maxContext);
+/** With less, agents had to summarise after every few files, and read the same ones again and again. */
+const LEAST_FOR_AGENTS = 65_536;
+
+/**
+ * The context size for a model: the user's choice, or the model's default. Agents need more than a chat, also if the model then writes
+ * slower. Without a graphics card, reading that much would take too long.
+ */
+export function contextFor(model: Pick<ModelInfo, 'id' | 'defaultContext' | 'maxContext'>, settings: Settings, isForAgents = false): number {
+  const usual = isForAgents && (settings.computer?.gpuGb ?? 0) > 0 ? Math.max(model.defaultContext, LEAST_FOR_AGENTS) : model.defaultContext;
+  return Math.min(settings.contexts[model.id] ?? usual, model.maxContext);
 }
 
 export interface DownloadStatus {
@@ -181,7 +196,7 @@ export interface DownloadStatus {
   error?: string;
 }
 
-export type PackId = 'chat' | 'voice' | 'speaker' | 'eyes' | 'image' | 'reference' | 'silentVideo' | 'soundVideo';
+export type PackId = 'chat' | 'voice' | 'speaker' | 'speakerLight' | 'eyes' | 'image' | 'reference' | 'silentVideo' | 'soundVideo';
 
 /** One feature with everything that has to be downloaded for it. */
 export interface SetupPack {
@@ -350,6 +365,8 @@ export interface Status {
   turn?: Turn;
   /** The agents wait for an answer of the user. */
   missionAsks?: boolean;
+  /** The test of a model that runs, or the last one. */
+  modelTest?: ModelTestStatus;
   /** Folder used by chats where the user has not chosen one. */
   defaultFolder: string;
   /** Google Chrome is on this computer. Without one, the agents only read websites as text. */
@@ -358,6 +375,8 @@ export interface Status {
   speech: boolean;
   /** The voice model for spoken answers is installed. */
   speaker: boolean;
+  /** The voice models that are here. */
+  voiceModels: VoiceModel[];
   ram: { usedGb: number; totalGb: number };
   /** Percentage of the whole processor in use. */
   cpu: { utilization: number };
@@ -418,6 +437,8 @@ export interface ChatSummary {
   updatedAt: number;
   /** Set for work of agents mode, which is listed on its own page. */
   missionState?: MissionState;
+  /** The app was closed, or the computer crashed, in the middle of the work. */
+  isInterrupted?: true;
 }
 
 /** How long deleted chats can still be restored. */
@@ -445,6 +466,8 @@ export interface Chat extends ChatSummary {
   contextUsed?: number;
   /** Messages before this one belong to an earlier session, which the model cannot see. */
   visibleFrom?: number;
+  /** An answer is being written. If this is still there at the next start, the app was closed meanwhile. */
+  isAnswering?: boolean;
   mission?: Mission;
   messages: ChatMessage[];
 }
@@ -497,13 +520,6 @@ export type RunEvent =
   | { type: 'usage'; contextUsed: number }
   | { type: 'error'; message: string }
   | { type: 'done' };
-
-export interface FileEntry {
-  name: string;
-  path: string;
-  isDirectory: boolean;
-  size: number;
-}
 
 export interface LibraryHit {
   id: string;
