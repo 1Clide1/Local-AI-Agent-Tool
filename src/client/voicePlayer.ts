@@ -1,4 +1,4 @@
-import { SaidOnce, SentenceReader, breathAfter } from '../shared/speech.js';
+import { SaidOnce, REPORT_CHARS, SentenceReader, breathAfter } from '../shared/speech.js';
 import { encodeWav } from '../shared/wav.js';
 import type { VoiceKind } from '../shared/types.js';
 import { api } from './api.js';
@@ -121,6 +121,32 @@ export function speakAnswer(text: string, isDone: boolean, onError: (e: Error) =
 /** Says something of its own, such as a question, without mixing it into an answer that is being read. */
 export function speakAside(text: string, onError: (e: Error) => void): void {
   for (const sentence of new SentenceReader().next(text, true)) say(sentence, onError, true);
+}
+
+/** Reads a whole report, which may be longer than an answer. */
+export function speakReport(text: string, onError: (e: Error) => void): void {
+  for (const sentence of new SentenceReader(REPORT_CHARS).next(text, true)) say(sentence, onError);
+}
+
+/** Short calls to try something, to hear how a voice sounds. */
+const SAMPLES = [
+  'Hello! Give me something to do, and I start right away.',
+  'What shall we build today? Just tell me your idea.',
+  'Ask me anything. I am curious what you come up with.',
+  'Show me a folder, and I tell you what is in it.',
+  'Tired of typing? Click the microphone and talk to me.',
+  'Got a bug that nobody can find? Let me have a look.',
+  'Tell me your goal, lean back, and I call you when it is done.',
+  'Describe a picture, and I paint it for you.',
+];
+let latestSample = -1;
+/** Lets a voice introduce itself. Another line every time, and it is heard even if it was said before. */
+export function speakSample(kind: VoiceKind, onError: (e: Error) => void): void {
+  unlockVoice();
+  stopSpeaking();
+  chooseVoice(kind);
+  latestSample = (latestSample + 1 + Math.floor(Math.random() * (SAMPLES.length - 1))) % SAMPLES.length;
+  speakAside(SAMPLES[latestSample] ?? '', onError);
 }
 
 /** Something is being said or waits for it. */
