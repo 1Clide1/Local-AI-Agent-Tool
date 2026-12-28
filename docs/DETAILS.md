@@ -6,26 +6,35 @@ The [README](../README.md) explains what the app does and how to use it. This pa
 
 ## Speed and disk space
 
-Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 2667 MHz:
+Measured with Qwen 4 on an RTX 3070 (8 GB), a Ryzen 5 3600 and 32 GB of DDR4 at 2667 MHz, next to an open Chrome, with 5 GB of RAM and a quarter
+of the graphics card left free:
 
-| Context size | Writes | Reads | Compared with the fastest |
+| Context size | Writes code | Writes text | Reads |
 | --- | --- | --- | --- |
-| 32K | 56 tokens per second | 1,460 per second | |
-| **64K (default)** | **55** | **1,480** | **2% slower** |
-| 128K | 48 | 1,250 | 13% slower, four times the memory of 32K |
-| 160K | 44 | 1,290 | 22% slower |
-| 192K | 38 | 570 | 33% slower |
-| 256K | 19 | 130 | 67% slower |
+| 32K | 40 tokens per second | 33 to 38 | 1,230 per second |
+| 64K | 36 | 30 | 860 |
+| **112K (default)** | **32** | **25 to 27** | **650** |
+| 128K | 32 | 23 to 26 | 470 |
+| 192K | 27 | 19 to 21 | 480 |
+| 256K | 22 | 14 to 18 | 480 |
 
-These speeds are for writing code. Ordinary text is written more slowly, at about 32 instead of 47 tokens per second with 128K, because
-its next words are harder to guess (see below).
-
-Every size gave the right answer to all test questions. 64K is the default, because it is almost as quick as the smallest size.
-For long coding sessions, 128K is worth it. After that, speed drops faster than memory grows.
+Text is written more slowly than code, because its next words are harder to guess (see below). With 25 GB of free RAM before the start, 112K reaches
+34 for text and 46 for code. 112K is the default, because long coding sessions fit into it and larger sizes only get slower.
 
 **What makes it fast**
 
 - The most used parts of the model stay on the graphics card, the rest is in RAM, and the processor computes part of what is missing.
+- **Graphics card, RAM and SSD share the work.** Before Qwen 4 starts, the app looks at how much RAM is free and takes the quickest way that leaves 5 GB
+  to other programs. If other programs need more RAM later, it starts again between two answers with a smaller share, and keeps the open conversation:
+
+  | Free RAM before the start | How the model is held | Writes |
+  | --- | --- | --- |
+  | 24.6 GB and more | all of it locked in RAM, the most used parts also on the graphics card | 34 to 46 tokens per second |
+  | 22.2 to 24.6 GB, such as with Chrome open | 1 to 4 layers only on the graphics card, the rest locked in RAM | 25 to 32 with one layer there, 16 to 28 with four |
+  | less | in the file cache of Windows, with the rest on the SSD | 9 to 27 |
+
+  It counts 1 GB more than the model needs, because agents start programs of their own while they work. Once other programs have closed again, the model
+  returns to the quicker way by itself. The 5 GB are a reserve that keeps the computer from running full. Weak computers keep 2 to 3 GB.
 - A small helper inside Qwen 4 guesses the next 3 tokens and the model checks them together. The text is the same.
   Guessing only 1 made ordinary text 12% faster but code 19% slower, so it stays at 3.
 - The conversation is saved when the model stops and restored when it starts, so it does not have to read everything again.
@@ -35,7 +44,7 @@ For long coding sessions, 128K is worth it. After that, speed drops faster than 
 
 - **Models are compressed (quantized).** Qwen 4 takes 32 GB instead of about 70 GB, with little loss in quality.
 - **The model's memory of a chat is stored at half size** (8 instead of 16 bits).
-- **Long chats are summarised**, at 98,000 tokens with the default context size. Long files and pages are read in parts.
+- **Long chats are summarised**, long before the context is full. Long files and pages are read in parts.
 - **An 11.5 GB table of Qwen 4 stays on the SSD** and is read only where needed.
 - **Limits:** saved prompts use up to 2 GB per model, and the last open conversation up to 2 GB more. Deleted chats go for good after 48 hours, with their unsaved pictures and videos.
 - **This repository is small.** Models, engines, chats and creations are in `.gitignore`, and its pictures are compressed.
@@ -47,13 +56,16 @@ It turns itself on below 12 GB of RAM without a graphics card of at least 4 GB. 
 | What | Normally | Low-spec mode |
 | --- | --- | --- |
 | Models offered | The best that fit | About 2 billion parameters |
-| Instructions and tools read at the first start | About 6,000 tokens | About 4,500 |
+| Instructions and tools read at the first start | About 6,900 tokens | About 2,500 |
 | Part of a web page read at once | 14,000 characters | 5,000 |
 | Agents | 1 main agent with 2 or 3 sub-agents | 1 main agent |
 | Background animations | Up to your monitor's rate | Half the pieces, at most 30 pictures per second, paused while the model works |
 
 - **Seldom used tools share one entry,** `more_tools`. Permissions look at the tool behind it, so nothing gets around them. The two
   you use most get a place of their own, and keep it until another is used twice as often, because each change means reading all tools again.
+- **Tools in few words.** The Agent SDK describes its tools at length for large models. On the way to the engine, the app replaces that with one or two
+  sentences each, and leaves out notes about the computer that the instructions already cover.
+- **Reading uses three quarters of the processor,** which is 17% faster than one thread per core. Writing gains nothing from more threads.
 - **Small models get help:** a hint about the right tool, files without line numbers, and no second identical call.
 - **Processed prompts take up to 256 MB of RAM** below 12 GB of RAM, instead of 1 GB.
 
@@ -61,9 +73,13 @@ Measured on 4 cores of a Ryzen 5 3600 with 7 GB of RAM reported to the app, with
 
 | Model | Reads | Writes | First start |
 | --- | --- | --- | --- |
+| Qwen3.5-4B | about 45 tokens per second | 8 | 59 seconds |
 | Qwen3.5-2B | about 100 tokens per second | 21 | 48 seconds |
 | Qwen3-1.7B | about 80 | not measured | 56 seconds |
 | Ternary-Bonsai-2-2B | about 48 | 28 | 94 seconds |
+
+The three small ones were measured when the instructions were almost twice as long, so they start sooner now. Later starts take a few seconds,
+and the first word of a simple answer comes after about 2.
 
 **How agents mode works**
 
@@ -130,6 +146,8 @@ deletes the original.
   replacing files, and files whose names suggest passwords or keys still ask.
 - Creating and editing files outside the chosen folder has its own "Ask again in 10 minutes". Folders of the system and of
   programs, hidden settings files, network folders, links that lead elsewhere and the app's own files ask every time.
+- While a question with a warning is open, no agent does anything, also no sub-agent, and there is no time limit. After a no, the same action is refused
+  without asking again until you write something new.
 - These critical actions always ask, and no setting can turn that off. Scripts are checked for code that deletes files
   before they run, but a script can hide what it does, so look at scripts you do not trust.
 - Web access, file changes and commands can each be turned off in Settings or by telling the model. If you later ask for
@@ -234,7 +252,7 @@ cmake -S vendor/llama.cpp -B vendor/llama.cpp/build -DGGML_CUDA=ON
 cmake --build vendor/llama.cpp/build --config Release --target llama-server
 ```
 
-To use a build somewhere else, set `LLAMA_SERVER` (see `.env.example`).
+To use a build somewhere else, set `LLAMA_SERVER` in a `.env` file: copy `.env.example` to `.env` and change what you need.
 
 **Voice input (optional)**: uses [Whisper](https://github.com/ggml-org/whisper.cpp) on the processor. The microphone button
 appears once both parts are there. Save `ggml-small.en-q5_1.bin` (190 MB, English) from
