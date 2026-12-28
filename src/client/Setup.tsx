@@ -15,7 +15,7 @@ const describe = ({ system, gpu, gpuGb, ramGb, cpu, isShared }: Computer) =>
 const obstacle = (computer: Computer, { blocked, gpuGb = 0 }: SetupPack) =>
   blocked?.reason ?? (computer.gpuGb < gpuGb ? `Needs an NVIDIA graphics card with ${gpuGb} GB` : undefined);
 
-const NEEDS_POWER = new Set<PackId>(['eyes', 'image', 'reference', 'silentVideo', 'soundVideo']);
+const NEEDS_POWER = new Set<PackId>(['speaker', 'eyes', 'image', 'reference', 'silentVideo', 'soundVideo']);
 /** What a computer is too weak for is not shown at all. With instructions, the user can still do something about it. */
 const canUse = (computer: Computer, pack: SetupPack, isLight: boolean): boolean =>
   !(isLight && NEEDS_POWER.has(pack.id)) && (pack.isInstalled || pack.blocked !== undefined || computer.gpuGb >= (pack.gpuGb ?? 0));
@@ -70,7 +70,7 @@ export function Setup({ status, onError }: { status: Status; onError: (e: Error)
   const [models, setModels] = useState<SuggestedModel[]>();
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState('');
-  const [picked, setPicked] = useState<PackId[]>(['chat', 'voice', 'speaker']);
+  const [picked, setPicked] = useState<PackId[]>(['chat', 'voice', isLowSpec(status.settings) ? 'speakerLight' : 'speaker']);
   const needsModel = info?.needsModel;
   useEffect(() => {
     if (!needsModel) return;
