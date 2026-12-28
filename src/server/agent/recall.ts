@@ -52,9 +52,12 @@ export function workDone(messages: ChatMessage[]): string {
   return list('Files you changed in this chat, newest last:', files, MAX_FILES) + list('Latest commands:', commands, MAX_COMMANDS);
 }
 
-/** Everything the model gets back after its older messages were summarised. */
-export function afterSummary(messages: ChatMessage[], maxChars: number): string {
-  return `${userMessages(messages, maxChars)}${workDone(messages)}
+/**
+ * Everything the model gets back after its older messages were summarised. `known` is what the app told it at the start. Some summaries leave
+ * that out, and one was empty.
+ */
+export function afterSummary(messages: ChatMessage[], maxChars: number, known = ''): string {
+  return `${userMessages(messages, maxChars)}${workDone(messages)}${known && `\n\n${known.trim()}`}
 
 The whole chat is saved. If a detail is missing from the summary, look it up with chat_search and this_chat instead of guessing.`;
 }
