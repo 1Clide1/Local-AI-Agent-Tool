@@ -1,3 +1,5 @@
+import { isStill } from './effects.js';
+
 /**
  * The change between Chat and Agents: the new section glides in from its side. The browser runs this on the graphics card by
  * itself, which is smoother than a library that computes every step in JavaScript, and it works on iPhones too.
@@ -49,7 +51,7 @@ export function nextVariant(chance = Math.random()): Variant {
 
 /** Lets a section glide in. `direction` is 1 from the right and -1 from the left. */
 export function glideIn(element: Element, direction: 1 | -1): void {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (isStill()) return;
   const { side, rise, scale, turn, swing, ms } = nextVariant();
   const easing = CSS.supports('transition-timing-function', 'linear(0, 1)') ? springEasing(swing) : 'cubic-bezier(0.22, 1, 0.36, 1)';
   element.animate([{ transform: `translate3d(${side * direction}px, ${rise}px, 0) scale(${scale}) rotate(${turn * direction}deg)` }, { transform: 'none' }], { duration: ms, easing });
@@ -58,7 +60,7 @@ export function glideIn(element: Element, direction: 1 | -1): void {
 
 /** Opens a page such as Settings like a sheet that comes up, and lets the chat come back from behind when it closes. Its parts follow one after another in styles.css. */
 export function openPage(element: Element, isClosing: boolean): void {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (isStill()) return;
   const easing = CSS.supports('transition-timing-function', 'linear(0, 1)') ? springEasing(isClosing ? 0.1 : 0.2) : 'cubic-bezier(0.22, 1, 0.36, 1)';
   element.animate([{ transform: isClosing ? 'scale(0.97)' : 'translate3d(0, 34px, 0) scale(0.985)' }, { transform: 'none' }], { duration: isClosing ? 320 : 420, easing });
   element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
