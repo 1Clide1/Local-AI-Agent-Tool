@@ -1,3 +1,4 @@
+import './env.js'; // First, so that the .env file is read before anything asks for a setting
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
