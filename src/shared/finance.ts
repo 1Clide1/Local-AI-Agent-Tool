@@ -9,5 +9,8 @@ const CLEAR = /\b(trading (?:bot|api|account|strateg\w+)|day.?trad\w*|brokerage|
 /** Services through which an order can be placed. */
 const EXCHANGE = /\b(binance|kraken|coinbase|alpaca\.markets|bybit|okx|bitfinex|kucoin|gemini\.com|interactivebrokers|ibkr|oanda|robinhood|etrade|tradier|ccxt)\b/i;
 
+/** In an address, this only says how a list is sorted, such as order=market_cap_desc. */
+const SORTING = /\border=\w*(?:asc|desc)\b/gi;
+
 /** Whether a goal, a message or a command is about trading or investing. */
-export const isAboutTrading = (text: string): boolean => CLEAR.test(text) || EXCHANGE.test(text) || (SUBJECT.test(text) && ACTION.test(text));
+export const isAboutTrading = (text: string): boolean => CLEAR.test(text) || EXCHANGE.test(text) || (SUBJECT.test(text) && ACTION.test(text.replace(SORTING, ' ')));
