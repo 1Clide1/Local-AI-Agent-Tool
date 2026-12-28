@@ -26,6 +26,9 @@ export class Engines {
   /** The user picked this one in the menu, so messages are wishes for it. */
   picked?: MediaModel;
 
+  /** Agents work with the chat model, or did so last. They need a larger context than a chat. */
+  isForAgents = false;
+
   constructor(
     readonly chat: Chat,
     private readonly media: Media,
@@ -51,7 +54,7 @@ export class Engines {
     // The small one goes first, because the engine then fits the large one into what is left.
     const reservedGb = await this.startHelper(model, signal);
     if (signal?.aborted) return;
-    this.chat.start(model, contextFor(model, this.settings()), reservedGb, hasEyes);
+    this.chat.start(model, contextFor(model, this.settings(), this.isForAgents), reservedGb, hasEyes);
   }
 
   /** Starts the model of the sub-agents, if they have their own. Returns the graphics memory that it needs. */
