@@ -4,6 +4,36 @@ export interface Reliability {
   of: number;
 }
 
+/** The test of a model that runs, or the last one since the app was started. */
+export interface ModelTestStatus {
+  modelId: string;
+  /** The job that it does now. */
+  title: string;
+  done: number;
+  of: number;
+  right: number;
+  /** The jobs that went wrong. */
+  wrong?: string[];
+  isRunning: boolean;
+  /** Why it could not go on. */
+  problem?: string;
+}
+
+/** What is kept about a model that worked on goals here, also once it is deleted. */
+export interface ModelStatistics {
+  id: string;
+  isInstalled: boolean;
+  sizeGb?: number;
+  /** The small jobs that the app gives every model when it tests it. Only the latest result of each. */
+  tests: Reliability;
+  coding: Reliability;
+  other: Reliability;
+  /** How long coding took when it led to a result. */
+  codingMinutes?: number;
+  tokensPerSecond?: number;
+  lastAt?: string;
+}
+
 /**
  * Measured on an RTX 3070 on 2026-12-26 with the same small jobs for every model, through the loop of the agents: questions, creating and
  * changing files, data, functions, bugs, and software in several parts. A script checked what came out, never a model.
