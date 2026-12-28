@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isInside, isProtectedPlace } from '../agent/guardrails.js';
-import { WORKSPACE_DIR } from '../config.js';
+import { START_FOLDER } from '../startFolder.js';
 import { WHOLE_PATH, namedFolders } from './namedFolders.js';
 
 const MOST_NAMES = 30;
@@ -88,4 +88,4 @@ export async function answerFor(place: Place, text: string): Promise<{ answer: s
   }
 }
 
-export const isDefaultPlace = (folder: string): boolean => path.resolve(folder) === path.resolve(WORKSPACE_DIR);
+export const isDefaultPlace = (folder: string): boolean => path.resolve(folder) === path.resolve(START_FOLDER);
