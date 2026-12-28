@@ -14,6 +14,7 @@ import type { TimedPass } from './timedPass.js';
 import { textOf } from '../../shared/textOf.js';
 import { hook } from './hook.js';
 import { YESES_FOR_GOOD } from '../../shared/agents.js';
+import { programsHitBy, stopsTheApp } from '../agents/ownPrograms.js';
 import { ACTION_NAMES, type AgentPolicy } from '../agents/policy.js';
 import { strayHint, strayPlace } from '../agents/stray.js';
 
@@ -100,9 +101,18 @@ const CRITICAL_DENIED =
   'The user said no to this critical action, so it stays undone. Do not reach the same result in another way, such as with another command, a script or another tool. Go on with what does not need it. If the goal cannot be reached without it, stop and tell the user exactly that.';
 const ALREADY_DENIED = 'The user already said no to exactly this, and was not asked again. ' + CRITICAL_DENIED;
 
-/** What a critical action does, so that the same one is recognised when it comes again. */
-const actionKey = (tool: string, input: Record<string, unknown>, folder: string): string =>
-  tool === 'Bash' ? textOf(input.command).replace(/\s+/g, ' ').trim() : typeof input.file_path === 'string' ? `${tool === 'Read' ? 'read' : 'change'} ${path.resolve(folder, input.file_path).toLowerCase()}` : `${tool} ${JSON.stringify(input)}`;
+const DELETES = /\b(?:rm|rmdir|rd|del|erase|unlink|shred|remove-item|ri|rimraf)\b([^;&|\n]*)/gi;
+/**
+ * What a critical action does, so that the same one is recognised when it comes again, also in other words. One model tried to stop a program
+ * in three ways after a no: with the words the other way round, and with something harmless in front.
+ */
+function actionKeys(tool: string, input: Record<string, unknown>, folder: string): string[] {
+  if (tool !== 'Bash') return [typeof input.file_path === 'string' ? `${tool === 'Read' ? 'read' : 'change'} ${path.resolve(folder, input.file_path).toLowerCase()}` : `${tool} ${JSON.stringify(input)}`];
+  const command = textOf(input.command).replace(/\s+/g, ' ').trim();
+  const deleted = [...command.matchAll(DELETES)].flatMap(([, words = '']) => (words.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^["']|["']$/g, '')).filter((word) => word !== '' && !/^(?:-|\d?>)/.test(word)));
+  const named = [...command.matchAll(/\b(?:pkill|killall)\s+(?:-\S+\s+)*("[^"]*"|'[^']*'|[^\s;&|]+)/gi)].map(([, name = '']) => `stop ${name.replace(/^["']|["']$/g, '')}`);
+  return [command, ...named, ...programsHitBy(command).map((number) => `stop ${number}`), ...deleted.map((name) => `delete ${path.resolve(folder, name)}`)];
+}
 
 /** Small models sometimes ask for the same thing forever. After this many refusals in a row, the answer is stopped. */
 const MAX_REFUSALS = 4;
@@ -120,12 +130,14 @@ export interface Asking {
   /** Only in agents mode, where the user can allow kinds of actions for good. */
   policy?: AgentPolicy;
   onDecided?: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
+  /** Whether a command would stop this app. */
+  stopsApp?: (command: string) => Promise<boolean>;
   /** The keys that the user gave in this chat. */
   keys?: { usedBy: (command: string) => string[]; lend: (command: string) => string; isGone: (command: string) => boolean };
 }
 
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission({ run, folder, switches, pass, outsidePass, added, policy, onDecided, keys }: Asking): CanUseTool {
+export function askForPermission({ run, folder, switches, pass, outsidePass, added, policy, onDecided, keys, stopsApp = stopsTheApp }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
   let refusals = 0;
@@ -204,14 +216,18 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, add
       return { behavior: 'deny', message: `The user turned this off for agents: ${ACTION_NAMES[decided.off]}. Do not look for a way around it. Continue without it, or report that you need it.` };
     }
     const isOwnServer = usual !== undefined && tool === 'Bash' && policy !== undefined && (await policy.stopsOwn(textOf(input.command)));
+    if (tool === 'Bash' && (await stopsApp(textOf(input.command)))) {
+      onDecided?.(tool, input, false);
+      return { behavior: 'deny', message: 'This program is this app itself or a part of it, so it is never stopped: all your work would end. Your own server is another program. Look up which one uses the port of your project.' };
+    }
     if (name === 'Bash' && keys?.isGone(textOf(input.command))) return { behavior: 'deny', message: 'The app was closed since the user gave this key, so nobody has it any more. Ask the user to write it again.' };
     // Only for a command itself, because its text is replaced below.
     const lent = name === 'Bash' ? (keys?.usedBy(textOf(input.command)) ?? []) : [];
     const usesKey = lent.length > 0 ? `This uses what you gave as ${lent.map((key) => `$${key}`).join(' and ')}. Check where it goes.` : undefined;
     const warning = isOwnServer && !usesKey ? undefined : [usesKey, usual, policy?.risk(tool, input, folder)].filter(Boolean).join(' ') || undefined;
     const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
-    const key = warning ? actionKey(tool, input, folder) : '';
-    if (warning && denied.has(key)) {
+    const acts = warning ? actionKeys(tool, input, folder) : [];
+    if (acts.some((act) => denied.has(act))) {
       onDecided?.(tool, input, false);
       refuse();
       return { behavior: 'deny', message: ALREADY_DENIED };
@@ -239,11 +255,12 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, add
     onDecided?.(tool, input, isAllowed);
     if (isAllowed) {
       refusals = 0;
+      if (tool === 'Bash') policy?.noteStart(textOf(input.command));
       if (tool === 'Write' || tool === 'Edit') policy?.ownFiles.note(tool, path.resolve(folder, textOf(input.file_path)), input);
       return { behavior: 'allow', updatedInput: keys && lent.length > 0 ? { ...given, command: keys.lend(textOf(input.command)) } : given };
     }
     // A question that ended because the work was stopped was never answered.
-    if (warning && !isStopped()) denied.add(key);
+    if (!isStopped()) for (const act of acts) denied.add(act);
     refuse();
     return { behavior: 'deny', message: warning ? CRITICAL_DENIED : DENIED };
   };
