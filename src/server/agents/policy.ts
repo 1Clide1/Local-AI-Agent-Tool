@@ -5,8 +5,9 @@ import { YESES_FOR_GOOD, type AgentAction, type AgentSettings } from '../../shar
 import { featuresOf } from '../agent/features.js';
 import { PREFIX } from '../agent/moreTools.js';
 import { textOf } from '../../shared/textOf.js';
+import { onlyShows } from '../agent/guardrails.js';
 import { OwnFiles } from './ownFiles.js';
-import { stopsOnlyOwn } from './ownPrograms.js';
+import { startsIn, stopsOnlyOwn, type Start } from './ownPrograms.js';
 
 export const ACTION_NAMES: Record<AgentAction, string> = {
   read: 'Reading files', files: 'Creating and editing files', commands: 'Running commands', web: 'Searching and reading the web', browser: 'Using the browser', media: 'Making pictures and videos',
@@ -27,6 +28,9 @@ const NPX = /\bnpx\s+(?:-\S+\s+)*([@\w./-]+)/gi;
 const LOCAL_ADDRESS = /https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(?=[/\s"']|$)\S*/gi;
 /** How curl is told what to show, such as the number of the answer. The sign in it could otherwise hide an address. */
 const SHOWN_BY_CURL = /%\{(?:http_code|response_code|content_type|num_redirects|time_\w+|size_\w+|speed_\w+)\}/g;
+/** A line of code that reads the answer. Its names, such as json.load, look like addresses. */
+const READER = /\b(?:python\d?|node)\s+-(?:c|e|p)\s+("(?:[^"\\]|\\[\s\S])*"|'[^']*')/gi;
+const withoutReaders = (command: string): string => command.replace(READER, (whole, code: string) => (onlyShows(code.slice(1, -1)) ? '' : whole));
 const LONG_ADDRESS = 300;
 const LOOKS_LIKE_ADDRESS = /:\/\/|[\w-]+\.[a-z]{2,}\b|\d+\.\d+\.\d+\.\d+|[$`%]/i;
 const TO_INTERNET = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|scp|sftp|ssh|ftp|nc|ncat|netcat|telnet)\b/i;
@@ -37,7 +41,7 @@ export function riskOf(command: string, folder: string, hasReadWeb: boolean): st
   const isUnknown = tools.some((name) => !existsSync(path.join(folder, 'node_modules', '.bin', path.basename(name))));
   if (INSTALLS.test(command) || isUnknown) return 'This installs or downloads programs from the internet.';
   // Programs on this computer may be tried out, as long as no other address is involved.
-  const rest = command.replace(LOCAL_ADDRESS, '').replace(SHOWN_BY_CURL, '').replace(/\bpython\d?\s+-m\s+json\.tool\b/gi, '');
+  const rest = withoutReaders(command.replace(LOCAL_ADDRESS, '')).replace(SHOWN_BY_CURL, '').replace(/\bpython\d?\s+-m\s+json\.tool\b/gi, '');
   const isLocalOnly = rest !== command && !LOOKS_LIKE_ADDRESS.test(rest);
   if (hasReadWeb && !isLocalOnly && TO_INTERNET.test(command)) return 'The agents read websites before this, and the command contacts the internet. Check that it does what you want.';
   return undefined;
@@ -63,7 +67,13 @@ export class AgentPolicy {
   onRefusedOften?: () => void;
 
   /** The command only stops what these agents started during this work, such as their test server. */
-  stopsOwn = (command: string): Promise<boolean> => (this.isWary ? Promise.resolve(false) : stopsOnlyOwn(command, this.startedAt));
+  stopsOwn = (command: string): Promise<boolean> => (this.isWary ? Promise.resolve(false) : stopsOnlyOwn(command, this.startedAt, this.starts));
+  private readonly starts: Start[] = [];
+  /** An allowed command begins now. */
+  noteStart(command: string): void {
+    const commands = startsIn(command);
+    if (commands.length > 0) this.starts.push({ at: Date.now(), commands });
+  }
 
   /** Ends when all agents may go on. They wait while the user does something in the browser. */
   hold?: () => Promise<void>;
