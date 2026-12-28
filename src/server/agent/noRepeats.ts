@@ -9,6 +9,8 @@ import { textOf } from '../../shared/textOf.js';
 const LOOK = 'You already made exactly this call, and its result is above. Do not repeat it. Answer the user now with what you have.';
 const CHANGE = 'You just did exactly this, and nothing changed since then. Doing it again does not help. Go on with the next step: run or check the result, or change something else.';
 
+/** So many useless calls in one round, and the model will not find a way out by itself. */
+const MOST_REFUSALS = 4;
 const MAX_RUNS = 2;
 const CIRCLE = 'You are going in circles: you ran this command twice already, and no file was changed since then. Commands already start in the chosen folder, so use file names without a path, such as "node name.js". If the goal is reached, report it.';
 const WEB = `Do not use commands for the web. Use the tool ${PREFIX}web_search with a query, or ${PREFIX}web_fetch with a url.`;
@@ -25,7 +27,12 @@ const CHANGES_THINGS = new Set(['Write', 'Edit', 'Bash']);
  * Small models sometimes make the same call again and again. The result is still in the chat, so a repeat is refused. Use one per answer. With
  * `folder`, files outside it are refused as well, because small models mix up long paths.
  */
-export function noRepeats(folder?: string): HookCallback {
+export function noRepeats(folder?: string, onStuck?: () => void): HookCallback {
+  let refusals = 0;
+  const refuseRepeat = (reason: string) => {
+    if (++refusals >= MOST_REFUSALS) onStuck?.();
+    return refuse(reason);
+  };
   const done = new Set<string>();
   /** The latest change, if nothing else was changed after it. */
   let lastChange: string | undefined;
@@ -39,12 +46,12 @@ export function noRepeats(folder?: string): HookCallback {
     if (CHANGES_THINGS.has(call.tool)) {
       // Small models fetch websites with commands and then fight with the raw page.
       if (call.tool === 'Bash' && OTHER_WEBSITE.test(textOf(call.input.command))) return refuse(WEB);
-      if (key === lastChange) return refuse(CHANGE);
+      if (key === lastChange) return refuseRepeat(CHANGE);
       const file = call.tool === 'Bash' ? '' : textOf(call.input.file_path);
       if (folder && file && !isInside(folder, file)) return refuse(`This is outside the chosen folder. Use this path: ${path.join(folder, path.win32.basename(file))}`);
       if (call.tool === 'Bash') {
         const count = (runs.get(key) ?? 0) + 1;
-        if (count > MAX_RUNS) return refuse(CIRCLE);
+        if (count > MAX_RUNS) return refuseRepeat(CIRCLE);
         runs.set(key, count);
       } else runs.clear();
       lastChange = key;
@@ -55,12 +62,10 @@ export function noRepeats(folder?: string): HookCallback {
       done.add(key);
       return {};
     }
-    return refuse(LOOK);
+    return refuseRepeat(LOOK);
   });
 }
 
-/** So many useless calls in one round, and the model will not find a way out by itself. */
-const MOST_REFUSALS = 4;
 /** Writing the same text again changes nothing. */
 function holdsAlready(file: string, content: string): boolean {
   try {
