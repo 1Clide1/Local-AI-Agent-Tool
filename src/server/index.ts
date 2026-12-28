@@ -1,3 +1,4 @@
+import { isOn } from './env.js';
 import { rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -54,7 +55,7 @@ const isThisApp = () => fetch(`${url}/api/login`, { headers: { 'x-harness': '1' 
 async function explainFailedStart(error: NodeJS.ErrnoException): Promise<void> {
   if (error.code === 'EADDRINUSE' && (await isThisApp())) {
     console.log(`Local AI Agent is already running at ${url}`);
-    if (!process.env.NO_OPEN) showApp(url);
+    if (!isOn(process.env.NO_OPEN)) showApp(url);
     process.exit(0);
   }
   console.error(`Could not start on ${url}: ${error.message}`);
@@ -72,9 +73,9 @@ server.listen(APP_PORT, '127.0.0.1', () => {
     else if (wifi.problem) console.log(wifi.problem);
   });
   writeFileSync(ADDRESS_FILE, url);
-  if (!process.env.NO_OPEN) showApp(url);
+  if (!isOn(process.env.NO_OPEN)) showApp(url);
   // Set by the start button and the desktop shortcut, so that one click makes everything ready.
-  if (process.env.LOAD_MODEL) engines.switchTo('chat').catch((error: unknown) => console.error(`Could not load the last model: ${errorText(error)}`));
+  if (isOn(process.env.LOAD_MODEL)) engines.switchTo('chat').catch((error: unknown) => console.error(`Could not load the last model: ${errorText(error)}`));
 });
 
 let closing = false;
