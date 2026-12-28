@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, sta
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PORT } from './port.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const PORT = Number(process.env.PORT ?? 4317);
 const SERVER = path.join(ROOT, 'dist/server/index.js');
 const ADDRESS = path.join(ROOT, '.harness/address');
 const WAIT_MS = 60_000;
