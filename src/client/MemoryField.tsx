@@ -2,7 +2,7 @@ import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
 import { Abilities } from './abilities.js';
 import type { MemoryInfo } from '../shared/types.js';
 import { Icon } from './ui/Icon.js';
-import { Button, Check, Input } from './ui/index.js';
+import { Button, Switch, Input } from './ui/index.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 import { englishLocale } from '../shared/understanding.js';
@@ -46,7 +46,7 @@ export function MemoryField({ isOn, onChange, onError }: Props) {
             words from those chats are kept in short form. Everything stays on this computer and takes at most 5 MB.
           </p>
         </span>
-        <Check type="checkbox" checked={isOn} onChange={(e) => onChange(e.target.checked)} />
+        <Switch checked={isOn} onChange={(e) => onChange(e.target.checked)} />
       </label>
       {memory && (
         <>
