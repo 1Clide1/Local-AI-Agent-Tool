@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PromptOption, UserPrompt } from '../shared/types.js';
 import { toError } from '../shared/errors.js';
+import { commandIn, explainCommand } from '../shared/explainCommand.js';
 import { riskOfWarning } from '../shared/warning.js';
 import { Icon } from './ui/Icon.js';
 import { Pre } from './Pre.js';
@@ -32,8 +33,33 @@ function PicturePicker({ option, chatId, onPicked, onError }: { option: PromptOp
   );
 }
 
-/** A question from the agent, shown at the end of the chat. */
-export function Prompt({ prompt, chatId, onError }: { prompt: UserPrompt; chatId?: string; onError: (e: Error) => void }) {
+const WHAT = 'What does this do, and why do you need it?';
+
+/** Explains what the question is about: at once with what the app knows itself, and then in the words of the model. The question stays open. */
+function Explanation({ prompt, asked }: { prompt: UserPrompt; asked: string }) {
+  const [more, setMore] = useState<string>();
+  const known = explainCommand(commandIn(prompt.body) ?? '');
+  useEffect(() => {
+    let isCurrent = true;
+    const tell = (text: string) => isCurrent && setMore(text);
+    api.explainPrompt(prompt.id, asked).then(({ text }) => tell(text), () => tell(''));
+    return () => {
+      isCurrent = false;
+    };
+  }, [prompt.id, asked]);
+  return (
+    <div className="explanation" role="status">
+      {asked !== WHAT && <p className="small muted">You asked: {asked}</p>}
+      {known.map((line) => <p key={line}>{line}</p>)}
+      {more === undefined ? <p className="small muted">The model is adding more. You can already answer.</p> : more ? <p>{more}</p> : known.length === 0 && <p>I cannot explain this right now. If you are unsure, choose Deny. The agent then looks for another way or asks you.</p>}
+    </div>
+  );
+}
+
+/** A question from the agent, shown at the end of the chat. `asked` is what the user wants to know about it before they decide. */
+export function Prompt({ prompt, chatId, asked, onError }: { prompt: UserPrompt; chatId?: string; asked?: string; onError: (e: Error) => void }) {
+  const [wantsToKnow, setWantsToKnow] = useState(false);
+  const question = asked ?? (wantsToKnow ? WHAT : undefined);
   const [ticked, setTicked] = useState<string[]>([]);
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -59,6 +85,7 @@ export function Prompt({ prompt, chatId, onError }: { prompt: UserPrompt; chatId
     <div className={prompt.warning ? 'prompt risky' : prompt.options.length === 0 ? 'prompt yours' : 'prompt'} role="alertdialog" aria-label={prompt.title}>
       <h3>{prompt.title}</h3>
       <Pre label="What it would do">{prompt.body}</Pre>
+      {question !== undefined && <Explanation key={question} prompt={prompt} asked={question} />}
       {prompt.multiple ? (
         <>
           {prompt.options.map((o) => (
@@ -85,6 +112,7 @@ export function Prompt({ prompt, chatId, onError }: { prompt: UserPrompt; chatId
               {o.label} {o.detail && <span className="small muted">{o.detail}</span>}
             </Button>
           ))}
+          {question === undefined && prompt.options.some(({ value }) => value === 'deny') && <Button variant="link" onClick={() => setWantsToKnow(true)}>What does this do?</Button>}
         </div>
       )}
     </div>
