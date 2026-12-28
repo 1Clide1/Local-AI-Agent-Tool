@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freeLimit, leavesRam, loadOf } from '../src/shared/load.js';
+import { freeLimit, leavesRam, loadOf, isRamFull } from '../src/shared/load.js';
 
 const computer = { system: 'Windows', gpuGb: 8, ramGb: 31.9, cpu: '' };
 const [quick, medium, large] = [{ sizeGb: 2.55, fitsGpu: true }, { sizeGb: 5.3, fitsGpu: true }, { sizeGb: 29.8, fitsGpu: false }];
@@ -21,4 +21,13 @@ test('the app only chooses models by itself that leave 5 GB of RAM', () => {
 
 test('the limit grows with the computer, and is 5 GB with 32 GB of RAM', () => {
   assert.deepEqual([8, 16, 32, 64].map((gb) => Math.round(freeLimit(gb))), [2, 3, 5, 10]);
+  // Weak computers keep 2 to 3 GB, and only one with less than 8 GB less than that.
+  assert.deepEqual([4, 8, 12, 15].map(freeLimit), [1, 2, 2.4, 3]);
+});
+
+test('animations rest only while a model runs that takes nearly all RAM', () => {
+  const models = [{ id: 'heavy', sizeGb: 29.8, fitsGpu: false }, { id: 'small', sizeGb: 2.6, fitsGpu: true }];
+  const settings = { computer: { system: 'Windows', gpuGb: 8, ramGb: 32, cpu: '' } } as Parameters<typeof isRamFull>[0]['settings'];
+  const full = (id: string, state: 'ready' | 'starting' | 'stopped' = 'ready', engine: 'chat' | 'image' = 'chat') => isRamFull({ engine, model: { state, id }, models, settings });
+  assert.deepEqual([full('heavy'), full('heavy', 'starting'), full('small'), full('heavy', 'stopped'), full('heavy', 'ready', 'image')], [true, true, false, false, false]);
 });
