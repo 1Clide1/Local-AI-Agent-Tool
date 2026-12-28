@@ -43,10 +43,56 @@ need action from you the first one.
 - A button for skills from GitHub in the message boxes of Chat and Agents. Skills for pictures and videos also count with attached photos.
 - Snow to play with: it stays on the message box, and the mouse rolls snowballs. The original holiday pictures stay as a choice.
 - The weather outside in the greeting, with sun, moon, stars, clouds, fog, rain, snow and thunderstorms, and many more greetings.
-- A new voice, a tiny villain, and a voice that tells when the chat changes to photos or videos.
+- A voice that tells when the chat changes to photos or videos.
 - Attach files and folders in Agents too. The app looks at pictures for them.
+- Weak computers answer much sooner. Measured with 4 cores and no graphics card: the first word of a new chat after 2 instead of 8 seconds, and the first start of a model in 1 minute instead of almost 2.
+- Fixed: agents on a weak computer could start loading a model that is far too large for it.
+- The next message in a chat with Qwen 4 starts after about 2 seconds instead of up to 26. The app lost the open chat whenever it asked the model something small in between, such as the question at the end of an answer.
+- Ports and folders can be set in a `.env` file. The app only takes its own settings from it, and no key from the environment reaches an engine or a command.
+- Qwen 4 is faster and steadier next to an open browser, and reads new text up to five times faster, with 5 GB of RAM still free. The app now looks at the free RAM and spreads the model over the graphics card, the RAM and the SSD so that nothing has to be fetched while it answers. If other programs take more RAM later, it makes room by itself between two answers.
+- While a critical question is open, all agents wait, also the sub-agents, for as long as you need. After a no, the same action is not tried or asked again until you write something new. Agents that keep asking stop and wait for you.
+- Agents that repeat steps, or fail at the same thing four times, stop. Another accurate model then goes on with a fresh start and a short hand-over, and after three models the app asks you. The chat stops a model that repeats itself, too.
+- Agents know which graphs are on a page. Before, one looked for a fault that was not there until it went in circles, because the list of a page only has texts.
+- The page check of the app also finds names that are cut off, and the second look reads what a visitor sees, such as a falling stock in a list of rising ones.
+- No engine gets more than three quarters of the processor any more, also on weak computers with two or four threads.
+- Agents correct the cause of a wrong value and do not hide it. If a second look finds something new after the last finding is solved, they go on by themselves.
+- **Continue** in the chat: after a stop, an error or a closed app, the answer goes on where it ended. Answers are saved while they are written, so a crash of the computer no longer costs them.
+- After a crash or a closed app, the start pages of Chat and Agents offer to continue what was interrupted.
+- "Test" in the list of models gives a model eight small jobs in Chat and Agents and shows how many it got right, so you know what to trust it with.
+- Keys and passwords in your messages stay out of the chat and are never saved. The model only knows a name such as `$KEY_1`, and every command that needs the key asks you first.
+- Agents stop their own test server without asking. Any other program still always asks.
+- A model that takes over knows which files are finished already.
+- Models on the graphics card keep less in RAM when other programs need it.
+- Model statistics in the settings: how often agents reached their goals with each model on this computer, coding on its own, and how long it took. They are kept in a small database and stay when you delete a model.
+- When a large model makes room for other programs in the middle of some work, it goes on at once. Before, it read the whole conversation again, which took up to 3 minutes.
+- Models that only just fit on the graphics card leave a quarter of it free, and still write as fast as before in a chat.
+- A model that gets on with a large job keeps it. Before, a stronger one always took over after ten minutes.
+- A model that fills a file with the same few signs is stopped after a moment and no longer after minutes.
+- Agents with small models remember twice as much, so they no longer read the same files again and again. After a summary of older messages, they also get back what the app knows about the task.
+- Fixed: tags of web pages in a search, and a setting of `curl`, were shown as critical.
+- The app now needs Node.js 22.13 or later, because the database comes with it. Node.js 20 no longer gets security updates.
+- Agents no longer end a long job for a question that your goal already answers. If they do need you, you see the question itself.
+- Fixed: the know-how about stock prices did not say that a value is the change of a whole month, so agents showed it as the change of today.
+- Fixed: three harmless kinds of commands were shown as critical, such as formatting an answer with `python -m json.tool`, or reading it with one line of Python.
+- Before agents finish, the app runs the tests of the project three times itself, and sends them back if a test only passes sometimes or only looks for words in the code.
+- The RAM limit for very large models keeps a small reserve, so that the free RAM no longer drops to the limit itself.
 - Weak computers have instructions of their own, and no longer show anything that they cannot run. Without a model that can lead an agent, there is no Agents section.
 - The app always answers in English for now. Some models changed the language by themselves.
+- "Download Qwen3.5 9B" now always works, in Chat and Agents, for text, picture and video models. The app says whether it fits and how much RAM stays free before you decide.
+- Chat and Agents each have their own moving sign while they work.
+- A new voice, Kokoro, that sounds like a person. The settings let you choose between it and the lighter Kitten.
+- Qwen 4 writes about 10% faster within the same limits, and the app says when little free RAM slows it down.
+- Two picture models can work together: one that you downloaded begins, and Z-Image Turbo finishes the picture.
+- Permission questions have "What does this do?", and you can also just ask. The app explains the command at once, and the question stays open. Before, the agent seemed to be stuck.
+- Ask for another voice in Chat or Agents and choose it right there. One switch in the settings turns spoken answers on for both.
+- "Try it" in the voice settings always speaks, and says something else each time. Before, it stayed silent from the second click on.
+- Settings have sliding switches.
+- All animations rest while a model is loaded that takes nearly all RAM, such as Qwen 4, so that it gets the whole computer.
+- The app now starts in your Documents folder, and "Choose folder" opens there. The Files button and its list are gone.
+- Agents that meet the same error again now look for its cause step by step.
+- Qwen 4 is now the default for agents where the computer has room for it, because it was the only model that finished a whole project in our test.
+- Agents know how to use React with Tailwind and shadcn/ui, what makes an app good, and that a rewrite has to behave like the original.
+- After a coding session, agents explain what they built and why, and write a README with a screenshot of the app.
 - Agents that build a web app are only done once the app has opened the page itself and it works.
 - Agents can no longer stop all Node.js programs at once, which would also stop this app.
 - Agents know by themselves how to set up a web app, draw graphs, and which free sources for prices and weather really answer. They may not finish with made-up data.
@@ -84,7 +130,11 @@ need action from you the first one.
 - Agents use Chrome, and no longer Edge.
 - With a model that shares the RAM, the main agent works alone, because sub-agents could only take turns.
 - Agents know which programs this computer has, and no longer try to use missing ones.
-- Models that share the RAM, such as Qwen 4, start with a context of 64K instead of 128K, which is quicker. The slider still offers more.
+- Qwen 4 starts with a context of 112K on an 8 GB card. It stores the conversation in half the space, so it writes as fast as with 64K before. Other models
+  that share the RAM start with 64K. The slider still offers more.
+- The computer stays quick while a model works: the engines give way to other programs, and long chats take up to 2 GB less RAM.
+- Moving pictures behind the text stand still while a model works or another program is in front.
+- Weak computers do less for the page: it is updated less often, and has no glow and no frosted glass.
 - The terminal theme is in Settings now and covers the whole app.
 - Settings and the other pages open like a sheet, their parts follow one after another, and buttons and fields light up under the mouse.
 - The intro takes 3 seconds and only shows the logo.
