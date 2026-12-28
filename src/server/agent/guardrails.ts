@@ -34,6 +34,11 @@ const HARMLESS_MODULE = String.raw`(?:sys|json|re|math|csv|collections|datetime|
 const ONLY_HARMLESS = String.raw`\s+${HARMLESS_MODULE}(?:\s*,\s*${HARMLESS_MODULE})*\s*(?:[;"'\\\n]|$)`;
 /** What could turn a downloaded text into a program, inside a line of code that reads it. */
 const RUNS_TEXT = String.raw`\b(?:eval|exec\w*|Function|spawn\w*|__import__(?!\(['"]${HARMLESS_MODULE}['"]\))|import(?!${ONLY_HARMLESS})|compile|system|popen|runIn\w*)\b`;
+const RUNS = new RegExp(RUNS_TEXT, 'i');
+const REACHES_OUT = /https?:|\bfetch\b|\brequire\b|urllib|requests?\b|socket|\bhttp|\bopen\s*\(|\bwrite|\$\(|\x60|['"][^'"]*[\w-]+\.[a-z]{2,}[^'"]*['"]/i;
+/** Whether a line of code only reads what it gets and shows it: nothing from the internet, no files, no other programs. */
+export const onlyShows = (code: string): boolean => !RUNS.test(code) && !REACHES_OUT.test(code);
+
 /** Allowed only with the user's approval, shown with a warning. */
 const RISKY: [RegExp, string][] = [
   [/\b(rm|rmdir|rd|del|erase|unlink|shred|remove-item|ri|rimraf)\b|\bfind\b.*-delete\b|\b(unlink|rm|rmdir|rmtree|remove)(Sync)?\s*\(|\brobocopy\b.*\/(mir|purge)\b/i, 'This deletes files. They do not go to the Recycle Bin.'],
