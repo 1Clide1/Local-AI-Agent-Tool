@@ -113,6 +113,14 @@ class Windows {
   acting = 0;
 }
 
+/** What an agent gets to know about a page. */
+export interface Seen {
+  text: string;
+  source: string;
+  /** What the app itself found out. It is no text of the website, so the agent can trust it. */
+  fromApp?: string;
+}
+
 /**
  * The browser window of the main agent. It has cookies of its own, cannot reach the home network or this app, and leaves
  * everything that sends something, and every login, to the user.
@@ -146,7 +154,7 @@ export class AgentBrowser {
   }
 
   /** Does one or more things and returns what the page looks like afterwards. */
-  async use({ then: more = [], ...first }: BrowserCall): Promise<{ text: string; source: string }> {
+  async use({ then: more = [], ...first }: BrowserCall): Promise<Seen> {
     while (this.windows.users) await this.windows.users;
     this.windows.acting++;
     try {
@@ -161,7 +169,7 @@ export class AgentBrowser {
     this.windows.users ??= this.ask('Your turn: the browser window is yours', `You are using the agents' window, so they have stopped. ${SAY_WHEN_DONE}`, []).finally(() => (this.windows.users = undefined));
   }
 
-  private async useNow(steps: BrowserStep[]): Promise<{ text: string; source: string }> {
+  private async useNow(steps: BrowserStep[]): Promise<Seen> {
     let note = '';
     for (const [i, step] of steps.entries()) {
       const before = this.visit;
@@ -214,7 +222,7 @@ export class AgentBrowser {
   }
 
   /** One step. Returns a text if there is something else to say than what the page looks like. */
-  private async doStep(step: BrowserStep): Promise<{ text: string; source: string } | undefined> {
+  private async doStep(step: BrowserStep): Promise<Seen | undefined> {
     const isTouch = TOUCHES.has(step.action) || (step.action === 'press' && step.text !== 'Escape');
     if (isTouch && this.page && (await this.isLoginPage(this.currentPage()))) throw new Error('This is a login, and logins belong to the user. Agents never click or type there. Use action "login", so that the user can do it.');
     if (step.action === 'open') await this.open(step.url ?? '');
@@ -226,7 +234,7 @@ export class AgentBrowser {
       case 'read':
         break;
       case 'find':
-        return { text: findOnPage(await this.snapshot(page), step.text ?? '') + (await graphsOn(page)), source: page.url() };
+        return { text: findOnPage(await this.snapshot(page), step.text ?? ''), source: page.url(), fromApp: await graphsOn(page) };
       case 'click':
         await this.click(this.element(page, step.ref));
         break;
@@ -505,7 +513,7 @@ export class AgentBrowser {
   }
 
   /** The whole page the first time, and afterwards only what changed. */
-  private async look(isWhole = false): Promise<{ text: string; source: string }> {
+  private async look(isWhole = false): Promise<Seen> {
     await this.settle(this.currentPage());
     const page = this.currentPage();
     const { visit } = this;
@@ -518,6 +526,6 @@ export class AgentBrowser {
     const person = isCheck ? '\nThis website wants to see a person first. Use action "login" now, so that the user can do it. Never click the check yourself.' : '';
     const hint = person || (isLogin && !(this.askedToSignIn && change) ? '\nThis page asks to sign in. If you need that, use action "login" now, so that the user can do it. Never ask for passwords in text.' : '');
     this.askedToSignIn = isLogin;
-    return { text: `${title}\n${page.url()}${hint}\n\n${change ?? text}${graphs}`, source: page.url() };
+    return { text: `${title}\n${page.url()}${hint}\n\n${change ?? text}`, source: page.url(), fromApp: graphs };
   }
 }
