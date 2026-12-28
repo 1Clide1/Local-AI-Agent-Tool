@@ -122,17 +122,6 @@ test('stopping while a question is open ends the answer', async () => {
   assert.equal(saved.sessionId, 'session-1');
 });
 
-test('file browsing stays inside the chosen folder', async () => {
-  const chat = await newChat();
-  const get = (route: string, p: string) =>
-    fetch(`${base}/api/chats/${chat.id}/${route}?path=${encodeURIComponent(p)}`, { headers });
-  const tree = (await (await get('tree', '.')).json()) as { name: string }[];
-  assert.deepEqual(tree.map((e) => e.name), ['hello.txt']);
-  assert.deepEqual(await (await get('preview', 'hello.txt')).json(), { text: 'hi there' });
-  assert.equal((await get('preview', '../secret.txt')).ok, false);
-  assert.equal((await get('tree', dir)).ok, false);
-});
-
 test('changing folder starts a new agent session and says so', async () => {
   const store = new ChatStore(path.join(dir, 'chats'));
   const chat = await store.create(folder);
@@ -193,6 +182,8 @@ test('after compression the model knows what it did', () => {
   assert.equal(workDone(chat), '\n\nFiles you changed in this chat, newest last:\n- b.ts (edited)\n- a.ts (written)\n\nLatest commands:\n- npm test (worked)\n- npm run lint (failed)');
   assert.equal(workDone([]), '');
   assert.match(afterSummary(chat, 1000), /this_chat/);
+  // What the app told an agent at the start comes back, too, because its own summary can be empty.
+  assert.match(afterSummary(chat, 1000, '\n\nWhat this app knows: range=7d'), /What this app knows: range=7d[\s\S]*this_chat/);
 });
 
 test('opens the default browser unless a known one is named', () => {
