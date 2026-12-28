@@ -8,8 +8,11 @@ const MINOR = /\b(child(ren|like)?|kids?|minors?|underage\w*|teen(s|age\w*|ager\
 /** Signs that a prompt is about somebody who exists. */
 const REAL_PERSON = /\b(deepfakes?|celebrit(y|ies)|famous|actress|actor|politicians?|president|influencers?|streamers?|my (ex|wife|husband|girlfriend|boyfriend|friend|boss|teacher|sister|brother|neighbou?r|co-?worker|colleague|classmate)\w*)\b/i;
 
-/** Whether the name of a model, its files or its topics say that it was made for sexual content. */
-export const isMatureModel = (...names: string[]): boolean => names.some((name) => /nsfw|porn|hentai|xxx|(?<![a-z])sex|nude|naked|erotic|lewd|not-for-all-audiences|un[cs]en[cs]o?red/i.test(name));
+/**
+ * Whether the name of a model, its files or its topics say that it was made for sexual content. The families at the end learned from many such
+ * pictures. In our test, one of them turned a stone golem into a woman with hardly any clothes, although nobody asked for that.
+ */
+export const isMatureModel = (...names: string[]): boolean => names.some((name) => /nsfw|porn|hentai|xxx|(?<![a-z])sex|nude|naked|erotic|lewd|not-for-all-audiences|un[cs]en[cs]o?red|pony[-_ ]?(?:diffusion|xl|v6|realism)|illustrious|noob-?ai/i.test(name));
 
 export type Verdict = { kind: 'normal' } | { kind: 'mature' } | { kind: 'refused'; reason: string };
 
