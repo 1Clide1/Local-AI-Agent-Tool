@@ -1,4 +1,4 @@
-import { isLowSpec } from './lowSpec.js';
+import { isLowSpec, isSmallEnough } from './lowSpec.js';
 import { leavesRam } from './load.js';
 import { ENOUGH, accuracyOf, chanceOf } from './reliability.js';
 import type { Attachment, ModelInfo, Settings } from './types.js';
@@ -115,23 +115,33 @@ const isAccurate = ({ reliability: { right, of } }: Proven): boolean => of >= EN
 /** Got too much wrong in enough tests, or cannot use tools at all. Such a model would only cost the user time as an agent. */
 export const isTooWeak = ({ reliability, canUseTools }: Pick<Proven, 'reliability' | 'canUseTools'>): boolean => !canUseTools || accuracyOf(reliability).tone === 'poor';
 
-/** A model may take this much of the RAM of a weak computer. What is known about RAM elsewhere was measured on a strong one. */
-const MOST_WEAK_RAM = 0.4;
+/** Weak computers only get a model for agents that can lead one there. A larger one would freeze them, and a slow one never finish. */
+const canLead = (m: Proven, settings: Machine): boolean => !isLowSpec(settings) || (!isTooWeak(m) && m.speed !== 'slow' && isSmallEnough(m, settings));
 /**
  * Whether the Agents section is there at all. Weak computers only have it with a model that can lead one agent: accurate enough, not slow, and
  * small enough to leave RAM. Otherwise a goal would take hours and end in nothing.
  */
 export const canRunAgent = (models: Proven[], settings: Machine): boolean =>
-  !isLowSpec(settings) || models.some((m) => !isTooWeak(m) && m.speed !== 'slow' && m.sizeGb <= (settings.computer?.ramGb ?? Infinity) * MOST_WEAK_RAM);
+  !isLowSpec(settings) || models.some((m) => canLead(m, settings));
 
 /**
- * The model of the agents: the one that the user chose, or else, of those that are accurate, the one that can lead the most
+ * Finished a whole project in the test of December 2026: a terminal app rewritten as a web app with live data and graphs. It worked alone for
+ * about 35 minutes. The 4B with two sub-agents and the 9B did not finish it in 25. It shares the RAM, and the app keeps 5 GB of it free.
+ */
+const BUILDS_PROJECTS = /^Qwen4-35B-A3B/i;
+const PROJECT_RAM_GB = 30;
+const buildsProjects = (m: Proven, settings: Machine): boolean =>
+  BUILDS_PROJECTS.test(m.id) && !isTooWeak(m) && !isLowSpec(settings) && (settings.computer?.gpuGb ?? 0) >= STRONG_GPU_GB - 0.5 && (settings.computer?.ramGb ?? 0) >= PROJECT_RAM_GB;
+
+/**
+ * The model of the agents: the one that the user chose, or else one that can build whole projects by itself. Without one, of those that are accurate, the one that can lead the most
  * sub-agents, and the quicker one if they are equal. If there is none, the most accurate one works, alone if it has to.
  */
-export function agentModel<T extends Proven>(models: T[], settings: Machine & { agents: Pick<AgentSettings, 'model'> }): T | undefined {
+export function agentModel<T extends Proven>(all: T[], settings: Machine & { agents: Pick<AgentSettings, 'model'> }): T | undefined {
+  const models = all.filter((m) => canLead(m, settings));
   const able = usable(models, settings);
   const teams = able.filter((m) => isAccurate(m) && mostHelpers(settings, m) > 0).toSorted((a, b) => mostHelpers(settings, b) - mostHelpers(settings, a) || b.tokensPerSecond - a.tokensPerSecond);
-  return models.find((m) => m.id === settings.agents.model && !isTooWeak(m)) ?? teams[0] ?? byReliability(able, settings)[0];
+  return models.find((m) => m.id === settings.agents.model && !isTooWeak(m)) ?? models.find((m) => buildsProjects(m, settings)) ?? teams[0] ?? byReliability(able, settings)[0];
 }
 
 /** A conversation may fill this much of the context of a model that takes it over. It needs the rest to work. */
@@ -140,11 +150,23 @@ const MOST_TAKEN_OVER = 0.5;
  * A model that is more reliable than the one that got stuck, and that has room for the conversation so far. One that remembers less would
  * only summarise all the time.
  */
-export function betterModel<T extends Proven>(models: T[], current: string | undefined, settings: Pick<Settings, 'computer'>, usedTokens = 0): T | undefined {
+export function betterModel<T extends Proven>(models: T[], current: string | undefined, settings: Machine, usedTokens = 0): T | undefined {
   const now = models.find((m) => m.id === current);
   if (!now) return undefined;
   // One that would take the RAM from other programs is the choice of the user.
-  return usable(models, settings).filter((m) => leavesRam(m, settings.computer) && usedTokens <= m.defaultContext * MOST_TAKEN_OVER && chanceOf(m.reliability) > chanceOf(now.reliability)).toSorted((a, b) => chanceOf(b.reliability) - chanceOf(a.reliability))[0];
+  return usable(models, settings).filter((m) => canLead(m, settings) && leavesRam(m, settings.computer) && usedTokens <= m.defaultContext * MOST_TAKEN_OVER && chanceOf(m.reliability) > chanceOf(now.reliability)).toSorted((a, b) => chanceOf(b.reliability) - chanceOf(a.reliability))[0];
+}
+
+/** So many models try one goal. After that, the user knows best. */
+export const MOST_MODELS = 3;
+/**
+ * The next model for a goal that others could not reach: accurate, quick enough, and not tried yet. Even a model that is no better on
+ * average often finds the way out of the circle of another one. The one that builds whole projects comes first.
+ */
+export function otherModel<T extends Proven>(models: T[], tried: string[], settings: Machine): T | undefined {
+  if (tried.length >= MOST_MODELS) return undefined;
+  const able = models.filter((m) => !tried.includes(m.id) && !isTooWeak(m) && isAccurate(m) && m.speed !== 'slow' && canLead(m, settings) && (leavesRam(m, settings.computer) || buildsProjects(m, settings)));
+  return able.toSorted((a, b) => Number(buildsProjects(b, settings)) - Number(buildsProjects(a, settings)) || chanceOf(b.reliability) - chanceOf(a.reliability) || b.sizeGb - a.sizeGb)[0];
 }
 
 /** Only text can be shown for a mission that ended, so the state says what the user can do now. */
@@ -159,12 +181,16 @@ export interface Mission {
   round: number;
   /** The agents got stuck with their model, so a more reliable one took over. */
   model?: string;
+  /** Models that got stuck with this goal since the user last said something. */
+  tried?: string[];
   /** A website tried to give the agents orders. It stays in their conversation, so they stay careful. */
   isWary?: boolean;
   /** What the agents understood, as the user read it. It keeps them on track in every round. */
   understood?: string;
   /** What the user should know about the state. */
   note?: string;
+  /** What was built, how it works, and what was decided, in the words of the main agent. For everything larger than a small change. */
+  explained?: string;
   /** The agents think that it is finished, and only a second look has a doubt. The user decides. */
   isClaimed?: boolean;
   /** Ideas of the main agent for going on, once the goal is reached. The user decides whether anything happens. */
@@ -177,6 +203,8 @@ export interface Mission {
   proof?: string;
   /** Files that came with the latest request. The agents have not heard of them yet. */
   attached?: Attachment[];
+  /** Part of the test of a model. Nobody watches it, it is not kept, and no other model takes over. */
+  isTest?: true;
   /** How long the agents have worked on it, without the time in between. */
   workedMs?: number;
 }
@@ -184,7 +212,7 @@ export interface Mission {
 /** The user wants the same goal to go on. */
 const GOES_ON = /^\W*(yes\W+)?(please\W+)?(go on|continue|keep going|finish|complete)\b/i;
 /** After a goal was reached, what the user says next is a new request. Otherwise the agents would do the finished work again. */
-export const nextGoal = (mission: Mission, text: string): Mission => (mission.state === 'done' || (mission.isClaimed && !GOES_ON.test(text)) ? { goal: text, state: 'working', round: 0, ...(mission.check ? { check: mission.check } : {}), ...(mission.isWary ? { isWary: true } : {}) } : mission);
+export const nextGoal = (mission: Mission, text: string): Mission => (mission.state === 'done' || (mission.isClaimed && !GOES_ON.test(text)) ? { goal: text, state: 'working', round: 0, ...(mission.check ? { check: mission.check } : {}), ...(mission.isWary ? { isWary: true } : {}) } : mission.tried ? { ...mission, tried: undefined } : mission);
 
 export type HelperKind = 'research' | 'code';
 
