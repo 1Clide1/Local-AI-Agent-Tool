@@ -19,7 +19,7 @@ let asked = 0;
 
 interface Question {
   order: number;
-  prompt: Omit<UserPrompt, 'id'>;
+  prompt: UserPrompt;
   resolve: (values: string[] | undefined) => void;
   accepts: (values: string[]) => boolean;
 }
@@ -29,6 +29,10 @@ export class Run {
   readonly abort = new AbortController();
   private readonly pending = new Map<string, Question>();
   private readonly helpers = new Set<Run>();
+  /** The run that this one belongs to, if it is one of a sub-agent or of a part of the work. */
+  private parent?: Run;
+  /** Critical questions that nobody has answered yet, of this run and of all that belong to it. */
+  private readonly critical = new Set<Promise<unknown>>();
 
   constructor(readonly emit: (event: RunEvent) => void) {
     this.abort.signal.addEventListener('abort', () => {
@@ -50,6 +54,20 @@ export class Run {
     } finally {
       signal.removeEventListener('abort', onAbort);
     }
+  }
+
+  /** The run of the whole answer or goal. */
+  private get top(): Run {
+    return this.parent?.top ?? this;
+  }
+
+  /**
+   * Waits until the user has answered every critical question, whoever asked it. There is no time limit: without an answer, nothing goes on.
+   * Ends when the run is stopped.
+   */
+  async untilDecided(): Promise<void> {
+    const { top } = this;
+    while (top.critical.size > 0 && !this.abort.signal.aborted) await Promise.race([...top.critical, new Promise((resolve) => this.abort.signal.addEventListener('abort', resolve, { once: true }))]);
   }
 
   /** Resolves to the chosen option, or undefined if the run is stopped first. `until` answers by itself, once there is nothing left to ask. */
@@ -89,6 +107,11 @@ export class Run {
     return 'answered';
   }
 
+  /** A question that is still open, also of a sub-agent. */
+  openPrompt(id?: string): UserPrompt | undefined {
+    return this.openQuestions().find(({ prompt }) => id === undefined || prompt.id === id)?.prompt;
+  }
+
   private openQuestions(): Question[] {
     return [...this.pending.values(), ...[...this.helpers].flatMap((helper) => helper.openQuestions())];
   }
@@ -111,6 +134,7 @@ export class Run {
       else if (event.type === 'prompt_closed') this.emit(event);
       else emit(event);
     });
+    child.parent = this;
     const stop = () => child.abort.abort();
     if (this.abort.signal.aborted) stop();
     else this.abort.signal.addEventListener('abort', stop, { once: true });
@@ -137,13 +161,18 @@ export class Run {
     if (this.abort.signal.aborted) return undefined;
     const id = randomUUID();
     const known = new Set(question.options.map((o) => o.value));
-    const answer = await new Promise<string[] | undefined>((resolve) => {
+    const asking = new Promise<string[] | undefined>((resolve) => {
       const picking = new Set(question.options.filter((o) => o.picksPictures).map((o) => o.value));
       const accepts = (values: string[]) => (picking.has(values[0] ?? '') && values.length <= MAX_PICTURES + 1) || values.every((v) => known.has(v)) && (question.multiple === true || values.length === 1);
-      this.pending.set(id, { resolve, accepts, prompt: question, order: asked++ });
+      this.pending.set(id, { resolve, accepts, prompt: { id, ...question }, order: asked++ });
       this.emit({ type: 'prompt', prompt: { id, ...question } });
       void until?.then((value) => resolve([value]), () => undefined);
     });
+    const isCritical = question.warning !== undefined;
+    const { top } = this;
+    if (isCritical) top.critical.add(asking);
+    const answer = await asking;
+    top.critical.delete(asking);
     this.pending.delete(id);
     this.emit({ type: 'prompt_closed', id });
     return answer;
