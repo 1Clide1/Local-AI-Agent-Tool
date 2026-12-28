@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentModel, betterModel, canRunAgent, isTooWeak, mostHelpers } from '../src/shared/agents.js';
+import { takeOver } from '../src/server/agents/talk.js';
+import { agentModel, betterModel, otherModel, canRunAgent, isTooWeak, mostHelpers } from '../src/shared/agents.js';
 import { accuracyOf, chanceOf, provenIn } from '../src/shared/reliability.js';
 
 const settings = { lowSpec: 'auto' as const, computer: { system: 'Windows', gpuGb: 8, ramGb: 32, cpu: '' }, agents: {} };
@@ -14,6 +15,14 @@ test('the agents get an accurate model that can lead the most sub-agents, and th
   // A few good results prove nothing yet.
   assert.equal(agentModel([model('alone', 30, 30, 45), model('new team', 3, 3, 90, true)], settings)?.id, 'alone');
   assert.deepEqual([mostHelpers(settings, model('team', 1, 1, 80, true)), mostHelpers(settings, model('alone', 1, 1))], [3, 0]);
+});
+
+test('a model that builds whole projects alone leads the agents, where the computer has room for it', () => {
+  const project = { ...model('Qwen4-35B-A3B-UD-IQ4_XS', 10, 10, 26), sizeGb: 20 };
+  const models = [model('team', 20, 20, 80, true), project];
+  assert.equal(agentModel(models, settings)?.id, project.id);
+  assert.equal(agentModel(models, { ...settings, agents: { model: 'team' } })?.id, 'team');
+  assert.equal(agentModel(models, { ...settings, computer: { ...settings.computer, ramGb: 16 } })?.id, 'team');
 });
 
 test('without an accurate team, the model that did the right thing most often works alone', () => {
@@ -81,4 +90,32 @@ test('a model that failed the tests cannot be chosen for agents, but an untested
   assert.equal(isTooWeak({ ...model('talker', 0, 0), canUseTools: false }), true);
   const models = [model('weak', 2, 10, 130, true), model('good', 10, 10)];
   assert.equal(agentModel(models, { ...settings, agents: { model: 'weak' } })?.id, 'good');
+});
+
+test('a weak computer never loads a model for agents that is too large or too slow for it', () => {
+  const weak = { ...settings, lowSpec: 'auto' as const, computer: { ...settings.computer, gpuGb: 0, ramGb: 8 } };
+  const huge = { ...model('Qwen4-35B-A3B-UD-IQ4_XS', 40, 40, 45), sizeGb: 29.8 };
+  const slow = { ...model('slow', 20, 20, 8), sizeGb: 2.6, speed: 'slow' as const };
+  const small = { ...model('small', 9, 10, 20), sizeGb: 1.3, speed: 'medium' as const };
+  assert.equal(agentModel([huge, slow], weak), undefined);
+  assert.equal(agentModel([huge, slow], { ...weak, agents: { model: huge.id } }), undefined, 'also if it was chosen on another computer');
+  assert.equal(agentModel([huge, slow, small], weak)?.id, 'small');
+  assert.equal(betterModel([huge, small], 'small', weak), undefined);
+});
+
+test('a goal that one model cannot reach goes to every other accurate one once, and then to the user', () => {
+  const project = { ...model('Qwen4-35B-A3B-UD-IQ4_XS', 10, 10, 26), sizeGb: 29.8 };
+  const models = [project, { ...model('nine', 10, 10, 50, true), sizeGb: 6 }, model('four', 19, 20, 90, true), model('careless', 7, 10, 90, true), model('new', 1, 1, 90, true)];
+  const next = (tried: string[], of = models) => otherModel(of, tried, settings)?.id;
+  assert.deepEqual([next(['four']), next([project.id]), next([project.id, 'nine'])], [project.id, 'nine', 'four']);
+  assert.equal(next([project.id, 'nine', 'four']), undefined);
+  // Neither one that often gets it wrong, nor one that nobody knows.
+  assert.equal(next([project.id], [project, model('careless', 7, 10), model('new', 1, 1)]), undefined);
+});
+
+test('a model that takes over hears why, what was done last, and which files are there already', () => {
+  const call = (name: string, input: Record<string, unknown>, isError = false) => ({ type: 'tool' as const, call: { id: name, name, input, result: 'ok', isError } });
+  const text = takeOver('It went in circles.', [{ role: 'assistant', parts: [call('Write', { file_path: 'C:/app/server.ts' }), call('Write', { file_path: 'C:/app/broken.ts' }, true), call('Bash', { command: 'npm test' }, true)] }]);
+  assert.match(text, /It went in circles[\s\S]*C:\/app\/server\.ts \(written\)[\s\S]*npm test \(failed\)[\s\S]*Do not start from nothing/);
+  assert.doesNotMatch(text, /broken\.ts \(written\)/);
 });
