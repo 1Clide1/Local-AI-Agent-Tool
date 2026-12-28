@@ -20,9 +20,10 @@ export function graphsText({ canvases, drawn, svgs }: Drawings): string {
   if (canvases === 0 && svgs === 0) return '';
   const parts = [
     ...(canvases > 0 ? [drawn === canvases ? `${canvases} canvas ${canvases === 1 ? 'graph' : 'graphs'}, ${canvases === 1 ? 'and it shows something' : 'and all of them show something'}` : `${canvases} canvas elements, but ${drawn === 0 ? 'nothing is drawn on them' : `only ${drawn} of them show something`}`] : []),
-    ...(svgs > 0 ? [`${svgs} larger svg ${svgs === 1 ? 'drawing' : 'drawings'}`] : []),
+    ...(svgs > 0 ? [`${svgs} svg ${svgs === 1 ? 'graph' : 'graphs'}`] : []),
   ];
-  return `\n(Graphs and drawings are never in this list. The app looked for them: ${parts.join(', and ')}.)`;
+  const isFine = drawn === canvases;
+  return `\nThe app looked at the graphs of this page: ${parts.join(', and ')}. ${isFine ? 'They are there and a visitor sees them. ' : ''}The list above never contains graphs, so do not look for them in it.`;
 }
 
 /**
