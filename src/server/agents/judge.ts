@@ -3,8 +3,8 @@ import { z } from 'zod';
 import type { ChatMessage } from '../../shared/types.js';
 import { textOf } from '../../shared/textOf.js';
 import { MODEL_ALIAS } from '../config.js';
-import type { LlamaServer } from '../llama/llamaServer.js';
 import { SYSTEM } from '../platform.js';
+import type { Asked } from './talk.js';
 
 const CHECK_TIMEOUT_MS = 10 * 60_000;
 const OUTPUT_CHARS = 3_000;
@@ -72,7 +72,10 @@ export function proofOf(messages: ChatMessage[]): string {
 
 /** Written first, because a model that looks at every part before it decides makes far fewer mistakes. */
 const partSchema = z.object({ part: z.string(), proof: z.string(), isDone: z.boolean() });
-const verdictSchema = z.object({ parts: z.array(partSchema).max(6).optional(), reached: z.boolean(), missing: z.string() });
+const lookSchema = z.object({ parts: z.array(partSchema).max(6).optional(), reached: z.boolean(), missing: z.string() });
+/** After an earlier look, it first says whether what that one found is right now, also if something else is missing. */
+const verdictSchema = lookSchema.extend({ wasSolved: z.boolean().optional() });
+const againSchema = z.object({ wasSolved: z.boolean(), ...lookSchema.required().shape });
 export type Verdict = z.infer<typeof verdictSchema> & { /** The work was not looked at yet, because something has to be done first. */ isReminder?: boolean };
 const replySchema = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) });
 
@@ -91,7 +94,13 @@ const SYSTEM_TEXT = `You check whether an agent reached its goal. Be strict and 
 "parts": the results that the goal asks for, each with the proof in a few words. "reached" is true if all of them are done.`;
 
 /** Asks the model, in a conversation of its own, whether the goal is reached. */
-export async function judge(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal: string, claim: string, proof: string, place: string, signal: AbortSignal): Promise<Verdict> {
+export function judge(llama: Asked, goal: string, claim: string, proof: string, place: string, signal: AbortSignal, earlier?: string): Promise<Verdict> {
+  const question = () => check(llama, goal, claim, proof, place, signal, earlier);
+  return llama.aside ? llama.aside(question) : question();
+}
+
+async function check(llama: Asked, goal: string, claim: string, proof: string, place: string, signal: AbortSignal, earlier?: string): Promise<Verdict> {
+  const again = earlier ? `\n\nThe look before this one found: ${earlier}\n"wasSolved" is true if exactly that is right now, also if something else is missing.` : '';
   const response = await fetch(`${llama.url}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${llama.apiKey}` },
@@ -100,8 +109,8 @@ export async function judge(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal: st
       temperature: 0,
       max_tokens: 900,
       reasoning_effort: 'off',
-      messages: [{ role: 'system', content: SYSTEM_TEXT }, { role: 'user', content: `Goal:\n${goal}\n\n${place}\n\nThe agent says:\n${claim}\n\nProof:\n${proof || '(none)'}` }],
-      response_format: { type: 'json_schema', json_schema: { name: 'verdict', strict: true, schema: z.toJSONSchema(verdictSchema.required()) } },
+      messages: [{ role: 'system', content: SYSTEM_TEXT }, { role: 'user', content: `Goal:\n${goal}\n\n${place}\n\nThe agent says:\n${claim}\n\nProof:\n${proof || '(none)'}${again}` }],
+      response_format: { type: 'json_schema', json_schema: { name: 'verdict', strict: true, schema: z.toJSONSchema(earlier ? againSchema : lookSchema.required()) } },
     }),
     signal,
   });
