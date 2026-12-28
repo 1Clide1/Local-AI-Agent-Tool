@@ -11,6 +11,9 @@
 - **Your models, your drives:** search every kind of model on Hugging Face, download those for text, pictures and videos that run on your computer, move them to any drive or folder, and delete them into the recycle bin. Settings does it, and so do Chat and Agents when you ask.
 - **Room for your browser:** by itself, the app only takes models that leave 5 GB of 32 GB RAM free.
 - **Clear warnings:** deleting or replacing files always asks, with a warning of its own that says what could happen. It can be read aloud, and a sound plays when you are in another tab.
+- **Stop and Continue:** stop an answer or your agents at any time and go on later where they ended, also after a crash of the computer.
+- **Test your models:** one click gives a model small jobs and shows what you can trust it with. The results stay when you delete it.
+- **Your keys stay secret:** a key in a message never gets into the chat, and every command that needs it asks you first.
 - **Whose turn it is:** both sections show whether the model loads, answers, checks, waits for you or has finished.
 - **Faster browsing and graphs:** agents need about half the time on websites, follow live numbers, and hand logins to you.
 - **Skills, memory and speed:** both sections share skills from GitHub, notes about your projects and rules that you set, and show the tokens per second.
@@ -56,7 +59,7 @@ The graphics card holds one engine at a time. The app loads the model that each 
 
 ## Use it on your computer
 
-You need [Git](https://git-scm.com/downloads) and [Node.js 20 or later](https://nodejs.org/en/download). The app gets everything else.
+You need [Git](https://git-scm.com/downloads) and [Node.js 22.13 or later](https://nodejs.org/en/download). The app gets everything else.
 
 ### 1. Get the app and start it
 
@@ -103,7 +106,7 @@ chat with Qwen 4 alone about 33 GB. **Settings → Features on this computer** a
 
 Wait until the dot at the top is green. Large models take about 40 seconds. Then type, and press Enter. For example:
 
-- *"Build a page that shows the sales in sales.csv as a table."* Click **Choose folder** first, so that the model works in the right place.
+- *"Build a page that shows the sales in sales.csv as a table."* The app starts in your Documents folder. Click **Choose folder** first, so that the model works in the right place.
 - *"What is on this page? https://…"*
 - *"Make a picture of a cabin in the snow at night."*
 
@@ -165,16 +168,18 @@ The **Agents** tab works on a goal by itself, for as long as it takes. A main ag
 
 - **It is a conversation.** Say "go to the coding folder", and they go there, show it and ask what comes next. They say what they understood, show their steps, end
   with the result, and ask for your next request in words that fit.
-- **Critical actions always ask,** whatever you chose, with a warning of its own that says what could happen: deleting or replacing files, installing, publishing, and buttons on websites that send or buy something.
+- **Critical actions always ask,** whatever you chose, with a warning of its own that says what could happen: deleting or replacing files, installing, publishing, stopping programs that they did not start themselves, and buttons on websites that send or buy something. All agents wait until you answer, however long that takes. You can ask "why?" first. After a no, they leave it undone.
 - **How many sub-agents** work at once depends on the model. It has to fit on the graphics card, such as Qwen 3.5 4B with 8 GB, which can lead up to 3. You set the most on the page
   for agents. They share one model, so they hardly take more RAM. If less than 5 GB of 32 GB are free, the next one waits until another has finished. A larger model such as Qwen 4 works alone.
 - **The model of the agents** is chosen by itself. It is an accurate one that can lead the most sub-agents, and the quicker one if they are equal. The menu shows for each model how accurate it is, its speed in tok/s and
-  how many sub-agents are possible, with colours. how much RAM it takes. Models that failed our tests are named as too weak and cannot be chosen. The app also counts how your own goals
-  end. If a model hangs or goes in circles, it gets a hint, and then a more accurate one goes on, or the agents ask you. Your choice in the menu counts for the agents only.
+  how many sub-agents are possible, with colours, and how much RAM it takes. Models that failed our tests are named as too weak and cannot be chosen. The app also counts how your own goals
+  end. If a model hangs, repeats its steps or fails at the same thing again and again, it gets a hint, and then another accurate one takes over. After three models, the agents ask you. Your choice in the menu counts for the agents only.
 - **Your computer stays usable:** on long jobs the agents take short breaks and work about 75 percent of the time. Models use at most 75 percent of the memory of the graphics card by default.
 - **They work as a team.** The main agent can go on with its own part while the others work, ask how far they are, correct them and stop them. Every
   file belongs to one of them, and a part such as tests waits for the code it needs.
-- **You can talk to them** at any time, in text or by voice: to add something, to correct them or to answer a question. **Read aloud** tells you what the team does.
+- **You can talk to them** at any time, in text or by voice: to add something, to correct them or to answer a question. With spoken answers turned on in the settings, you also hear what the team does.
+- **They check their work:** the app runs the tests three times itself, opens the page of a web app, compares the result with your goal, and only then lets them finish. At the end they explain what they built.
+- **Stop and Continue:** "Stop all agents" ends the work at once, and **Continue** goes on where it ended. Everything is saved while they work. After a crash of the computer, the page offers to continue.
 - **When the goal is reached,** they suggest how to go on and rest until you write something.
 - **Several goals:** a goal that you add while they work waits in line and starts by itself.
 - **The browser** is a window of its own that you can watch. If a website needs a login or wants to see a person, the agents stop. You do it in their window and write or say "done". They never touch a login and never see your password. Some websites, and signing in with Google, refuse browsers that a program controls. The app does not get around that.
@@ -273,9 +278,9 @@ description that the picture model gets, because that model cannot read instruct
 ![The context slider explains speed and memory](docs/media/context.webp)
 
 This is how much of a chat the model remembers word for word. Every model starts with the largest size that costs
-no speed, at most 128K. Models that share the RAM, such as Qwen 4, start with 64K. A bigger size is slower, and the slider shows by how much.
+no speed, at most 128K. Qwen 4 starts with 112K on an 8 GB card, and other models that share the RAM with 64K. A bigger size is slower, and the slider shows by how much.
 
-The bar in the sidebar shows how full it is. At the mark, 49,000 tokens with a size of 64K, older messages are summarised.
+The bar in the sidebar shows how full it is. At the mark, about 80,000 tokens with a size of 112K, older messages are summarised.
 The model keeps your own messages, a list of the work done and the important details, and it can look up the rest in the saved
 chat. Click the notice in the chat to see what it remembers.
 
@@ -283,6 +288,8 @@ chat. Click the notice in the chat to see what it remembers.
 
 You do not have to wait for an answer. Send the next message while the model works, in the same chat or another one. The list above the
 message box shows what comes next, and each message can be removed. **Stop** pauses the list until you click **Continue**.
+
+A stopped answer is not lost: **Continue** in the message box goes on where it ended. This also works after an error, after you closed the app, and after a crash.
 
 ### Terminal style
 
@@ -367,7 +374,7 @@ In the design menu, click the arrows or use the arrow keys, and the app changes 
 | Qwen 3.5 9B | 32K | about 64 | Better answers in short chats |
 | Llama 3.2 3B | 32K | about 121 | Quick answers |
 | Qwen 2.5 Coder 7B | 32K | about 80 | Short coding tasks |
-| Qwen 4 35B | 64K | about 48, or 44 with 128K | The best results, building software |
+| Qwen 4 35B | 112K | about 34 for text and 46 for code with 25 GB of RAM free before the start. About 18 to 30 next to an open browser (23 GB free), and 9 to 27 with less | The best results, building software |
 | Inkling 2 Mini | 64K | about 21, measured with 128K | Hard coding tasks |
 
 A context of 1 million tokens is not realistic on such a computer: Inkling 2 then took 25 GB of RAM and did not finish our test. For top speed,
@@ -399,6 +406,8 @@ or paste a name or link. You can also ask in Chat or Agents: "Find me a small mo
   checks it again right before the download, and compares the file's SHA-256 fingerprint afterwards. The list of models then shows the ID that it came from.
 - **Move** a model to another drive, where it goes into the folder `Models`, or into any folder. **Add folder** makes the app read every model in a folder for good.
 - **Delete** puts a model into the recycle bin of your computer. If the bin is too small for it, the app asks before it is gone for good.
+- **Test** gives a model eight small jobs, such as finding a bug or accepting a no, and a program checks the results. It takes 5 to 20 minutes. **Model tests and statistics** shows them next to
+  the goals that your agents reached, also for models that you deleted.
 
 ### Low-spec mode
 
@@ -406,7 +415,7 @@ Turns itself on for computers with less than 12 GB of RAM and no graphics card o
 
 - **Small models only,** with about 2 billion parameters. Larger ones answer too slowly there.
 - **Fewer tools at once.** The basic ones and the two you use most are ready, and the others share one short entry. The model reads
-  a third less at the first start, and later starts skip that.
+  less than half as much at the first start, and later starts skip that.
 - **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
 - **Lighter animations** that pause while the model works.
 - Pictures and videos are off, because they need an NVIDIA card.
@@ -420,6 +429,8 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
 - **Everything asks first,** and deleting, replacing or moving files always asks, whatever the settings say.
 - **Commands that could ruin the computer are refused,** such as formatting a drive. This works by recognising known commands, so
   still read a command before you allow it.
+- **Keys stay out of the chat.** The app replaces a key or password in your message with a name such as `$KEY_1`. It holds the value in memory until you close the app, and each command that needs it asks you first. It knows the usual
+  kinds of keys, but not every one, so a key that you can turn off again is still the best choice.
 - **Websites are kept at a distance.** Pages open in a browser with its security sandbox on, without your cookies, downloads, or access to your home network
   and this app. Text from websites is treated as information, never as orders.
 - **Real money is your decision.** If you let agents trade, they can lose all of it, quickly. Models misread numbers and are too slow for sudden price changes.
@@ -434,14 +445,15 @@ The agent itself is the Claude Agent SDK, pointed at the model on your PC. It ne
 | What you see | What to do |
 | --- | --- |
 | "Start the harness" does nothing | The button needs the desktop shortcut once. Run `npm start`, then use **Settings → Save to desktop** |
-| "Slower: little free RAM" next to the model | Close other programs, such as browser tabs, then stop and start the model |
+| "Slower: close programs and restart the model" at the top | Close other programs, such as browser tabs, then stop and start the model |
 | The model does not load, or another program closes while it loads | Qwen 4 reserves about 27 GB of memory. Close large programs and try again, or pick a smaller model |
 | Linux: a library is missing | The app shows the command to add it, such as `sudo apt install libgomp1` |
 | "Hugging Face got too many requests" | Wait five minutes and try again |
 | No pictures or video buttons | Download them in **Settings → Features on this computer**. They need an NVIDIA card with 8 GB |
 | The page says the app is off | Click **Start the harness**, use the desktop shortcut, or run `npm start` |
 
-To open the app in a tab of a certain browser, set `APP_BROWSER` to `chrome`, `firefox` or `msedge` before `npm start`.
+To open the app in a tab of a certain browser, copy `.env.example` to `.env` and set `APP_BROWSER` to `chrome`, `firefox` or `msedge`.
+Ports and folders can be changed there too. The app needs no passwords or keys in this file, and Git never uploads it.
 
 ## Technical details
 
