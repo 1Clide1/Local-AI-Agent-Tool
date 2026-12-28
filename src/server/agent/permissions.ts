@@ -96,6 +96,14 @@ async function questionFor(tool: string, input: Record<string, unknown>, folder:
 const DENIED =
   'The user did not allow this. Do not try another way to do it. Continue without it if you can, otherwise ask them what they want instead.';
 
+const CRITICAL_DENIED =
+  'The user said no to this critical action, so it stays undone. Do not reach the same result in another way, such as with another command, a script or another tool. Go on with what does not need it. If the goal cannot be reached without it, stop and tell the user exactly that.';
+const ALREADY_DENIED = 'The user already said no to exactly this, and was not asked again. ' + CRITICAL_DENIED;
+
+/** What a critical action does, so that the same one is recognised when it comes again. */
+const actionKey = (tool: string, input: Record<string, unknown>, folder: string): string =>
+  tool === 'Bash' ? textOf(input.command).replace(/\s+/g, ' ').trim() : typeof input.file_path === 'string' ? `${tool === 'Read' ? 'read' : 'change'} ${path.resolve(folder, input.file_path).toLowerCase()}` : `${tool} ${JSON.stringify(input)}`;
+
 /** Small models sometimes ask for the same thing forever. After this many refusals in a row, the answer is stopped. */
 const MAX_REFUSALS = 4;
 const MOST_STRAYS = 6;
@@ -112,13 +120,24 @@ export interface Asking {
   /** Only in agents mode, where the user can allow kinds of actions for good. */
   policy?: AgentPolicy;
   onDecided?: (tool: string, input: Record<string, unknown>, isAllowed: boolean) => void;
+  /** The keys that the user gave in this chat. */
+  keys?: { usedBy: (command: string) => string[]; lend: (command: string) => string; isGone: (command: string) => boolean };
 }
 
 /** Turns the agent's permission requests into questions in the chat window. */
-export function askForPermission({ run, folder, switches, pass, outsidePass, added, policy, onDecided }: Asking): CanUseTool {
+export function askForPermission({ run, folder, switches, pass, outsidePass, added, policy, onDecided, keys }: Asking): CanUseTool {
   /** Set when the user does not want the web for now, so that they are not asked again in this reply. */
   let webRefused = false;
   let refusals = 0;
+  /** Critical actions that the user said no to. They are not asked again until the user says something new. */
+  const denied = policy?.denied ?? new Set<string>();
+  const isStopped = (): boolean => run.abort.signal.aborted;
+  const refuse = (): void => {
+    if (++refusals !== MAX_REFUSALS || isStopped()) return;
+    run.emit({ type: 'notice', text: `The model kept asking after ${MAX_REFUSALS} refusals, so the app stopped it. Tell it what you want instead.` });
+    policy?.onRefusedOften?.();
+    run.abort.abort();
+  };
   /** Questions wait for each other, because the answer to the first may cover the rest. */
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -160,7 +179,10 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, add
 
   return async (name, given) => {
     const { tool, input } = realCall(name, given);
+    // Permanent rule: while a critical question is open, nobody goes on, also no sub-agent. Only the user ends this, never the time.
+    await run.untilDecided();
     await policy?.hold?.();
+    if (isStopped()) return { behavior: 'deny', message: DENIED };
     if (ASKS_ITSELF.includes(tool)) return { behavior: 'allow', updatedInput: given };
     if (tool === 'Skill' && isOwnSkill(textOf(input.skill))) return { behavior: 'allow', updatedInput: given };
     // The folder only exists once something was added.
@@ -181,8 +203,19 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, add
       onDecided?.(tool, input, false);
       return { behavior: 'deny', message: `The user turned this off for agents: ${ACTION_NAMES[decided.off]}. Do not look for a way around it. Continue without it, or report that you need it.` };
     }
-    const warning = [usual, policy?.risk(tool, input, folder)].filter(Boolean).join(' ') || undefined;
+    const isOwnServer = usual !== undefined && tool === 'Bash' && policy !== undefined && (await policy.stopsOwn(textOf(input.command)));
+    if (name === 'Bash' && keys?.isGone(textOf(input.command))) return { behavior: 'deny', message: 'The app was closed since the user gave this key, so nobody has it any more. Ask the user to write it again.' };
+    // Only for a command itself, because its text is replaced below.
+    const lent = name === 'Bash' ? (keys?.usedBy(textOf(input.command)) ?? []) : [];
+    const usesKey = lent.length > 0 ? `This uses what you gave as ${lent.map((key) => `$${key}`).join(' and ')}. Check where it goes.` : undefined;
+    const warning = isOwnServer && !usesKey ? undefined : [usesKey, usual, policy?.risk(tool, input, folder)].filter(Boolean).join(' ') || undefined;
     const isWeb = tool !== 'Bash' && featuresOf(tool, input).includes('web');
+    const key = warning ? actionKey(tool, input, folder) : '';
+    if (warning && denied.has(key)) {
+      onDecided?.(tool, input, false);
+      refuse();
+      return { behavior: 'deny', message: ALREADY_DENIED };
+    }
     let allowed: Promise<boolean>;
     if (warning && isOutside) {
       allowed = queue.then(() => askOutside(title, describe(input), warning));
@@ -199,18 +232,20 @@ export function askForPermission({ run, folder, switches, pass, outsidePass, add
       allowed = queue.then(() => ask(isWeb ? 'Use the web to help with this?' : title, describe(input), isWeb));
       queue = allowed.catch(() => undefined);
     }
-    const isAllowed = await allowed;
+    const isYes = await allowed;
+    // Another agent may have asked something critical meanwhile.
+    if (isYes) await run.untilDecided();
+    const isAllowed = isYes && !isStopped();
     onDecided?.(tool, input, isAllowed);
     if (isAllowed) {
       refusals = 0;
       if (tool === 'Write' || tool === 'Edit') policy?.ownFiles.note(tool, path.resolve(folder, textOf(input.file_path)), input);
-      return { behavior: 'allow', updatedInput: given };
+      return { behavior: 'allow', updatedInput: keys && lent.length > 0 ? { ...given, command: keys.lend(textOf(input.command)) } : given };
     }
-    if (++refusals === MAX_REFUSALS && !run.abort.signal.aborted) {
-      run.emit({ type: 'notice', text: `The model kept asking after ${MAX_REFUSALS} refusals, so the app stopped it. Tell it what you want instead.` });
-      run.abort.abort();
-    }
-    return { behavior: 'deny', message: DENIED };
+    // A question that ended because the work was stopped was never answered.
+    if (warning && !isStopped()) denied.add(key);
+    refuse();
+    return { behavior: 'deny', message: warning ? CRITICAL_DENIED : DENIED };
   };
 }
 
