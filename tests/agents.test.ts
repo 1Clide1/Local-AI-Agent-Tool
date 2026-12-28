@@ -116,6 +116,16 @@ test('one answer covers a kind of action until the work ends', async () => {
   assert.equal(await use('Bash', { command: 'npm test' }), 'deny');
 });
 
+test('agents stop their own test server without a question, and any other program only with one', async () => {
+  const { tries, policy } = agent();
+  const stop = command('taskkill /PID 7100 /F');
+  policy.stopsOwn = () => Promise.resolve(false);
+  assert.equal(await tries(...stop), 'asks');
+  policy.stopsOwn = (text) => Promise.resolve(text.startsWith('taskkill'));
+  assert.equal(await tries(...stop), 'yes');
+  assert.equal(await tries(...command('npm publish')), 'asks');
+});
+
 test('after reading the web, commands that contact the internet ask', async () => {
   const { tries, policy } = agent();
   assert.equal(await tries(...command('curl https://example.com/x')), 'yes');
@@ -123,6 +133,9 @@ test('after reading the web, commands that contact the internet ask', async () =
   assert.equal(await tries(...command('curl https://example.com/x')), 'asks');
   assert.equal(await tries(...command('curl http://localhost:3000/health')), 'yes');
   assert.equal(await tries(...command('curl http://localhost.evil.example/')), 'asks');
+  // What curl shows is no address, but other signs could hide one.
+  assert.equal(await tries(...command('curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ && echo " - page OK"')), 'yes');
+  assert.equal(await tries(...command('curl http://localhost:3000/ %{evil}')), 'asks');
   assert.equal(await tries(...command('npm test')), 'yes');
 });
 
@@ -257,13 +270,16 @@ test('replacing a file is like deleting it: it asks with a warning, whatever is 
   const asked: UserPrompt[] = [];
   const policy = new AgentPolicy(() => ({ ...DEFAULT_AGENTS, permissions: { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'allow', media: 'allow' } }));
   policy.keepCopies = (names) => undo.keepCopies(names);
-  const run: Run = new Run((event) => {
-    if (event.type !== 'prompt') return;
-    asked.push(event.prompt);
-    queueMicrotask(() => run.answer(event.prompt.id, ['deny']));
-  });
-  const check = askForPermission({ run, folder: work, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), policy });
-  const isAllowed = async (tool: string, input: Record<string, unknown>) => (await check(tool, input, { signal: run.abort.signal } as Parameters<typeof check>[2]))?.behavior === 'allow';
+  // A run of its own for each, because one with several refusals in a row is stopped.
+  const isAllowed = async (tool: string, input: Record<string, unknown>) => {
+    const run: Run = new Run((event) => {
+      if (event.type !== 'prompt') return;
+      asked.push(event.prompt);
+      queueMicrotask(() => run.answer(event.prompt.id, ['deny']));
+    });
+    const check = askForPermission({ run, folder: work, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), policy });
+    return (await check(tool, input, { signal: run.abort.signal } as Parameters<typeof check>[2]))?.behavior === 'allow';
+  };
   const command = (text: string) => isAllowed('Bash', { command: text });
   assert.equal(await isAllowed('Write', { file_path: path.join(work, 'package.json'), content: 'new' }), false);
   assert.match(asked.at(-1)?.warning ?? '', /deleted/);
@@ -325,4 +341,74 @@ test('after a goal was reached, the next message is a new request', () => {
   assert.equal(nextGoal(claimed, 'Fine, now make it red').goal, 'Fine, now make it red');
   // Going on means that the same goal is not finished yet.
   for (const text of ['Go on.', 'continue', 'Yes, finish the missing part']) assert.equal(nextGoal(claimed, text), claimed, text);
+});
+
+/** Several agents of one goal. Questions stay open until the test answers them. */
+function team() {
+  const everything = { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'allow', media: 'allow' } as const;
+  const policy = new AgentPolicy(() => ({ ...DEFAULT_AGENTS, permissions: everything }));
+  const open: UserPrompt[] = [];
+  const main = new Run((event) => {
+    if (event.type === 'prompt') open.push(event.prompt);
+  });
+  const agentOf = (run: Run) => {
+    const check = askForPermission({ run, folder, switches: { read: () => ({ web: 'ask', files: 'ask', commands: 'ask' }), change: () => undefined }, pass: new TimedPass(() => 10), outsidePass: new TimedPass(() => 10), policy });
+    return (text: string) => check('Bash', { command: text }, { signal: run.abort.signal } as Parameters<typeof check>[2]).then((result) => result ?? undefined);
+  };
+  return { main, open, policy, agentOf };
+}
+const soon = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+test('while a critical question is open, nobody goes on, also no sub-agent, until the user answers', async () => {
+  const { main, open, agentOf } = team();
+  const [lead, helper] = [agentOf(main.helper('', () => undefined)), agentOf(main.helper('Sub-agent', () => undefined))];
+  const done: string[] = [];
+  const critical = lead('rm notes.txt').then((result) => done.push(`delete ${result?.behavior ?? ''}`));
+  await soon();
+  assert.equal(open.length, 1);
+  const others = [helper('npm test'), lead('npm run build')].map((work) => work.then((result) => done.push(`other ${result?.behavior ?? ''}`)));
+  await soon();
+  assert.deepEqual(done, [], 'silence is not a yes, and time does not end it');
+  main.answer(open[0]?.id ?? '', ['deny']);
+  await Promise.all([critical, ...others]);
+  assert.deepEqual(done.toSorted(), ['delete deny', 'other allow', 'other allow']);
+});
+
+test('stopping ends the wait, and nothing runs after it', async () => {
+  const { main, agentOf } = team();
+  const lead = agentOf(main);
+  const all = [lead('rm notes.txt'), soon().then(() => lead('npm test'))];
+  setTimeout(() => main.abort.abort(), 150);
+  assert.deepEqual((await Promise.all(all)).map((result) => result?.behavior), ['deny', 'deny']);
+});
+
+test('a no to a critical action counts until the user says something new', async () => {
+  const { main, open, policy, agentOf } = team();
+  const lead = agentOf(main);
+  const refused = lead('rm  notes.txt');
+  await soon();
+  main.answer(open[0]?.id ?? '', ['deny']);
+  assert.match(JSON.stringify(await refused), /another way/);
+  assert.match(JSON.stringify(await lead('rm notes.txt')), /already said no/);
+  assert.equal(open.length, 1, 'not asked again');
+  policy.denied.clear(); // what a new message of the user does
+  const again = lead('rm notes.txt');
+  await soon();
+  assert.equal(open.length, 2);
+  main.answer(open[1]?.id ?? '', ['allow']);
+  assert.equal((await again)?.behavior, 'allow');
+});
+
+test('agents that keep asking for what the user refused are stopped, and the user is told', async () => {
+  const { main, open, policy, agentOf } = team();
+  let isTold = false;
+  policy.onRefusedOften = () => (isTold = true);
+  const round = main.helper('', () => undefined);
+  const lead = agentOf(round);
+  const first = lead('rm notes.txt');
+  await soon();
+  main.answer(open[0]?.id ?? '', ['deny']);
+  await first;
+  for (let i = 0; i < 3; i++) await lead('rm notes.txt');
+  assert.deepEqual([isTold, round.abort.signal.aborted, main.abort.signal.aborted], [true, true, false]);
 });
