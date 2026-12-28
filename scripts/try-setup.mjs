@@ -4,9 +4,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PORT } from './port.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const URL = `http://localhost:${process.env.PORT ?? 4317}`;
+const URL = `http://localhost:${PORT}`;
 /** What the setup recommends for a laptop with 4 GB of RAM. */
 const MODEL = { repo: 'unsloth/Qwen3.5-2B-GGUF', file: 'Qwen3.5-2B-Q4_K_M.gguf' };
 const HEADERS = { 'x-harness': '1', 'content-type': 'application/json' };
