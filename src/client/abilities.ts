@@ -4,6 +4,8 @@ import { createContext } from 'react';
 export interface Abilities {
   agents: boolean;
   media: boolean;
+  /** Off while a model takes nearly all RAM, so that it gets everything that animations would use. */
+  motion: boolean;
 }
 
-export const Abilities = createContext<Abilities>({ agents: true, media: true });
+export const Abilities = createContext<Abilities>({ agents: true, media: true, motion: true });
