@@ -71,6 +71,19 @@ const StyledCheck = chakra('input', {
     [GALAXY]: { borderRadius: '50%' },
   },
 });
+/** For everything that is on or off. The handle slides to the right, and the track takes the accent color of the look, in light and dark. */
+const StyledSwitch = chakra('input', {
+  base: {
+    appearance: 'none', flex: 'none', position: 'relative', display: 'inline-block', width: '44px', height: '24px', margin: '2px', background: 'line', border: 'soft', borderColor: 'muted', borderRadius: '999px', cursor: 'pointer', verticalAlign: 'middle', transition: 'background 0.15s, border-color 0.15s',
+    '&::before': { content: '""', position: 'absolute', top: '50%', left: '3px', width: '16px', height: '16px', background: 'text', borderRadius: '50%', transform: 'translateY(-50%)', transition: 'transform 0.15s, background 0.15s' },
+    '&:checked': { background: 'accent', borderColor: 'accent' },
+    '&:checked::before': { background: 'on-accent', transform: 'translate(20px, -50%)' },
+    '&:disabled': { opacity: 0.45, cursor: 'default' },
+    [NEO]: { border: 'strong', borderRadius: '6px', '&::before': { borderRadius: '3px', left: '2px' }, '&:checked': { borderColor: 'ink' } },
+    [Y2K]: { borderColor: 'ink', boxShadow: 'inset 0 2px 4px rgb(20 10 80 / 30%)', '&::before': { boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 70%), 0 1px 3px rgb(20 10 80 / 40%)' } },
+    '@media (forced-colors: active)': { '&::before': { background: 'ButtonText' }, '&:checked': { background: 'Highlight' } },
+  },
+});
 const StyledDialog = chakra('dialog', { base: { color: 'text' } });
 
 /** A line with a handle. The handle has the shape of the look. */
@@ -104,6 +117,7 @@ export const Input = (props: ComponentProps<'input'>) => <StyledInput {...props}
 export const TextArea = (props: ComponentProps<'textarea'>) => <StyledTextArea {...props} />;
 export const Select = ({ style, ...props }: ComponentProps<'select'>) => <StyledSelect {...props} style={useCorners(style)} />;
 export const Check = (props: ComponentProps<'input'>) => <StyledCheck {...props} />;
+export const Switch = (props: Omit<ComponentProps<'input'>, 'type'>) => <StyledSwitch type="checkbox" role="switch" {...props} />;
 export const Slider = (props: ComponentProps<'input'>) => <StyledSlider type="range" {...props} />;
 export const Progress = (props: ComponentProps<'progress'>) => <StyledProgress {...props} />;
 /** A part that folds out, with its line in Summary. */
