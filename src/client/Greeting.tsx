@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, useCallback, useContext, useEffect, useState, type CSSProperties } from 'react';
+import { Abilities } from './abilities.js';
 import { Button } from './ui/index.js';
 import { deviceName } from './device.js';
 import { whenQuiet } from './later.js';
@@ -48,6 +49,7 @@ export function Greeting({ settings, onSettings }: Props) {
     return () => clearInterval(timer);
   }, []);
   // Without 3D graphics, or if the user prefers less motion, only the greeting stays.
+  const can = useContext(Abilities);
   const [canDraw, setCanDraw] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const giveUp = useCallback(() => setCanDraw(false), []);
   const holiday = isAnimated ? holidayOn(now) : undefined;
@@ -59,7 +61,7 @@ export function Greeting({ settings, onSettings }: Props) {
   return (
     <>
       <div className={`sky ${part}`} aria-hidden="true" />
-      {isAnimated && canDraw && (
+      {isAnimated && canDraw && can.motion && (
         <Suspense fallback={null}>
           {isTerminal
             ? <TerminalScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />
@@ -72,7 +74,7 @@ export function Greeting({ settings, onSettings }: Props) {
                   : <CalmScene key={motion} motion={motion} fps={fps} onSlow={warn} onProblem={giveUp} />}
         </Suspense>
       )}
-      {isAnimated && isSlow && fps !== 30 && (
+      {isAnimated && can.motion && isSlow && fps !== 30 && (
         <div className="install slow" role="alertdialog" aria-label="Slow animation">
           <span>
             <b>The animation is slowing this computer down</b>
