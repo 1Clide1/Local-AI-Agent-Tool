@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { MediaKind } from '../shared/media.js';
 import type { Settings, Status } from '../shared/types.js';
 import { Examples } from './Examples.js';
@@ -13,10 +14,12 @@ interface Props {
   onSettings: (change: Partial<Settings>) => void;
   onExample: (text: string) => void;
   onError: (e: Error) => void;
+  /** Offers to go on with what was interrupted. */
+  interrupted?: ReactNode;
 }
 
 /** What to do next: set up the app, pick a model, wait for it, or ask something. */
-function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props, 'onSettings'>) {
+function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props, 'onSettings' | 'interrupted'>) {
   const state = status?.model.state;
   const isOff = state !== 'ready' && state !== 'starting';
   if (status && isOff && (!status.chatInstalled || status.models.length === 0)) return <Setup status={status} onError={onError} />;
@@ -40,12 +43,13 @@ function NextStep({ status, media, onPickModel, onExample, onError }: Omit<Props
 }
 
 /** The start screen of a new chat. */
-export function Welcome({ onSettings, ...next }: Props) {
+export function Welcome({ onSettings, interrupted, ...next }: Props) {
   const settings = next.status?.settings;
   return (
     <div className="log">
       <div className="welcome">
         {settings && <Greeting settings={settings} onSettings={onSettings} />}
+        {interrupted}
         <NextStep {...next} />
       </div>
     </div>
