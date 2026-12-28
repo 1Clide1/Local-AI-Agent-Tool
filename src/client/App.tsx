@@ -2,14 +2,19 @@ import { flushSync } from 'react-dom';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canRunAgent, type MissionState } from '../shared/agents.js';
 import { Abilities } from './abilities.js';
+import { packOf } from './voicePack.js';
+import { asksBack } from '../shared/explainCommand.js';
+import { voiceWish } from '../shared/voiceWish.js';
+import { VoicePicker, VoiceWishes } from './VoicePicker.js';
 import { MEDIA_NAMES, MEDIA_WORDS, type EngineId } from '../shared/media.js';
 import { applyEvent, snapshot } from '../shared/transcript.js';
 import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { Icon } from './ui/Icon.js';
 import { Button } from './ui/index.js';
 import { api } from './api.js';
-import { setEffects } from './effects.js';
+import { drawMs, effects, setEffects } from './effects.js';
 import { isLowSpec } from '../shared/lowSpec.js';
+import { isRamFull } from '../shared/load.js';
 import { BrowserLinks } from './browserLinks.js';
 import { Composer } from './Composer.js';
 import { DesktopOffer } from './DesktopOffer.js';
@@ -26,8 +31,7 @@ import { deviceName, isOnThisComputer } from './device.js';
 import { SectionSwitch, type Section } from './SectionSwitch.js';
 import type { SettingsSection } from './SettingsPage.js';
 import { VoiceOffer } from './VoiceOffer.js';
-import { chooseVoice, speakAnswer, speakAside, stopSpeaking } from './voicePlayer.js';
-import { Files } from './Files.js';
+import { chooseVoice, speakAnswer, speakAside, speakSample, stopSpeaking, unlockVoice } from './voicePlayer.js';
 import { LOADING_WORDS, Loader, WORKING_WORDS } from './Loader.js';
 import { Message } from './Message.js';
 import { ModelPicker } from './ModelPicker.js';
@@ -41,7 +45,10 @@ import { Arrive } from './Arrive.js';
 import { loadAhead } from './loadAhead.js';
 import { glideIn } from './sectionMotion.js';
 import { withTransition } from './transition.js';
-import { endedEarly, type Waiting } from './queue.js';
+import type { Waiting } from './queue.js';
+import { endedEarly, isUnfinished } from '../shared/goOn.js';
+import { Interrupted } from './Interrupted.js';
+import { hideKeys } from '../shared/keys.js';
 import { useAttention } from './useAttention.js';
 import { questionAloud } from '../shared/warning.js';
 import { canSend } from './canSend.js';
@@ -58,8 +65,9 @@ const RecycleBinPage = loadAhead(() => import('./RecycleBinPage.js').then((m) =>
 
 const POLL_MS = 2_000;
 const HIDDEN_POLL_MS = 50_000;
+/** Weak computers and phones are asked half as often. */
+const LIGHT_POLL_MS = 4_000;
 const CHARS_PER_TOKEN = 4;
-const DRAW_MS = 1000 / 30;
 const WATCH_MS = 1_500;
 /** Failed status checks in a row before the app counts as turned off. */
 const OFF_AFTER = 2;
@@ -83,6 +91,8 @@ export function App() {
   const [missionId, setMissionId] = useState(before?.missionId);
   const [missionUsage, setMissionUsage] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  const [isPickingVoice, setPickingVoice] = useState(false);
+  const [asked, setAsked] = useState<{ id: string; text: string }>();
   /** The user spoke for the first time, so the app offers spoken answers. */
   const [hasSpoken, setSpoken] = useState(false);
   /** Folder picked before the first message of a new chat. */
@@ -101,10 +111,8 @@ export function App() {
   const [canOffer, setCanOffer] = useState(false);
   /** How often the user asked to see the intro again. */
   const [introReplays, setIntroReplays] = useState(0);
-  const [showFiles, setShowFiles] = useState(true);
   /** Changes when the recycle bin is emptied, which reloads its page. */
   const [binVersion, setBinVersion] = useState(0);
-  const [filesVersion, setFilesVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   /** Everything below the top bar, which moves when the section changes. */
   const content = useRef<HTMLDivElement>(null);
@@ -134,7 +142,8 @@ export function App() {
     let lastPoll = 0;
     const poll = () => {
       // A hidden page only shows now and then that it is still open.
-      if (document.hidden && Date.now() - lastPoll < HIDDEN_POLL_MS) return;
+      const gap = document.hidden ? HIDDEN_POLL_MS : effects.isLight ? LIGHT_POLL_MS : 0;
+      if (Date.now() - lastPoll < gap - POLL_MS / 2) return;
       lastPoll = Date.now();
       api.status().then(
         (next) => {
@@ -258,7 +267,6 @@ export function App() {
         return;
       }
       setChat(await api.moveChat(chat.id, folder));
-      setFilesVersion((v) => v + 1);
     } catch (e) {
       report(e as Error);
     }
@@ -290,7 +298,38 @@ export function App() {
     }
   };
 
+  const changeSettings = useCallback((change: Partial<Settings>) => {
+    api.saveSettings(change).then((settings) => setStatus((s) => s && { ...s, settings }), report);
+  }, [report]);
+
+  /** Messages about the voice of the app are done here, so that they work in every section, also while something runs, and without a model. */
+  const takeVoiceWish = (text: string): boolean => {
+    const wish = status && voiceWish(text);
+    if (!wish) return false;
+    unlockVoice();
+    stopSpeaking();
+    const { speaker } = status.settings;
+    const next = wish.kind === 'use' ? { isOn: true, voice: wish.voice } : wish.kind === 'pick' ? undefined : { isOn: wish.kind === 'on', voice: speaker.voice };
+    if (next) {
+      changeSettings({ speaker: { ...speaker, ...next, isAsked: true } });
+      if (next.isOn && next.voice !== 'sam' && !status.speaker) api.install([packOf(speaker.model)]).catch(report);
+      else if (next.isOn) speakSample(next.voice, report);
+    }
+    setPickingVoice(true);
+    return true;
+  };
+
   const send = async (message = draft, isSpoken = false) => {
+    // A question about the open question is answered there, and it stays open.
+    if (prompt && busyChat === chat?.id && prompt.options.length > 0 && !prompt.takesText && asksBack(message)) {
+      setAsked({ id: prompt.id, text: message });
+      setDraft('');
+      return;
+    }
+    if (attachments.length === 0 && takeVoiceWish(message)) {
+      setDraft('');
+      return;
+    }
     const text = message.trim();
     if (!text || !status || !canSend(status, !!busyChat)) return;
     const files = attachments;
@@ -306,6 +345,12 @@ export function App() {
     if (isSpoken) setSpoken(true);
     queue.add({ chatId: target.id, text, files, isSpoken });
     if (!chat) void refreshChats();
+  };
+
+  /** The answer that was stopped goes on where it ended. */
+  const goOn = (chatId: string) => {
+    setError('');
+    queue.add({ chatId, text: 'Continue', files: [] });
   };
 
   /** Who listens instead of reading also has to hear that the chat makes something else now. */
@@ -327,7 +372,8 @@ export function App() {
     const reply: ChatMessage = { role: 'assistant', parts: [] };
     const question: ChatMessage = {
       role: 'user',
-      parts: [{ type: 'text', text }],
+      // The app keeps keys out of the chat, so they should not appear here for a moment either.
+      parts: [{ type: 'text', text: hideKeys(text).text }],
       ...(files.length ? { attachments: files } : {}),
     };
     setError('');
@@ -349,7 +395,7 @@ export function App() {
         newChars = 0;
         // An estimate until the model reports the exact number after each step.
         if (chars > 0) update(id, (c) => ({ ...c, contextUsed: (c.contextUsed ?? 0) + chars / CHARS_PER_TOKEN }));
-      }, DRAW_MS);
+      }, drawMs());
     };
     let isListed = false;
     const onEvent = (event: RunEvent) => {
@@ -364,7 +410,6 @@ export function App() {
         void api.status().then(setStatus, () => undefined);
       }
       if (event.type === 'usage') update(id, (c) => ({ ...c, contextUsed: event.contextUsed }));
-      if (event.type === 'tool_result') setFilesVersion((v) => v + 1);
       if (event.type === 'text' || event.type === 'thinking') newChars += event.text.length;
       applyEvent(reply, event);
       showSoon();
@@ -424,10 +469,11 @@ export function App() {
   const isLight = !!status && isLowSpec(status.settings);
   // Work that already runs stays visible.
   const hasAgents = !status || !!status.mission || canRunAgent(status.models, status.settings);
-  const can = useMemo(() => ({ agents: hasAgents, media: !isLight }), [hasAgents, isLight]);
+  const isResting = !!status && isRamFull(status);
+  const can = useMemo(() => ({ agents: hasAgents, media: !isLight, motion: !isResting }), [hasAgents, isLight, isResting]);
   if (!hasAgents && view === 'agents') setView('chat');
   const isModelWorking = !!busyChat || !!status?.mission || status?.model.state === 'starting';
-  useEffect(() => setEffects(isLight, isModelWorking), [isLight, isModelWorking]);
+  useEffect(() => setEffects(isLight, isModelWorking, isResting), [isLight, isModelWorking, isResting]);
   const media = status && status.engine !== 'chat' ? status.engine : undefined;
   const theme = status?.settings.theme;
   const terminalStyle = status?.settings.terminalStyle;
@@ -466,15 +512,11 @@ export function App() {
   };
   /** Another device sent a message that is being answered now. */
   const elsewhere = status?.answering !== undefined && !busyChat ? status.answering : undefined;
-  const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere, onSend: (message) => void answerNext(message) });
+  const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere || status?.modelTest?.isRunning === true, onSend: (message) => void answerNext(message) });
   const notes: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
   for (const c of chats) if (c.missionState) notes[c.id] = `${status?.mission === c.id ? (status.missionAsks ? 'Asks you' : 'Working') : MISSION_NOTES[c.missionState]} ·`;
   if (elsewhere) notes[elsewhere] = 'Working ·';
   if (busyChat) notes[busyChat] = prompt ? 'Asks you ·' : 'Working ·';
-  const changeSettings = useCallback((change: Partial<Settings>) => {
-    api.saveSettings(change).then((settings) => setStatus((s) => s && { ...s, settings }), report);
-  }, [report]);
-
   // A chat that is answered for another device grows here too.
   const isWatching = elsewhere !== undefined && elsewhere === openId;
   useEffect(() => {
@@ -502,8 +544,9 @@ export function App() {
 
   return (
     <Abilities value={can}>
+    <VoiceWishes value={takeVoiceWish}>
     <BrowserLinks value={browserLinks}>
-    <CursorTrail isOn={status?.settings.cursorEffects ?? false} />
+    <CursorTrail isOn={can.motion && (status?.settings.cursorEffects ?? false)} />
     <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
     {status && status.chatInstalled && status.settings.seenVersion !== status.version && <WhatsNew version={status.version} onClose={() => changeSettings({ seenVersion: status.version })} onError={report} />}
     {hasSpoken && status && !status.settings.speaker.isAsked && <VoiceOffer status={status} onAnswered={changeSettings} onError={report} />}
@@ -565,8 +608,8 @@ export function App() {
           </div>
           {running && model.state !== 'ready' && <span className="small muted">{STATE_LABEL[model.state]}</span>}
           {running && model.isShortOfMemory && (
-            <span className="small low-ram" title="Other programs used much of the RAM when the model started. For full speed, close some of them, such as browser tabs, then stop and start the model.">
-              Slower: little free RAM
+            <span className="small low-ram" title={`Other programs used much of the RAM when ${model.id ?? 'the model'} started, so it writes up to three times slower. For full speed, close some of them, such as browser tabs, then stop and start the model. Qwen 4 needs about 23 GB of free RAM before it starts, and is quickest with 25 GB.`}>
+              Slower: close programs and restart the model
             </span>
           )}
           {running && (
@@ -578,15 +621,12 @@ export function App() {
           {view === 'chat' && !media && (
             <Button
               variant="outline" className="small folder"
-              title="Choose the folder the model works in"
+              title={`Choose the folder the model works in. Now: ${folder ?? status?.defaultFolder ?? ''}`}
               disabled={!!chat && busyChat === chat.id}
               onClick={() => void changeFolder()}
             >
               {folder && folder !== status?.defaultFolder ? folder : 'Choose folder'}
             </Button>
-          )}
-          {view === 'chat' && chat && (
-            <Button variant="outline" className="small files-button" aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>Files</Button>
           )}
         </header>
 
@@ -597,6 +637,7 @@ export function App() {
             <AgentsPage
               status={status}
               openId={missionId}
+              interrupted={<Interrupted chats={chats} isAgents onContinue={(id) => void api.continueAgents(id, 'Go on.').then(() => setMissionId(id), report)} />}
               onOpen={(id) => {
                 setError('');
                 setMissionId(id);
@@ -618,6 +659,7 @@ export function App() {
         </Suspense>
         {view === 'chat' && !chat?.messages.length && (
           <Welcome
+            interrupted={<Interrupted chats={chats} isAgents={false} onContinue={(id) => void open(id).then(() => goOn(id))} />}
             status={status}
             media={media}
             onPickModel={startModel}
@@ -648,7 +690,7 @@ export function App() {
               {busyChat === chat.id && !prompt && (
                 progress ? <Loader words={[progress.text]} label={progress.text} share={progress.share} /> : <Loader words={WORKING_WORDS} label="Working" />
               )}
-              {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} chatId={chat.id} onError={report} />}
+              {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} {...(asked?.id === prompt.id ? { asked: asked.text } : {})} chatId={chat.id} onError={report} />}
             </div>
           </div>
         )}
@@ -697,15 +739,17 @@ export function App() {
               stopSpeaking();
               if (chat) void api.stop(chat.id).catch(report);
             }}
+            {...(chat && !busyChat && isUnfinished(chat.messages) ? { onContinue: () => goOn(chat.id) } : {})}
             onMediaSettings={(settings) => changeSettings({ media: settings })}
             onError={report}
           />
         )}
         </div>
       </main>
-      {view === 'chat' && chat && showFiles && <Files key={chat.id + chat.folder} chatId={chat.id} version={filesVersion} />}
     </div>
+    {isPickingVoice && status && <VoicePicker status={status} onChange={changeSettings} onClose={() => setPickingVoice(false)} onError={report} />}
     </BrowserLinks>
+    </VoiceWishes>
     </Abilities>
   );
 }
