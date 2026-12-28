@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_AGENTS } from '../shared/agents.js';
 import { DEFAULT_MEDIA } from '../shared/media.js';
-import type { Settings } from '../shared/types.js';
+import { VOICE_NAMES, type Settings } from '../shared/types.js';
 import { programName } from './platform.js';
 
 /** Both `npm run dev` and `npm start` run from the project root. */
@@ -96,13 +96,13 @@ const DEFAULTS: Settings = {
   wifi: false,
   phoneAsked: false,
   blurMature: 'ask',
-  pictures: { interpret: true, askReference: false },
+  pictures: { interpret: true, askReference: false, finish: false },
   media: DEFAULT_MEDIA,
   contexts: {},
   recentModels: [],
   thinking: false,
   voice: true,
-  speaker: { isOn: false, voice: 'female', isAsked: false },
+  speaker: { isOn: false, voice: 'female', model: 'kokoro', isAsked: false },
   memory: true,
   allowMinutes: 10,
   skills: { isOn: true, off: [] },
@@ -114,9 +114,12 @@ const DEFAULTS: Settings = {
 export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>;
-    const settings = { ...DEFAULTS, seenVersion: '', ...saved, features: { ...DEFAULTS.features, ...saved.features }, agents: { ...DEFAULT_AGENTS, ...saved.agents, permissions: { ...DEFAULT_AGENTS.permissions, ...saved.agents?.permissions } } };
+    const settings = { ...DEFAULTS, seenVersion: '', ...saved, features: { ...DEFAULTS.features, ...saved.features }, pictures: { ...DEFAULTS.pictures, ...saved.pictures }, agents: { ...DEFAULT_AGENTS, ...saved.agents, permissions: { ...DEFAULT_AGENTS.permissions, ...saved.agents?.permissions } } };
     // Older versions could allow the web for good.
     if (settings.features.web !== 'off') settings.features.web = 'ask';
+    settings.speaker = { ...DEFAULTS.speaker, ...settings.speaker };
+    // A voice that the app no longer has.
+    if (!(settings.speaker.voice in VOICE_NAMES)) settings.speaker = { ...settings.speaker, voice: 'female' };
     return settings;
   } catch {
     return { ...DEFAULTS };
