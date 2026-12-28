@@ -21,6 +21,9 @@ import { openFolder } from '../openWith.js';
 import { PACKS } from '../setup/packs.js';
 import { installPacks, modelsWithSpeed, readMachine, recommendModels, setupInfo } from '../setup/setup.js';
 import { errorText } from '../../shared/errors.js';
+import type { ModelStatistics } from '../../shared/reliability.js';
+import { statistics } from '../statistics.js';
+import { measuredSpeed } from '../llama/speeds.js';
 
 interface Options {
   engines: Engines;
@@ -51,6 +54,17 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
 
   /** For Settings only, because it reads the size of many files. */
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
+  /** How each model did here, also those that are gone. */
+  app.get('/api/models/statistics', async (_req, res) => {
+    const installed = await listModels();
+    const known = statistics.all();
+    const none = { right: 0, of: 0 };
+    const untried = installed.filter(({ id }) => !known.some((model) => model.id === id)).map(({ id, sizeGb }) => ({ id, sizeGb, tests: none, coding: none, other: none }));
+    res.json([...known, ...untried].map((model): ModelStatistics => {
+      const speed = measuredSpeed(model.id);
+      return { ...model, ...(speed === undefined ? {} : { tokensPerSecond: speed }), isInstalled: installed.some(({ id }) => id === model.id) };
+    }));
+  });
   /** Quantized models on Hugging Face that run on this computer. Without words, the ones that the app recommends. */
   app.get('/api/models/search', async (req, res) => {
     const { q, atLeast, kind } = z.object({ kind: z.enum(['any', 'chat', 'image', 'video']).default('chat'), q: z.string().max(200).default(''), atLeast: z.coerce.number().min(0).max(1000).default(0) }).parse(req.query);
