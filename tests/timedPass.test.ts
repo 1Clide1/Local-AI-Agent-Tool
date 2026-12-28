@@ -141,10 +141,13 @@ test('critical actions ask every time, whatever the settings are', async () => {
   const use = newReply();
   await use('Bash', LIST);
   for (let i = 0; i < 3; i++) {
-    assert.equal(await use('Bash', { command: 'rm -r build' }), 'deny');
+    assert.equal(await use('Bash', { command: `rm -r build${i}` }), 'deny');
     assert.equal(asked.length, 2 + i);
     assert.deepEqual(asked.at(-1)?.options.map((o) => o.value), ['allow', 'deny']);
   }
+  // The same one after a no stays refused in this answer. The next answer asks again.
+  assert.equal(await newReply()('Bash', { command: 'rm -r build0' }), 'deny');
+  assert.equal(asked.length, 5);
 });
 
 test('looks inside scripts before they run', async (t) => {
