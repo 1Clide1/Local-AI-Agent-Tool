@@ -13,6 +13,11 @@ export function readRam(): Status['ram'] {
 /** Windows counts two for each core of nearly every processor. */
 export const physicalCores = (): number => Math.max(2, Math.ceil(os.cpus().length / 2));
 
+/** What engines may use of the processor and the graphics card at most. The rest keeps the computer stable and usable. */
+export const MOST_USED = 0.75;
+/** Threads for an engine: as many as it likes, but never the whole processor, however small it is. */
+export const threadsFor = (wish: number, all = os.cpus().length): number => Math.max(1, Math.min(wish, Math.floor(all * MOST_USED)));
+
 interface CpuTimes {
   busy: number;
   total: number;
@@ -65,10 +70,24 @@ export async function readGraphics(): Promise<Graphics | undefined> {
   return gpu && { name: gpu.name, gb: gpu.totalMb / 1024, isShared: false };
 }
 
+/** All callers within `ms` share one reading, also while it is still on its way. */
+export function shareReading<T>(read: () => Promise<T>, ms: number, now: () => number = Date.now): () => Promise<T> {
+  let latest: { at: number; reading: Promise<T> } | undefined;
+  return () => {
+    if (!latest || now() - latest.at >= ms) latest = { at: now(), reading: read() };
+    return latest.reading;
+  };
+}
+
+/** Each reading starts a program, so several open windows share one, and it does not happen every time that a page asks. */
+const GPU_SAMPLE_MS = 5_000;
+
 let isToolMissing = false;
 
 /** Asks NVIDIA's own tool about the graphics card. Returns nothing without an NVIDIA card. */
-export async function readGpu(): Promise<Status['gpu']> {
+export const readGpu = shareReading(askNvidia, GPU_SAMPLE_MS);
+
+async function askNvidia(): Promise<Status['gpu']> {
   if (isToolMissing) return undefined;
   try {
     const { stdout } = await run(
