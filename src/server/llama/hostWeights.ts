@@ -5,6 +5,8 @@ import { DATA_DIR } from '../config.js';
 const FILE = path.join(DATA_DIR, 'host-weights.json');
 const LINE = /at most the (\d+) MiB of host weights/;
 const MIB_PER_GB = 1024;
+/** Measured before, so that even the first start chooses the quick way if there is room for it. */
+const MEASURED: Record<string, number> = { 'Qwen4-35B-A3B-UD-IQ4_XS': 17.1 };
 /** The engine needs about 2 GB next to the weights, and 1 GB should stay free for new programs. */
 const EXTRA_GB = 3;
 
@@ -30,7 +32,7 @@ export function rememberHostWeights(id: string, gb: number, file = FILE): void {
   writeFileSync(file, JSON.stringify({ ...all, [id]: gb }));
 }
 
-export const knownHostWeights = (id: string, file = FILE): number | undefined => readAll(file)[id];
+export const knownHostWeights = (id: string, file = FILE): number | undefined => readAll(file)[id] ?? MEASURED[id];
 
 /**
  * Whether the model should be locked in RAM. The engine itself only does this if 4 GB stay free. Below that it fetches
@@ -42,8 +44,8 @@ export function shouldPin(hostGb: number | undefined, freeGb: number, limitGb = 
 
 /** Before the engine has said how much of a model it keeps in RAM: about this part. */
 const USUAL_PART = 0.67;
-/** What the engine needs next to the weights. */
-const ENGINE_GB = 2;
+/** What the engine needs next to the weights, with a long conversation. Measured with Qwen 4: 19.6 GB in all. */
+const ENGINE_GB = 2.5;
 /**
  * Whether a model would take RAM that other programs need. It then stays in the file cache of the system, which can take it back at any
  * time, so that the computer stays stable. That is slower.
