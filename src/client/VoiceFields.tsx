@@ -1,8 +1,10 @@
-import { VOICE_NAMES, type Settings, type Status, type VoiceKind } from '../shared/types.js';
-import { Button, Check, Select } from './ui/index.js';
+import { VOICE_MODELS, VOICE_NAMES, type Settings, type Status, type VoiceKind, type VoiceModel } from '../shared/types.js';
+import { Button, Switch, Select } from './ui/index.js';
 import { MicrophoneField } from './MicrophoneField.js';
 import { api } from './api.js';
-import { speakAnswer, stopSpeaking, unlockVoice, chooseVoice } from './voicePlayer.js';
+import { isLowSpec } from '../shared/lowSpec.js';
+import { isMissing, packOf } from './voicePack.js';
+import { speakSample, stopSpeaking } from './voicePlayer.js';
 
 interface Props {
   status: Status;
@@ -17,17 +19,14 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
   const isLoading = status.download?.state === 'running';
   const change = (next: Partial<Settings['speaker']>) => onChange({ speaker: { ...speaker, isAsked: true, ...next } });
   const turnOn = (isOn: boolean) => {
-    if (isOn && !status.speaker && speaker.voice !== 'sam') api.install(['speaker']).catch(onError);
+    if (isOn && isMissing({ ...status, settings })) api.install([packOf(speaker.model)]).catch(onError);
     if (!isOn) stopSpeaking();
     change({ isOn });
   };
-  const tryIt = () => {
-    unlockVoice();
-    stopSpeaking();
-    chooseVoice(speaker.voice);
-    speakAnswer('Hello! This is how I sound. What shall we do today?', true, onError);
-  };
-  const needsModel = speaker.voice !== 'sam' && !status.speaker;
+  const tryIt = () => speakSample(speaker.voice, onError);
+  const needsModel = isMissing({ ...status, settings });
+  // Weak computers only see what runs well there.
+  const models = (Object.entries(VOICE_MODELS) as [VoiceModel, (typeof VOICE_MODELS)[VoiceModel]][]).filter(([id]) => id === 'kitten' || !isLowSpec(settings));
   return (
     <>
       {status.speech ? (
@@ -39,7 +38,7 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
               Uses the processor for a few seconds.
             </p>
           </span>
-          <Check type="checkbox" checked={settings.voice} onChange={(e) => onChange({ voice: e.target.checked })} />
+          <Switch checked={settings.voice} onChange={(e) => onChange({ voice: e.target.checked })} />
         </label>
       ) : (
         <div className="field">
@@ -54,23 +53,34 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
       <label className="field">
         <span>
           Spoken answers
-          <p className="small muted">Reads the answer aloud when you spoke to the model. A small voice model does this on the processor, also on weak computers.</p>
+          <p className="small muted">In Chat, reads the answer aloud when you spoke to the model. In Agents, tells you what they do and explains the result. This runs on the processor and needs no graphics memory.</p>
         </span>
-        <Check type="checkbox" checked={speaker.isOn} onChange={(e) => turnOn(e.target.checked)} />
+        <Switch checked={speaker.isOn} onChange={(e) => turnOn(e.target.checked)} />
       </label>
+      {speaker.isOn && (
+        <label className="field">
+          <span>
+            Voice model
+            <p className="small muted">{speaker.voice === 'sam' ? 'SAM speaks without a model. Choose a female or male voice below to use one.' : VOICE_MODELS[speaker.model].detail}</p>
+          </span>
+          <Select value={speaker.model} disabled={speaker.voice === 'sam'} onChange={(e) => change({ model: e.target.value as VoiceModel })}>
+            {models.map(([id, { name }]) => <option key={id} value={id}>{name}{id === 'kokoro' ? ' (recommended)' : ''}</option>)}
+          </Select>
+        </label>
+      )}
       {speaker.isOn && (
         <div className="field">
           <span>
             Voice
             {speaker.voice === 'sam' && <p className="small muted">SAM needs no model at all.</p>}
-            {needsModel && <p className="small muted">{isLoading ? 'The voice is being downloaded.' : 'This voice needs a download of 28 MB.'}</p>}
+            {needsModel && <p className="small muted">{isLoading ? 'The voice is being downloaded.' : `This voice model needs a download of ${VOICE_MODELS[speaker.model].download}.`}</p>}
           </span>
           <span className="bar">
             <Select aria-label="Voice" value={speaker.voice} onChange={(e) => change({ voice: e.target.value as VoiceKind })}>
               {Object.entries(VOICE_NAMES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </Select>
             {needsModel
-              ? <Button variant="outline" disabled={isLoading} onClick={() => void api.install(['speaker']).catch(onError)}>Download</Button>
+              ? <Button variant="outline" disabled={isLoading} onClick={() => void api.install([packOf(speaker.model)]).catch(onError)}>Download</Button>
               : <Button variant="outline" onClick={tryIt}>Try it</Button>}
           </span>
         </div>
