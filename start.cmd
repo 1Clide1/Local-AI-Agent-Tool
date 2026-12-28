@@ -1,9 +1,9 @@
 @echo off
 rem Starts Local AI Agent on Windows. Checks for Node.js first, which runs the app.
 cd /d "%~dp0"
-where node >nul 2>nul && node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)" && goto start
+where node >nul 2>nul && node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)" && goto start
 
-echo Local AI Agent needs Node.js 20 or later, which is not on this computer yet.
+echo Local AI Agent needs Node.js 22.13 or later, which is not on this computer yet.
 where winget >nul 2>nul || goto website
 choice /m "Install it now with Windows' own installer (winget)"
 if errorlevel 2 goto website
