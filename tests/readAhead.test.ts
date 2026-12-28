@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { hostWeightsIn, knownHostWeights, mustStayLight, rememberHostWeights, shouldPin } from '../src/server/llama/hostWeights.js';
+import { planMemory } from '../src/server/llama/memoryPlan.js';
 import { readAhead } from '../src/server/llama/readAhead.js';
 
 test('reads files in order and stops at the limit or when the model stops', async () => {
@@ -40,4 +41,17 @@ test('a large model never takes the RAM that keeps the computer stable', () => {
   assert.equal(mustStayLight(20, 30, 28, 5), false);
   assert.equal(mustStayLight(undefined, 30, 23, 5), true); // not measured yet
   assert.equal(shouldPin(17.1, 21, 5), false);
+});
+
+test('Qwen 4 is spread over the graphics card, the RAM and the SSD, depending on what other programs leave', () => {
+  const plan = (freeGb: number, id = 'Qwen4-35B-A3B-UD-IQ4_XS', hostGb: number | undefined = 17.1) => planMemory({ id, sizeGb: 29.8, hostGb, freeGb, limitGb: 5 });
+  const onCard = (freeGb: number) => {
+    const { memory, lean } = plan(freeGb);
+    return memory === 'light' ? 'SSD' : lean ? 41 - (lean.layersInRam ?? 41) : 'all';
+  };
+  assert.deepEqual([26, 24.7, 24.2, 23.8, 23.3, 22.9, 22.3, 22, 15].map(onCard), ['all', 0, 1, 2, 3, 4, 4, 'SSD', 'SSD']);
+  assert.deepEqual([plan(26), plan(22.9)], [{ memory: 'fast', pin: true }, { memory: 'fast', pin: true, lean: { layersInRam: 37 } }]);
+  // Never measured, so the app does not guess.
+  assert.deepEqual(plan(23.3, 'other-model'), { memory: 'light', pin: false });
+  assert.deepEqual(planMemory({ id: 'Qwen4-35B-A3B-UD-IQ4_XS', sizeGb: 29.8, freeGb: 23.3, limitGb: 5 }), { memory: 'light', pin: false });
 });
