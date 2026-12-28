@@ -24,13 +24,15 @@ interface Props {
   onSkills: (skills: Settings['skills']) => void;
   onSend: (text?: string, isSpoken?: boolean) => void;
   onStop: () => void;
+  /** The last answer was stopped or interrupted, and can go on. */
+  onContinue?: () => void;
   onMediaSettings: (settings: MediaSettings) => void;
   onError: (e: Error) => void;
 }
 
 /** The message box: typing, dropping and pasting files, speaking, and the picture and video options. */
 export function Composer(props: Props) {
-  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onMediaSettings, onSkills, onError } = props;
+  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onContinue, onMediaSettings, onSkills, onError } = props;
   const [isDropping, setDropping] = useState(false);
   const isReady = canSend(status, isBusy);
   /** The message has to wait for the current answer or for the model to load. */
@@ -83,7 +85,9 @@ export function Composer(props: Props) {
           {status?.speech && status.settings.voice && <MicButton onText={onSpoken} onError={onError} />}
           <span className="grow" />
           {isAnswering && <Button variant="outline" onClick={onStop}>Stop</Button>}
-          {(!isAnswering || draft.trim()) && (
+          {onContinue && !isAnswering && !draft.trim() && attachments.length === 0 ? (
+            <Button variant="primary" title="Goes on where the last answer ended" onClick={onContinue}>Continue</Button>
+          ) : (!isAnswering || draft.trim()) && (
             <Button
               variant="primary"
               title={mustWait ? 'Sent when the model is free' : undefined}
