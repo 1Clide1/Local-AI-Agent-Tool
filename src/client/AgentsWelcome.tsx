@@ -1,4 +1,4 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
 import { DEFAULT_AGENTS, LOW_SPEC_REASONS, MAX_HELPERS, NO_BROWSER, agentModel, betterModel, helperLimit, mostHelpers, type AgentSettings } from '../shared/agents.js';
 import { freeLimit } from '../shared/load.js';
 import { isLowSpec } from '../shared/lowSpec.js';
@@ -11,9 +11,9 @@ import { AttachButtons, AttachedFiles } from './AttachBar.js';
 import { newId } from './newId.js';
 import { SkillPicker } from './SkillPicker.js';
 import { MicButton } from './MicButton.js';
-import { markSpoken } from './MissionView.js';
 import { modelOfAgents } from './agentModels.js';
 import { Unavailable } from './Unavailable.js';
+import { VoiceWishes } from './VoicePicker.js';
 import { api } from './api.js';
 
 const WORKS_ALONE: AgentSettings['permissions'] = { read: 'allow', files: 'allow', commands: 'allow', web: 'allow', browser: 'allow', media: 'allow' };
@@ -30,7 +30,7 @@ function Abilities({ status }: { status: Status }) {
       {helpers === 0
         ? <><li><b>1 main agent.</b> It works alone, one step after another{model ? <>, with {model.id}</> : ''}.</li>{!isLight && <li><Unavailable reason={LOW_SPEC_REASONS.helpers}><b>Sub-agents</b></Unavailable></li>}</>
         : <li><b>1 main agent and up to {helpers} sub-agents, all working at the same time,</b> with {model?.id}. The main agent hands out the parts, corrects and checks them. Settings goes up to {MAX_HELPERS}.</li>}
-      {better && <li>If they get stuck or work for more than 10 minutes without a result, <b>{better.id} takes over</b>, because it was right more often in tests.</li>}
+      {better && <li>If they get stuck or work for more than 10 minutes without getting any further, <b>{better.id} takes over</b>, because it was right more often in tests.</li>}
       <li><b>Files, commands and web research</b>{isLight ? ' for short goals in small folders.' : ', also for hours.'}</li>
       {!isLight && <li>{!status.hasBrowser ? <Unavailable reason={NO_BROWSER}><b>Clicking and typing on websites</b></Unavailable> : <><b>Clicking and typing on websites</b> in a Chrome window that you can watch.</>}</li>}
       {!isLight && <li>
@@ -76,7 +76,6 @@ const IDEAS: { title: string; detail: string; goal: string; needsBrowser?: true 
   { title: 'Fix a project', detail: 'Find the problem and repair it', goal: 'Find out why the tests in this folder fail, and fix the code until they pass.' },
   { title: 'Research a topic', detail: 'Compare sources, get a report', goal: 'Research the following and write a report with sources to report.md: ' },
   { title: 'Use a website', detail: 'Click and type in a browser window', goal: 'Open this website in the browser and ', needsBrowser: true },
-  { title: 'Crypto terminal', detail: 'A program with live prices', goal: 'Build a terminal program in this folder that shows live crypto prices for BTC, ETH and SOL and refreshes every 10 seconds.' },
 ];
 
 /** Says in a few words what the agents may do without asking. */
@@ -103,6 +102,7 @@ interface Props {
 
 /** Takes a new goal. The first time with an explanation, and later with the usual greeting. */
 export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onSettings, onAgents, onSkills, onError }: Props) {
+  const takeVoiceWish = useContext(VoiceWishes);
   const [goal, setGoal] = useState('');
   const [folder, setFolder] = useState(status.defaultFolder);
   const [check, setCheck] = useState('');
@@ -124,6 +124,10 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
   const mustLoad = model !== undefined && !(isLoaded && status.model.id === model.id);
   /** A folder that the goal names is found on the way. The agents go there, and show that they did. */
   const start = (text: string) => {
+    if (takeVoiceWish(text)) {
+      setGoal('');
+      return;
+    }
     setBusy(true);
     api.startAgents({ goal: text, folder, check, id, attachments: files }).then((chat) => onStarted(chat.id), onError).finally(() => setBusy(false));
   };
@@ -135,7 +139,6 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
     const text = goal.trim() ? `${goal.trimEnd()} ${said}` : said;
     setGoal(text);
     onSpoken();
-    markSpoken();
     if (isReady && !isBusy) start(text);
   };
   return (
