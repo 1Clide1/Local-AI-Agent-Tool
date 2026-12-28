@@ -27,6 +27,8 @@ const WORK_GB = 2.5;
 const GOOD_VERSION = /[-_.]Q(?:[4-6]_K(?:_[MSL])?|8_0)\.gguf$/i;
 /** A complete model of this type in half precision. Half of this is something else, and twice as much is the same with no visible gain. */
 const WHOLE_SDXL = { least: 6e9, most: 7.5e9 };
+/** The same with everything in one quantized file. Smaller ones lack the parts that read the description. */
+const WHOLE_SDXL_GGUF = { least: 3.6e9, most: 4.8e9 };
 /** Only a part of a model, made for phones, or used in another way. */
 const UNWANTED = /text[-_]?encoder|adreno|\bios\b|controlnet|inpaint|refiner|lora|v-?pred/i;
 /** These want other numbers of steps, and each a different one. */
@@ -57,7 +59,8 @@ export function recipeOf({ id, original = '', parameters, topics }: Pick<HubMode
 export function bestFile(recipe: Recipe, files: HubFile[], gpuGb: number): HubFile | undefined {
   const safe = files.filter(({ path: name }) => !UNWANTED.test(name));
   if (recipe === 'sdxl') {
-    return safe.find(({ path: name, bytes }) => !name.includes('/') && name.endsWith('.safetensors') && !DISTILLED.test(name) && bytes >= WHOLE_SDXL.least && bytes <= WHOLE_SDXL.most);
+    return safe.find(({ path: name, bytes }) => !name.includes('/') && name.endsWith('.safetensors') && !DISTILLED.test(name) && bytes >= WHOLE_SDXL.least && bytes <= WHOLE_SDXL.most)
+      ?? safe.find(({ path: name, bytes }) => !name.includes('/') && /[-_.]Q8_0\.gguf$/i.test(name) && !DISTILLED.test(name) && bytes >= WHOLE_SDXL_GGUF.least && bytes <= WHOLE_SDXL_GGUF.most);
   }
   return safe.filter(({ path: name, bytes }) => GOOD_VERSION.test(name) && bytes / GIB <= gpuGb - WORK_GB).sort((a, b) => b.bytes - a.bytes)[0];
 }
