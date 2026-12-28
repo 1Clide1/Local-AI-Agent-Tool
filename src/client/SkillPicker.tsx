@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { SKILL_KINDS, type SkillKind } from '../shared/skillKind.js';
 import type { Settings, Skill, SkillSource } from '../shared/types.js';
 import { Icon } from './ui/Icon.js';
-import { Button, Check, Input } from './ui/index.js';
+import { Button, Switch, Input } from './ui/index.js';
 import { api } from './api.js';
 
 interface Props {
@@ -68,7 +68,7 @@ export function SkillPicker({ skills, kinds, onChange, onError }: Props) {
           {fitting.map((skill) => (
             <li key={skill.id}>
               <label className="skill">
-                <Check type="checkbox" checked={isOn(skill)} onChange={(e) => toggle(skill, e.target.checked)} />
+                <Switch checked={isOn(skill)} onChange={(e) => toggle(skill, e.target.checked)} />
                 <span>{skill.name} <span className="small muted">{skill.description.slice(0, 140)}</span></span>
               </label>
             </li>
