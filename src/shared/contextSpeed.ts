@@ -2,9 +2,9 @@ import { compactAtPercent } from './types.js';
 
 type Measurement = [contextTokens: number, speed: number];
 
-/** Tokens per second that models write at each context size. Measured on an RTX 3070 (8 GB) with 32 GB of RAM. */
+/** Tokens per second that models write at each context size. Measured on an RTX 3070 (8 GB) with 32 GB of RAM. Qwen 4 next to an open Chrome, for code, with 5 GB of RAM still free. */
 const MEASURED: [model: RegExp, speeds: Measurement[]][] = [
-  [/^Qwen4-35B-A3B/i, [[32768, 55.9], [65536, 54.9], [131072, 48.4], [163840, 43.8], [196608, 37.7], [262144, 18.5]]],
+  [/^Qwen4-35B-A3B/i, [[32768, 40.3], [65536, 35.7], [114688, 31.8], [131072, 31.9], [196608, 27], [262144, 22.4]]],
   [/gemma-4-E4B/i, [[32768, 80.2], [65536, 81.3], [98304, 81], [131072, 80.7]]],
   [/^Qwen2\.5-Coder-7B/i, [[32768, 74.2]]],
 ];
