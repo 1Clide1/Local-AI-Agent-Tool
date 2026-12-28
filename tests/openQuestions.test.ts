@@ -60,3 +60,17 @@ test('a question of the agent takes any words', async () => {
   assert.deepEqual(await asked, { text: 'green, like the sea' });
   assert.deepEqual(await run.askFreely('Which colour?', '', [{ value: '0', label: 'Blue' }], 5), {}); // nobody answered
 });
+
+test('an open question can be looked up to explain it, and stays open', async () => {
+  const run = new Run(() => undefined);
+  const answer = run.ask('Run a command?', 'command: pip install yt-dlp', [{ value: 'allow', label: 'Allow once' }, { value: 'deny', label: 'Deny' }], 'This installs programs.');
+  const open = run.openPrompt();
+  assert.equal(open?.body, 'command: pip install yt-dlp');
+  assert.equal(run.openPrompt(open.id)?.title, 'Run a command?');
+  // Asking back is no answer.
+  assert.equal(run.hear('what does this command do?'), undefined);
+  assert.ok(run.openPrompt());
+  run.answer(open.id, ['deny']);
+  assert.equal(await answer, 'deny');
+  assert.equal(run.openPrompt(), undefined);
+});
