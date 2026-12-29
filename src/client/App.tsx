@@ -37,7 +37,7 @@ import { Message } from './Message.js';
 import { ModelPicker } from './ModelPicker.js';
 import { savePlace, takePlace, type Place } from './place.js';
 import { Prompt } from './Prompt.js';
-import { Sidebar, type View } from './Sidebar.js';
+import { Sidebar, type View, type SidebarCalls } from './Sidebar.js';
 import { Splash } from './Splash.js';
 import { CursorTrail } from './CursorTrail.js';
 import { applyDesign, applyTerminal, applyTheme } from './theme.js';
@@ -49,6 +49,9 @@ import type { Waiting } from './queue.js';
 import { endedEarly, isUnfinished } from '../shared/goOn.js';
 import { Interrupted } from './Interrupted.js';
 import { LastUpdated } from './LastUpdated.js';
+import { MessageList } from './MessageList.js';
+import { useStable } from './useStable.js';
+import { readDraft, setDraft, useHasDraft } from './draft.js';
 import { hideKeys } from '../shared/keys.js';
 import { useAttention } from './useAttention.js';
 import { questionAloud } from '../shared/warning.js';
@@ -98,7 +101,7 @@ export function App() {
   const [hasSpoken, setSpoken] = useState(false);
   /** Folder picked before the first message of a new chat. */
   const [nextFolder, setNextFolder] = useState<string>();
-  const [draft, setDraft] = useState('');
+  const hasDraft = useHasDraft();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busyChat, setBusyChat] = useState<string>();
   /** The answer being streamed. Kept apart from `chat`, which can be switched or reloaded meanwhile. */
@@ -320,7 +323,7 @@ export function App() {
     return true;
   };
 
-  const send = async (message = draft, isSpoken = false) => {
+  const send = async (message = readDraft(), isSpoken = false) => {
     // A question about the open question is answered there, and it stays open.
     if (prompt && busyChat === chat?.id && prompt.options.length > 0 && !prompt.takesText && asksBack(message)) {
       setAsked({ id: prompt.id, text: message });
@@ -514,10 +517,21 @@ export function App() {
   /** Another device sent a message that is being answered now. */
   const elsewhere = status?.answering !== undefined && !busyChat ? status.answering : undefined;
   const queue = useQueue({ status, isBusy: !!busyChat || !!status?.mission || !!elsewhere || status?.modelTest?.isRunning === true, onSend: (message) => void answerNext(message) });
-  const notes: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
-  for (const c of chats) if (c.missionState) notes[c.id] = `${status?.mission === c.id ? (status.missionAsks ? 'Asks you' : 'Working') : MISSION_NOTES[c.missionState]} ·`;
-  if (elsewhere) notes[elsewhere] = 'Working ·';
-  if (busyChat) notes[busyChat] = prompt ? 'Asks you ·' : 'Working ·';
+  const asksNow = !!prompt;
+  const working = status?.mission;
+  const missionAsks = status?.missionAsks;
+  const notes = useMemo(() => {
+    const all: Record<string, string> = Object.fromEntries(queue.waiting.map((m) => [m.chatId, 'Waiting ·']));
+    for (const c of chats) if (c.missionState) all[c.id] = `${working === c.id ? (missionAsks ? 'Asks you' : 'Working') : MISSION_NOTES[c.missionState]} ·`;
+    if (elsewhere) all[elsewhere] = 'Working ·';
+    if (busyChat) all[busyChat] = asksNow ? 'Asks you ·' : 'Working ·';
+    return all;
+  }, [queue.waiting, chats, working, missionAsks, elsewhere, busyChat, asksNow]);
+  /** The list on the left: chats or goals. A new chat already shows what waits in it. */
+  const listed = useMemo(
+    () => chats.filter((c) => (c.missionState !== undefined) === (view === 'agents')).map((c) => (c.title === 'New chat' ? { ...c, title: queue.waiting.find((m) => m.chatId === c.id)?.text ?? c.title } : c)),
+    [chats, view, queue.waiting],
+  );
   // A chat that is answered for another device grows here too.
   const isWatching = elsewhere !== undefined && elsewhere === openId;
   useEffect(() => {
@@ -530,6 +544,33 @@ export function App() {
     };
   }, [isWatching, openId, update]);
 
+  const sideCalls = useStable<SidebarCalls>({
+    onView: (next) => {
+      setMenuOpen(false);
+      setError('');
+      setView(next);
+    },
+    onNewChat: () => {
+      setMenuOpen(false);
+      if (view === 'agents') setMissionId(undefined);
+      else newChat();
+    },
+    onOpenChat: (id) => {
+      setMenuOpen(false);
+      if (view === 'agents') setMissionId(id);
+      else void open(id);
+    },
+    onRemoveChat: (id) => void remove(id),
+    onRenameChat: (id, title) => {
+      api.renameChat(id, title).then(() => {
+        update(id, (c) => ({ ...c, title }));
+        void refreshChats();
+      }, report);
+    },
+    onPinChat: (id, isPinned) => void api.pinChat(id, isPinned).then(refreshChats).catch(report),
+    onBinEmptied: () => setBinVersion((v) => v + 1),
+    onError: report,
+  });
   const missionChanged = useCallback(() => {
     void refreshChats();
     api.status().then(setStatus, () => undefined);
@@ -551,44 +592,20 @@ export function App() {
     <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
     {status && status.chatInstalled && status.settings.seenVersion !== status.version && <WhatsNew version={status.version} onClose={() => changeSettings({ seenVersion: status.version })} onError={report} />}
     {hasSpoken && status && !status.settings.speaker.isAsked && <VoiceOffer status={status} onAnswered={changeSettings} onError={report} />}
-    {canOffer && status && !(hasSpoken && !status.settings.speaker.isAsked) && !busyChat && !draft && (deviceName() ? <PhoneOffer /> : isOnThisComputer() && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />)}
-    {canOffer && isOnThisComputer() && status?.settings.desktopAsked && !status.settings.phoneAsked && !busyChat && !draft && !(hasSpoken && !status.settings.speaker.isAsked) && (
+    {canOffer && status && !(hasSpoken && !status.settings.speaker.isAsked) && !busyChat && !hasDraft && (deviceName() ? <PhoneOffer /> : isOnThisComputer() && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />)}
+    {canOffer && isOnThisComputer() && status?.settings.desktopAsked && !status.settings.phoneAsked && !busyChat && !hasDraft && !(hasSpoken && !status.settings.speaker.isAsked) && (
       <Suspense fallback={null}><PhoneDialog onError={report} onClose={() => changeSettings({ phoneAsked: true })} /></Suspense>
     )}
     <div className={isMenuOpen ? 'shell menu-open' : 'shell'}>
       <Button className="shade" aria-label="Close the menu" tabIndex={-1} onClick={() => setMenuOpen(false)} />
       <Sidebar
         status={status}
-        chats={chats.filter((c) => (c.missionState !== undefined) === (view === 'agents')).map((c) => (c.title === 'New chat' ? { ...c, title: queue.waiting.find((m) => m.chatId === c.id)?.text ?? c.title } : c))}
+        chats={listed}
         view={view}
         openChat={view === 'agents' ? missionId : chat?.id}
         contextUsed={view === 'agents' ? (missionId ? missionUsage : 0) : (chat?.contextUsed ?? 0)}
         notes={notes}
-        onView={(next) => {
-          setMenuOpen(false);
-          setError('');
-          setView(next);
-        }}
-        onNewChat={() => {
-          setMenuOpen(false);
-          if (view === 'agents') setMissionId(undefined);
-          else newChat();
-        }}
-        onOpenChat={(id) => {
-          setMenuOpen(false);
-          if (view === 'agents') setMissionId(id);
-          else void open(id);
-        }}
-        onRemoveChat={(id) => void remove(id)}
-        onRenameChat={(id, title) => {
-          api.renameChat(id, title).then(() => {
-            update(id, (c) => ({ ...c, title }));
-            void refreshChats();
-          }, report);
-        }}
-        onPinChat={(id, isPinned) => void api.pinChat(id, isPinned).then(refreshChats).catch(report)}
-        onBinEmptied={() => setBinVersion((v) => v + 1)}
-        onError={report}
+        {...sideCalls}
       />
 
       <main className="main" data-mode={view === 'chat' ? media : undefined}>
@@ -684,9 +701,7 @@ export function App() {
             }}
           >
             <div ref={followEnd}>
-              {chat.messages.map((m, i) => (
-                <Message key={i} message={m} chatId={chat.id} isDone onSave={saveCreation} onMute={copyWithoutSound} />
-              ))}
+              <MessageList key={chat.id} messages={chat.messages} chatId={chat.id} onSave={saveCreation} onMute={copyWithoutSound} />
               {busyChat === chat.id && live && <Message message={live} chatId={chat.id} />}
               {isWatching && <Loader words={WORKING_WORDS} label="Working for another device" />}
               {busyChat === chat.id && !prompt && (
@@ -729,11 +744,9 @@ export function App() {
           <Composer
             status={status}
             media={media}
-            draft={draft}
             attachments={attachments}
             isAnswering={!!chat && busyChat === chat.id}
             isBusy={!!busyChat || !!status?.mission}
-            onDraft={setDraft}
             onAttachments={setAttachments}
             onSkills={(skills) => changeSettings({ skills })}
             onUpload={(files) => void upload(files)}
