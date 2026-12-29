@@ -75,8 +75,8 @@ export interface Settings {
     interpret: boolean;
     /** Ask for reference pictures first. */
     askReference: boolean;
-    /** The app's own model finishes what a picture model from Hugging Face began. */
-    finish: boolean;
+    /** Ask before every picture which of the installed models make it, one after the other. */
+    askModels: boolean;
   };
   /** Shape and length of pictures and videos. */
   media: MediaSettings;
@@ -421,7 +421,7 @@ export type MessagePart =
   | { type: 'tool'; call: ToolCall }
   /** `saved` is missing until the user has answered whether to save it. */
   /** `source` is the address of the web page if this is a screenshot. `isBlurred` hides it until the user clicks on it. */
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; saved?: boolean; isGood?: boolean }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; /** The models that made it, in their order. */ madeBy?: string[]; saved?: boolean; isGood?: boolean }
   | { type: 'helper'; helper: Helper }
   | { type: 'market'; chart: MarketChart }
   /** What the user said while the agents worked. */
@@ -494,6 +494,10 @@ export interface UserPrompt {
   options: PromptOption[];
   /** The user may tick several options. */
   multiple?: boolean;
+  /** Ticked from the start. */
+  ticked?: string[];
+  /** The order of the ticks matters, so the window numbers them. */
+  isOrdered?: boolean;
   /** Any words are an answer too, typed or said. */
   takesText?: boolean;
 }
@@ -516,7 +520,7 @@ export type RunEvent =
   /** The user picked another voice for spoken answers. */
   | { type: 'voice'; voice: VoiceKind }
   | { type: 'notice'; text: string; details?: string }
-  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean }
+  | { type: 'media'; kind: MediaKind; name: string; prompt: string; hasSound?: boolean; source?: string; isBlurred?: boolean; madeBy?: string[] }
   /** What is happening right now. Not kept in the chat. */
   | { type: 'progress'; text: string; share?: number }
   /** Loading, checking and so on. What follows from other events is worked out by the app. */
