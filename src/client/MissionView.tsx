@@ -1,3 +1,4 @@
+import { LastUpdated } from './LastUpdated.js';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { isLowSpec } from '../shared/lowSpec.js';
 import type { Mission, MissionState } from '../shared/agents.js';
@@ -252,6 +253,7 @@ export function MissionView({ id, status, onSpoken, isModelReady, isModelBusy, o
               {mission.next && mission.next.length > 0 && <div className="ideas">{mission.next.map((idea) => <Button key={idea} variant="outline" className="small" onClick={() => (mission.state === 'done' ? setText(idea) : goOn(idea))}>{idea}</Button>)}</div>}
             </div>
           )}
+          {!isWorking && <LastUpdated time={chat.updatedAt} />}
         </div>
       </div>
       <SilentHint isReadAloud={isReadAloud} />
