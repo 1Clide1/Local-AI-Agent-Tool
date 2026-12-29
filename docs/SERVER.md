@@ -107,6 +107,8 @@ npm run service
 Linux gets a service of your own user, and Windows a task that runs when you sign in. `npm run service -- --print` only shows what it would set up, and
 `npm run service -- --remove` takes it away.
 
+Agents that worked when the app or the server stopped go on by themselves as soon as the app runs again. Closing the browser does not stop them at all.
+
 ## Docker
 
 You need [Docker](https://docs.docker.com/engine/install/) with Compose on a Linux server, and a Tailscale account with
