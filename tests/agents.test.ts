@@ -447,3 +447,22 @@ test('agents that keep asking for what the user refused are stopped, and the use
   for (let i = 0; i < 3; i++) await lead('rm notes.txt');
   assert.deepEqual([isTold, round.abort.signal.aborted, main.abort.signal.aborted], [true, true, false]);
 });
+
+test('an undo point can still be saved after one was cut off by a crash', async () => {
+  const base = await mkdtemp(path.join(os.tmpdir(), 'undo-lock-'));
+  const folder = path.join(base, 'project');
+  try {
+    await mkdir(path.join(folder, 'node_modules'), { recursive: true });
+    await writeFile(path.join(folder, 'a.txt'), 'one');
+    await writeFile(path.join(folder, 'node_modules', 'big.js'), 'x');
+    assert.equal(await new UndoPoints('m', folder, base).save('First'), true);
+    await writeFile(path.join(base, 'm', 'index.lock'), '');
+    await writeFile(path.join(folder, 'a.txt'), 'two');
+    const again = new UndoPoints('m', folder, base);
+    assert.equal(await again.save('Second'), true);
+    const [, first] = await again.list();
+    assert.deepEqual(await again.changedSince(first?.id ?? ''), ['a.txt']);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
