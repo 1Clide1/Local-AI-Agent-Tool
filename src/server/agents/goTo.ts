@@ -26,7 +26,8 @@ export const isWorkplace = (folder: string): boolean => !isProtectedPlace(folder
 /** The text holds no other task than going somewhere and saying what is there. */
 function isOnlyGoing(text: string, folder?: string): boolean {
   // A written path ends where the folder does. What comes after it is more to do.
-  const at = folder === undefined ? -1 : text.replaceAll('/', '\\').toLowerCase().indexOf(folder.toLowerCase());
+  const plain = (written: string) => written.replaceAll('/', '\\').toLowerCase();
+  const at = folder === undefined ? -1 : plain(text).indexOf(plain(folder));
   const named = at < 0 || folder === undefined ? text.replace(WHOLE_PATH, 'there ') : `${text.slice(0, at)}there${text.slice(at + folder.length)}`;
   const rest = named.replace(POLITE, '');
   if (rest.trim() === 'there') return true;
