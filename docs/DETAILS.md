@@ -19,7 +19,7 @@ of the graphics card left free:
 | 256K | 22 | 14 to 18 | 480 |
 
 Text is written more slowly than code, because its next words are harder to guess (see below). With 25 GB of free RAM before the start, 112K reaches
-25 for text and 43 for code. 112K is the default, because long coding sessions fit into it and larger sizes only get slower.
+30 for text and 48 for code, and 34 and 56 with "Limit power usage" turned off. 112K is the default, because long coding sessions fit into it and larger sizes only get slower.
 
 **What makes it fast**
 
@@ -29,8 +29,8 @@ Text is written more slowly than code, because its next words are harder to gues
 
   | Free RAM before the start | How the model is held | Writes |
   | --- | --- | --- |
-  | 23.7 GB and more | 2 layers only on the graphics card, the rest locked in RAM, the most used parts also on the card | 25 to 43 tokens per second |
-  | 22.2 to 23.7 GB, such as with Chrome open | 3 or 4 layers only on the graphics card, the rest locked in RAM | 16 to 33 |
+  | 24.6 GB and more | all of it locked in RAM, the most used parts also on the graphics card | 30 to 49 tokens per second |
+  | 22.2 to 24.6 GB, such as with Chrome open | 1 to 4 layers only on the graphics card, the rest locked in RAM | 25 to 48 with one layer there, 16 to 33 with four |
   | less | in the file cache of Windows, with the rest on the SSD | 9 to 27 |
 
   It counts 1 GB more than the model needs, because agents start programs of their own while they work. Once other programs have closed again, the model
