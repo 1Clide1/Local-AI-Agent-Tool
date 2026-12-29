@@ -32,7 +32,10 @@ const memory = new Memory(MEMORY_FILE);
 const engines = new Engines(llama, new MediaServer(), installedModels, loadSettings, helperLlama);
 const login = new Login(LOGIN_FILE);
 const wifi = new Wifi({ port: APP_PORT, isAllowed: () => loadSettings().wifi });
-const app = createApp({ wifi, chats, library, llama, engines, login, memory, helperLlama, shutDown: () => void shutdown() });
+/** Another copy may run already. Then this one must not touch its work. */
+let beReady: () => void = () => undefined;
+const whenReady = new Promise<void>((resolve) => (beReady = resolve));
+const app = createApp({ whenReady, wifi, chats, library, llama, engines, login, memory, helperLlama, shutDown: () => void shutdown() });
 
 /** Chats that were in the recycle bin for too long, with their files. */
 async function emptyRecycleBin(): Promise<void> {
@@ -73,6 +76,7 @@ server.listen(APP_PORT, '127.0.0.1', () => {
     else if (wifi.problem) console.log(wifi.problem);
   });
   writeFileSync(ADDRESS_FILE, url);
+  beReady();
   if (!isOn(process.env.NO_OPEN)) showApp(url);
   // Set by the start button and the desktop shortcut, so that one click makes everything ready.
   if (isOn(process.env.LOAD_MODEL)) engines.switchTo('chat').catch((error: unknown) => console.error(`Could not load the last model: ${errorText(error)}`));
