@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { z } from 'zod';
 import { LEAST_HELPER, type Helper } from '../../shared/agents.js';
-import { freeLimit } from '../../shared/load.js';
+import { ramToLeave } from '../../shared/load.js';
 import { CONTEXT, type RunEvent } from '../../shared/types.js';
 import { textOf } from '../../shared/textOf.js';
 import { errorText } from '../../shared/errors.js';
+import { loadSettings } from '../config.js';
 import { agentOptions, ask, type Dependencies, relay } from '../agent/agent.js';
 import { PREFIX } from '../agent/moreTools.js';
 import type { Run } from '../agent/run.js';
@@ -40,8 +41,8 @@ export function takeTurns(limit: number): <T>(task: () => Promise<T>) => Promise
 }
 
 const RAM_LOOK_MS = 2_000;
-const LIMIT_GB = freeLimit(os.totalmem() / 1024 ** 3);
-const hasFreeRam = (): boolean => os.freemem() / 1024 ** 3 >= LIMIT_GB;
+const limitGb = (): number => ramToLeave(os.totalmem() / 1024 ** 3, loadSettings().limitsPower);
+const hasFreeRam = (): boolean => os.freemem() / 1024 ** 3 >= limitGb();
 
 export interface Team {
   chatId: string;
@@ -228,7 +229,7 @@ export class TeamLead {
     // Everybody looks at a different moment, so without a line the last one could overtake the others.
     const mayStart = () => this.ramLine[0] === helper && (working() === 0 || (this.hasRoom() && hasSpace()));
     const isOver = () => isStopped() || this.team.run.abort.signal.aborted;
-    if (!mayStart() && !this.hasRoom() && !this.toldAboutRam) this.team.run.emit({ type: 'notice', text: `Less than ${LIMIT_GB} GB of RAM are free, so fewer sub-agents work at the same time. Closing other programs helps.` });
+    if (!mayStart() && !this.hasRoom() && !this.toldAboutRam) this.team.run.emit({ type: 'notice', text: `Less than ${limitGb()} GB of RAM are free, so fewer sub-agents work at the same time. Closing other programs helps.` });
     if (!this.hasRoom()) this.toldAboutRam = true;
     while (!mayStart() && !isOver()) await new Promise((resolve) => setTimeout(resolve, this.lookMs));
     this.ramLine.splice(this.ramLine.indexOf(helper), 1);
