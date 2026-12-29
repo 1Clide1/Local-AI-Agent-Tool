@@ -21,6 +21,9 @@ import { Missions } from './agents/missions.js';
 import { MAX_HELPERS, agentModel, betterModel, otherModel, type Mission, canRunAgent } from '../shared/agents.js';
 import { provenText } from '../shared/reliability.js';
 import { proofOf } from './agents/goTo.js';
+import { analytics } from './analytics.js';
+import { RequestRecorder } from './requestRecorder.js';
+import { addAnalyticsRoutes } from './routes/analyticsRoutes.js';
 import { statistics } from './statistics.js';
 import { KEY_NOTE, hasHiddenKey } from '../shared/keys.js';
 import { keyRing } from './keys.js';
@@ -127,7 +130,7 @@ const settingsSchema = z.object({
   lowSpec: z.enum(['auto', 'on', 'off']),
   browserLinks: z.enum(['ask', 'on', 'off']),
   phoneAsked: z.boolean(),
-  speedWish: z.union([z.literal(0), z.literal(50), z.literal(80), z.literal(100), z.literal(150)]),
+  limitsPower: z.boolean(),
   cursorEffects: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
   pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), finish: z.boolean().default(false) }),
@@ -169,6 +172,12 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   const bell = new Bell(() => push.wake());
   const log = new ActionLog(actionLog);
   const turns = new TurnWatch();
+  const recorder = new RequestRecorder(analytics, () => llama.model?.id, async () => {
+    const [gpu, ram] = [await readGpu(), readRam()];
+    return { ...(gpu ? { cardMemory: (100 * gpu.usedMb) / gpu.totalMb, cardBusy: gpu.utilization } : {}), ram: (100 * ram.usedGb) / ram.totalGb, processor: readCpu().utilization };
+  });
+  llama.onLoaded = (load) => analytics.addLoad(load);
+  llama.onSpeed = (tokensPerSecond) => recorder.hearSpeed(tokensPerSecond);
   const missions = new Missions({
     // What the app knows about the user would help one model more than another in a test.
     deps: () => ({ llama, ...(helperLlama?.state === 'ready' ? { helperLlama } : {}), library, chats, memory, settings: { ...loadSettings(), ...(modelTest.isRunning ? { memory: false } : {}) } }),
@@ -197,9 +206,15 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     onStart: (chat, run) => {
       active = { chat, run };
       turns.begin('agents', chat.id);
+      // The test of a model is no work of the user.
+      if (!chat.mission?.isTest) recorder.begin('agents');
     },
-    onEvent: (event) => turns.see(event),
+    onEvent: (event) => {
+      turns.see(event);
+      recorder.see(event);
+    },
     onEnd: (wasStopped) => {
+      recorder.end(wasStopped);
       active = undefined;
       turns.end(wasStopped);
       if (!modelTest.isRunning) void (wasStopped ? line.pauseAll() : line.next());
@@ -450,6 +465,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     shutDown();
   });
   addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined });
+  addAnalyticsRoutes(app, { analytics, memory });
   addModelRoutes(app, { engines, listModels, forgetModels: () => (modelScan = undefined), startModel });
   addSkillRoutes(app);
   addRecycleBinRoutes(app, chats, (chat) => {
@@ -716,6 +732,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         void chats.save(chat).catch(() => undefined);
       }
       turns.see(event);
+      recorder.see(event);
       applyEvent(reply, event);
       if (event.type === 'usage') chat.contextUsed = event.contextUsed;
       if (event.type === 'prompt') {
@@ -728,6 +745,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     });
     active = { chat, run };
     turns.begin('chat', chat.id);
+    recorder.begin('chat');
     res.on('close', () => run.abort.abort());
     res.setHeader('Content-Type', 'application/x-ndjson');
     res.flushHeaders();
@@ -842,6 +860,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       } finally {
         active = undefined;
         turns.end(run.abort.signal.aborted);
+        recorder.end(run.abort.signal.aborted);
         void line.next();
         run.emit({ type: 'done' });
         finished = true;
