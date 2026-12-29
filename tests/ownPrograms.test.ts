@@ -87,10 +87,13 @@ test('finds tests that never ended, and never those that the user runs', () => {
     // Left behind: its shell is gone.
     ['20', program('19', 200, 'node "C:\\work\\todo\\node_modules\\tsx\\cli.mjs" --test tests/*.test.ts')],
     ['21', program('20', 201, 'node.exe --require C:\\work\\todo\\node_modules\\tsx\\a.cjs --test tests/*.test.ts')],
+    ['22', program('18', 205, '"C:\\Program Files\\Git\\bin\\bash.exe" -c "cd C:/work/todo && timeout 60 node tests/todo.test.ts"')],
+    // An editor with a test in it.
+    ['23', program('17', 206, '"C:\\Program Files\\Notepad++\\notepad++.exe" C:\\work\\todo\\tests\\todo.test.ts')],
     // The user runs the same tests in a terminal.
     ['30', program('4', 50, 'powershell.exe')], ['31', program('30', 210, 'node C:\\work\\todo\\node_modules\\tsx\\cli.mjs --test')], ['4', program('3', 10, 'explorer.exe')],
     // Another project, a server, and one from before the work.
     ['40', program('39', 220, 'node C:\\work\\other\\cli.mjs --test')], ['41', program('38', 220, 'node C:\\work\\todo\\dist\\server.js')], ['42', program('37', 90, 'node C:\\work\\todo\\cli.mjs --test')],
   ]);
-  assert.deepEqual(hangingTests(all, process.platform === 'win32' ? 'C:\\work\\todo' : 'c:/work/todo', 100), process.platform === 'win32' ? ['20'] : []);
+  assert.deepEqual(hangingTests(all, process.platform === 'win32' ? 'C:\\work\\todo' : 'c:/work/todo', 100), process.platform === 'win32' ? ['20', '22'] : []);
 });
