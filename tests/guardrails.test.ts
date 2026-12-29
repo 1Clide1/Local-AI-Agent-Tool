@@ -3,7 +3,7 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { judgeCommand, isOrdinaryOutside, isProtectedPlace } from '../src/server/agent/guardrails.js';
+import { judgeCommand, isOrdinaryOutside, isProtectedPlace, runsHarmfulScript } from '../src/server/agent/guardrails.js';
 import { askForPermission } from '../src/server/agent/permissions.js';
 import { Run } from '../src/server/agent/run.js';
 import { TimedPass } from '../src/server/agent/timedPass.js';
@@ -153,4 +153,18 @@ test('a tag of a page inside quotes is no file that gets overwritten', () => {
     "echo a # it's\n> old.txt # '", 'echo "$(echo a > old.txt)"', 'source <(echo "echo a > old.txt")', 'eval $(echo "echo a > old.txt")', "echo $'it\\'s' > old.txt # '", "cat <<EOF\nit's\nEOF\necho a > old.txt # '",
   ];
   for (const command of writes) assert.equal(judgeCommand(command).kind, 'risky', command);
+});
+
+test('a function called shutdown is no command that turns off the computer', async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'script-'));
+  const isHarmful = async (code: string) => {
+    await writeFile(path.join(folder, 'server.js'), code);
+    return runsHarmfulScript(folder, 'node server.js');
+  };
+  try {
+    assert.equal(await isHarmful("const shutdown = async () => { await db.disconnect(); process.exit(0); };\nprocess.on('SIGINT', shutdown);"), false);
+    for (const code of ["execSync('shutdown /s /t 0')", "exec(`shutdown -h now`)", "spawn('shutdown', ['/r'])", 'exec("sudo shutdown now")', "fs.rmSync('data')"]) assert.equal(await isHarmful(code), true, code);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
