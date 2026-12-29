@@ -64,3 +64,9 @@ test('a broken file does not stop the app', (t) => {
   assert.deepEqual(statistics.all(), []);
   assert.ok(existsSync(path.join(folder, 'statistics.db')));
 });
+
+test('a model that was downloaded once stays known', () => {
+  statistics.addDownload({ repo: 'me/Small-GGUF', file: 'old.gguf', bytes: 1 });
+  statistics.addDownload({ repo: 'me/Small-GGUF', file: 'new.gguf', bytes: 2 });
+  assert.deepEqual(statistics.downloads(), [{ repo: 'me/Small-GGUF', file: 'new.gguf', bytes: 2 }]);
+});
