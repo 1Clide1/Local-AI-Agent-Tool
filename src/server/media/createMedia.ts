@@ -5,7 +5,7 @@ import type { ChatMessage, PromptOption, Settings } from '../../shared/types.js'
 import type { Run } from '../agent/run.js';
 import { UPLOADS_DIR } from '../config.js';
 import type { Engines } from '../engines.js';
-import { familyOf, firstPictureSize, isMature, isModelInstalled, kindOf, nameOf, startSeconds, usualModel, type MediaModel } from './mediaModels.js';
+import { familyOf, firstPictureSize, isMature, isModelInstalled, kindOf, nameOf, startSeconds, usualModel, type MediaModel, type PictureModel } from './mediaModels.js';
 import { addPreview, addSilentCopy } from './creations.js';
 import { keepAlive } from './alive.js';
 import { filesInText, isHelp, readHelp, withoutPaths } from './helpFiles.js';
@@ -57,8 +57,8 @@ export interface Assistant {
   picked?: MediaModel;
   /** The shape that videos get. */
   shape?: MediaSettings['video']['shape'];
-  /** Lets the app's own model finish the picture that a model from Hugging Face began. */
-  finishes?: boolean;
+  /** The installed picture models. With more than one, the user ticks the ones that work on the picture. */
+  models?: PictureModel[];
   /** The skill for pictures or videos that fits a wish. */
   guideFor?: (kind: MediaKind, wish: string) => { name: string; text: string } | undefined;
 }
@@ -135,6 +135,19 @@ async function understand(kind: MediaKind, wish: string, references: Buffer[], r
     await interpreter.release();
   }
 }
+/** Which models make a picture, in the order in which they work. Empty if there is no choice, and undefined if the user cancelled. */
+async function chooseModels(wish: string, references: number, run: Run, { models = [], picked }: Assistant): Promise<MediaModel[] | undefined> {
+  // A photo can show a real person, so no model for sexual content ever gets one. Only one model can put several photos together.
+  const possible = references > 1 ? [] : models.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults);
+  if (possible.length < 2) return [];
+  const usual = references > 0 ? 'reference' : picked ?? usualModel('image');
+  const first = possible.find(({ id }) => id === usual) ?? possible.find(({ isMature: isForAdults }) => !isForAdults) ?? possible[0];
+  const chosen = await run.askMany('Which models should make this picture?', `${wish}\n\nTick one, or several to combine them. They work in the order in which you tick them, and each one goes on with the picture of the one before. You get a picture from every step. Each more model takes about half a minute longer.`,
+    possible.map(({ id, name, detail, isMature: isForAdults }) => ({ value: id, label: isForAdults ? `${name} (18+)` : name, detail })), { ...(first ? { ticked: [first.id] } : {}), isOrdered: true });
+  if (!chosen || chosen.length === 0) return undefined;
+  return chosen.flatMap((value) => possible.filter(({ id }) => id === value).map(({ id }) => id));
+}
+
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
 export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>, { kind, prompt: said }: MediaOrder, chatId: string, run: Run, saving: Blur, assistant: Assistant = {}): Promise<void> {
   const references = await findReferences(kind, assistant.said ?? said, chatId, run, assistant);
@@ -143,6 +156,12 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     run.emit({ type: 'notice', text: 'Nothing was made.' });
     return;
   }
+  const chosen = kind === 'image' ? await chooseModels(wish, references.length, run, assistant) : [];
+  if (!chosen) {
+    run.emit({ type: 'notice', text: 'Nothing was made.' });
+    return;
+  }
+  const [starts, ...others] = chosen;
   // Looked at before anything reads the wish, and again once it was turned into a longer description.
   // A model from Hugging Face makes what its family can make, so there is nothing to ask.
   const own = assistant.picked?.startsWith('hub:') && kindOf(familyOf(assistant.picked)) === kind ? assistant.picked : undefined;
@@ -150,10 +169,10 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   // A model that the user added and picked wins. Otherwise pictures go to the one that is made for changing them.
   // The others can only start from one picture.
   const isSpecial = references.length > 0 && (!own || references.length > 1) && isModelInstalled('reference');
-  let model: MediaModel = kind === 'image' && isSpecial ? 'reference' : own ?? usual ?? 'image';
-  if (kind === 'image' && isSpecial && own && familyOf(own) !== 'reference') run.emit({ type: 'notice', text: `${nameOf(own)} can only start from one photo, so ${nameOf('reference')} puts these together.` });
+  let model: MediaModel = starts ?? (kind === 'image' && isSpecial ? 'reference' : own ?? usual ?? 'image');
+  if (!starts && kind === 'image' && isSpecial && own && familyOf(own) !== 'reference') run.emit({ type: 'notice', text: `${nameOf(own)} can only start from one photo, so ${nameOf('reference')} puts these together.` });
   const { shape } = assistant;
-  const isForAdults = own !== undefined && isMature(own);
+  const isForAdults = chosen.length > 0 ? chosen.some((one) => isMature(one)) : own !== undefined && isMature(own);
   const first = judgePrompt(wish, references.length > 0, isForAdults);
   const { prompt: described, first: beginning } = first.kind === 'refused' ? { prompt: wish } : await understand(kind, wish, references, run, assistant);
   const prompt = kind === 'video' ? keepAlive(described, `${wish} ${beginning ?? ''}`) : described;
@@ -217,13 +236,21 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   const cut = kind === 'video' && sources.length > 0 ? startSeconds(model) : 0;
   const name = await addPreview(chatId, kind, prompt, data, run.abort.signal, cut);
   const blur = isBlurred ? { isBlurred } : {};
-  run.emit({ type: 'media', kind, name, prompt, ...blur, ...(kind === 'video' ? { hasSound: familyOf(model) === 'soundVideo' } : {}) });
-  // The first model decides on the pose and the composition, and the second one adds what it does better: light, skin and what the words say.
-  if (assistant.finishes && kind === 'image' && own && familyOf(own) !== 'image' && judgePrompt(prompt).kind === 'normal' && references.length === 0 && isModelInstalled('image')) {
-    run.emit({ type: 'progress', text: `${nameOf('image')} finishes the picture` });
-    const finished = await engines.create('image', 'image', prompt, (progress) => run.emit({ type: 'progress', ...progress }), () => undefined, run.abort.signal, [data]);
-    run.emit({ type: 'media', kind, name: await addPreview(chatId, kind, prompt, finished, run.abort.signal), prompt });
-    run.emit({ type: 'notice', text: `The first picture is from ${nameOf(own)}. ${nameOf('image')} made the second one from it.` });
+  const madeBy = [nameOf(model)];
+  run.emit({ type: 'media', kind, name, prompt, madeBy: [...madeBy], ...blur, ...(kind === 'video' ? { hasSound: familyOf(model) === 'soundVideo' } : {}) });
+  // The first model decides on the pose and the composition. Each of the others adds what it does better, such as light, skin or what the words say.
+  // What the words say counts here. An innocent picture stays one, also if a model for adults took part.
+  if (others.length > 0 && judgePrompt(prompt, references.length > 0).kind !== 'normal') {
+    run.emit({ type: 'notice', text: `For this picture, only ${nameOf(model)} was used. Models are not combined for 18+ content.` });
+  } else {
+    let latest = data;
+    for (const next of others) {
+      run.emit({ type: 'progress', text: `${nameOf(next)} goes on with the picture` });
+      latest = await engines.create('image', next, prompt, (progress) => run.emit({ type: 'progress', ...progress }), () => undefined, run.abort.signal, [latest]);
+      madeBy.push(nameOf(next));
+      run.emit({ type: 'media', kind, name: await addPreview(chatId, kind, prompt, latest, run.abort.signal), prompt, madeBy: [...madeBy], ...blur });
+    }
+    if (others.length > 0) run.emit({ type: 'notice', text: `The first picture is from ${nameOf(model)}. ${others.map((next, i) => `Number ${i + 2} is from ${nameOf(next)}, made from the one before.`).join(' ')}` });
   }
   if (choice === 'both') {
     run.emit({ type: 'media', kind, name: await addSilentCopy(chatId, name), prompt, ...blur, hasSound: false });
