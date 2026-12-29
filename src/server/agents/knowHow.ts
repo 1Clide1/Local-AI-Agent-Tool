@@ -7,7 +7,7 @@ interface Know { title: string; when: RegExp; text: string }
 const KNOWN: Know[] = [
   {
     title: 'Web apps with Node.js and TypeScript',
-    when: /\b(?:web ?(?:app|page|site)|website|localhost|browser|server|dashboard)\b(?![\s\S]*\b(?:python|django|flask|php|rust|go lang)\b)/i,
+    when: /^(?![\s\S]*\b(?:python|django|flask|php|rust|go lang|next\.?js|nuxt|svelte|react|vue|angular)\b)[\s\S]*\b(?:web ?(?:app|page|site)|website|localhost|browser|server|dashboard)\b/i,
     text: `- Few files are enough: src/server.ts (Express: static files from public, and /api/... for data), src/client.ts (the page), public/index.html, public/style.css.
 - package.json: "type": "module", "build": "tsc -p tsconfig.json && esbuild src/client.ts --bundle --outfile=public/client.js", "start": "node dist/server.js". Install once: npm install express chart.js, and npm install -D typescript esbuild @types/express @types/node.
 - tsconfig.json: "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "outDir": "dist", "rootDir": "src", "strict": true, "skipLibCheck": true, "lib": ["ES2022", "DOM", "DOM.Iterable"]. Imports between own files end in .js. There is no require and no __dirname: use process.cwd() for the folder of the app.
@@ -15,14 +15,58 @@ const KNOWN: Know[] = [
 - When you rewrite an app, delete the old files that nothing uses any more, and correct README.md.`,
   },
   {
-    title: 'React with Tailwind and shadcn/ui',
-    when: /\b(?:shad ?cn|tailwind)\b/i,
+    title: 'React with Vite and Tailwind',
+    when: /^(?![\s\S]*\b(?:next\.?js|nuxt|svelte|vue|angular)\b)[\s\S]*\b(?:shad ?cn|tailwind|daisy ?ui|headless ?ui|mern)\b/i,
     text: `- Vite 7 and newer need Node.js 20.19. With an older one ("node --version"), install exactly: npm install react react-dom, and npm install -D vite@6 @vitejs/plugin-react@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node.
-- Keep the page apart from the server: web/index.html with <script type="module" src="/src/main.tsx"></script>, web/src/main.tsx, and web/src/index.css with only the line @import "tailwindcss";
+- One package.json for everything. Keep the page apart from the server: web/index.html with <script type="module" src="/src/main.tsx"></script>, web/src/main.tsx, and web/src/index.css with only the line @import "tailwindcss"; Tailwind 4 has no tailwind.config.js and no "@tailwind base".
 - vite.config.ts: import path from 'node:path'; import tailwindcss from '@tailwindcss/vite'; import react from '@vitejs/plugin-react'; import { defineConfig } from 'vite'; export default defineConfig({ root: 'web', plugins: [react(), tailwindcss()], resolve: { alias: { '@': path.resolve('web/src') } }, build: { outDir: '../public', emptyOutDir: true } }); This empties public with every build, so nothing else may be kept there.
-- tsconfig.json is for the page, and shadcn reads it: "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "noEmit": true, "types": ["vite/client"], "paths": { "@/*": ["./web/src/*"] }, "include": ["web/src"]. The server gets a tsconfig.server.json of its own.
-- Only after these files exist: npx --yes shadcn@latest init -y -b radix -p nova, and then for example npx --yes shadcn@latest add card button badge table skeleton -y. Warnings about the engine are fine. The parts land in web/src/components/ui. Use them, and do not write your own.
-- Build: "vite build && tsc -p tsconfig.server.json". Dark mode: the class "dark" on <html>, and colors such as bg-background, text-foreground, bg-card and text-muted-foreground, which change by themselves.`,
+- tsconfig.json is for the page: "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "noEmit": true, "types": ["vite/client"], "paths": { "@/*": ["./web/src/*"] }, "include": ["web/src"]. The server gets a tsconfig.server.json of its own.
+- Build: "vite build && tsc -p tsconfig.server.json".`,
+  },
+  {
+    title: 'shadcn/ui',
+    when: /\bshad ?cn\b/i,
+    text: `- Only after the page has its files and tsconfig.json has the paths: npx --yes shadcn@latest init -y -b radix -p nova, and then for example npx --yes shadcn@latest add card button badge table skeleton -y. Warnings about the engine are fine. The parts land in components/ui. Use them, and do not write your own.
+- Dark mode: the class "dark" on <html>, and colors such as bg-background, text-foreground, bg-card and text-muted-foreground, which change by themselves.`,
+  },
+  {
+    title: 'daisyUI',
+    when: /\bdaisy ?ui\b/i,
+    text: `- npm install -D daisyui, and in the CSS file after @import "tailwindcss"; these lines: @plugin "daisyui" { themes: light --default, dark --prefersdark; } There is no tailwind.config.js for it.
+- It is only class names, without components to import: btn btn-primary, input, select, checkbox, badge, card with card-body, join for grouped buttons, modal on a <dialog>, alert, navbar. Dark mode: data-theme="dark" on <html>. Colors that change by themselves: bg-base-100, bg-base-200, text-base-content.`,
+  },
+  {
+    title: 'Headless UI',
+    when: /\bheadless ?ui\b/i,
+    text: `- npm install @headlessui/react. Parts: import { Dialog, DialogBackdrop, DialogPanel, DialogTitle, Menu, MenuButton, MenuItems, MenuItem, Listbox, ListboxButton, ListboxOptions, ListboxOption, Switch } from '@headlessui/react'. They bring the keyboard and the focus, and no look at all, so give them classes of Tailwind. In Next.js, the file starts with 'use client'.
+- <Dialog open={open} onClose={setOpen}> needs a DialogPanel inside. Style states with data-focus:, data-selected: and data-checked: in front of a class.`,
+  },
+  {
+    title: 'MongoDB with Mongoose',
+    when: /\b(?:mongo\w*|mern|mean stack)\b/i,
+    text: `- npm install express mongoose. Keep createApp() in src/app.ts, and only connect and listen in src/server.ts, so that tests can start the app on a free port (listen(0)).
+- schema.set('toJSON', { transform: (_doc, { _id, __v, ...rest }) => ({ id: String(_id), ...rest }) }) gives the page an "id". A text gets required: true, trim: true, and a fixed choice gets enum.
+- Before every search by id: isValidObjectId(id), otherwise a wrong id becomes an error 500 instead of 404. Change with findByIdAndUpdate(id, changes, { returnDocument: 'after', runValidators: true }). Express 5 passes errors of async functions on by itself: a last app.use((error, req, res, next) => ...) answers 400 for mongoose.Error.ValidationError.
+- Tests: node:test with tsx ("test": "tsx --test tests/*.test.ts"), a database of their own with process.pid in its name, and at the end dropDatabase(), disconnect(), server.close() and server.closeAllConnections(). Otherwise the tests never end.`,
+  },
+  {
+    title: 'Next.js',
+    when: /\bnext\.?js\b/i,
+    text: `- npm install next react react-dom, and npm install -D typescript @types/react @types/react-dom @types/node tailwindcss @tailwindcss/postcss vitest. "build": "next build", "start": "next start". Files: src/app/layout.tsx, page.tsx, globals.css, and api/<name>/route.ts with export async function GET(request: Request). In api/<name>/[id]/route.ts, params is a Promise: { params }: { params: Promise<{ id: string }> }.
+- Tailwind 4: postcss.config.mjs with export default { plugins: { '@tailwindcss/postcss': {} } }; and globals.css with @import "tailwindcss"; and @custom-variant dark (&:where(.dark, .dark *)); for a class "dark" on <html>. The html element gets suppressHydrationWarning if a script sets the class.
+- Pages and routes that read a database get export const dynamic = 'force-dynamic'; so that a build never keeps an old answer. An empty answer: new Response(null, { status: 204 }).
+- tsconfig.json: "moduleResolution": "bundler", "module": "esnext", "jsx": "react-jsx", "noEmit": true, "paths": { "@/*": ["./src/*"] }, "plugins": [{ "name": "next" }].
+- Tests with vitest ("test": "vitest run"): import the functions of route.ts, and call them with new Request('http://test/api/...'). vitest.config.ts needs resolve: { alias: { '@': path.resolve('src') } }. An open server keeps port 3000, so stop it before you build again.`,
+  },
+  {
+    title: 'Prisma with SQLite',
+    when: /\bprisma\b/i,
+    text: `- Install the same version of all three, because the newest ones do not fit together: npm install prisma@7 @prisma/client@7 @prisma/adapter-better-sqlite3@7.
+- prisma/schema.prisma: generator client { provider = "prisma-client" output = "../src/generated/prisma" } and datasource db { provider = "sqlite" }, without a url. The address stands in prisma.config.ts: import { defineConfig } from 'prisma/config'; export default defineConfig({ schema: 'prisma/schema.prisma', migrations: { path: 'prisma/migrations' }, datasource: { url: process.env.DATABASE_URL ?? 'file:./data/app.db' } });
+- src/lib/db.ts: import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'; import { PrismaClient } from '@/generated/prisma/client'; export const db = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: process.env.DATABASE_URL ?? 'file:./data/app.db' }) });
+- The folder data must exist. After every change of the schema: npx prisma migrate dev --name <what>, and then npx prisma generate, which does not happen by itself. Scripts: "postinstall": "prisma generate", and "start": "prisma migrate deploy && next start", which creates a missing database.
+- SQLite has no lists, so tags are a model of their own. Error code P2002 means that a unique value exists already, and P2025 that nothing was found.
+- Tests: DATABASE_URL=file:./data/test.db in "env" of the test settings, fileParallelism: false, and a globalSetup that deletes this file and runs npx prisma migrate deploy.`,
   },
   {
     title: 'What makes an app good',
