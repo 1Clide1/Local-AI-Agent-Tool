@@ -170,6 +170,8 @@ export interface Role {
   team?: { guard: HookCallback; tell: HookCallback };
   /** The model does the same again and again. */
   onStuck?: () => void;
+  /** Many test runs in a row failed, whatever the agent tried. Another round of the same model would not change that. */
+  onLost?: () => void;
   /** Lets the computer rest on long jobs, before a step begins. */
   breathe?: HookCallback;
   /** The skills that fit what this agent can do. */
@@ -195,7 +197,7 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
     run.emit({ type: 'notice', text: 'The model did the same step again and again, so the app stopped it. Say it in another way or in smaller steps, or choose another model at the top.' });
     run.abort.abort();
   });
-  const hunt = bugHunt(role ? onStuck : undefined);
+  const hunt = bugHunt(role ? role.onLost ?? onStuck : undefined);
   return {
     cwd: chat.folder,
     additionalDirectories: [path.join(UPLOADS_DIR, chat.id)],
