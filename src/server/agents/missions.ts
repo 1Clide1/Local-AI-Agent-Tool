@@ -38,12 +38,12 @@ import { activeSkills } from '../agent/skills.js';
 import { knowHowFor } from './knowHow.js';
 import { downloadWish } from '../../shared/downloadWish.js';
 import { askForModel } from '../hub/askForModel.js';
-import { handOverFirst, isCodingSession, missingFor, savePicture } from './handover.js';
+import { handOverFirst, isCodingSession, isDocument, missingFor, savePicture } from './handover.js';
 import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
 import { fixedListIn, needsRealData, pickFromAll, useRealData } from './madeUp.js';
 import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
 import { mayHaveParts, planParts } from './plan.js';
-import { judge, proofOf, runCheck, type Verdict } from './judge.js';
+import { judge, proofOf, runCheck, workOn, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
 import { sameError } from './bugHunt.js';
 import type { GoalResult } from '../statistics.js';
@@ -455,6 +455,8 @@ export class Missions {
     let hasStrengthened = false;
     let hasAskedForTests = false;
     let hasSeenLists = false;
+    /** The state of the folder that the second look found right. */
+    let confirmedAt: string | undefined;
     let picture: string | undefined;
     try {
       const setUp = this.mainAgent(chat, run, deps, policy, browser);
@@ -578,7 +580,11 @@ export class Missions {
             run.emit({ type: 'notice', text: testedText(tested) });
             shown += testedProof(tested);
           }
-          const verdict = await this.verify(mission, chat, run, deps, summary, changed, shown, earlier);
+          // Only words changed since the work was confirmed, such as the README. Another look would find something else to doubt.
+          const since = confirmedAt === undefined ? undefined : await undo.changedSince(confirmedAt).catch(() => undefined);
+          const isConfirmed = since?.every(isDocument) ?? false;
+          const verdict = isConfirmed ? { reached: true, missing: '' } : await this.verify(mission, chat, run, deps, summary, changed, shown, earlier);
+          confirmedAt = verdict.reached && isKept ? (isConfirmed ? confirmedAt : await undo.latest().catch(() => undefined)) : undefined;
           // Weak computers write only a short report, because every round takes them minutes.
           if (!verdict.reached || isLowSpec(deps.settings) || !isCodingSession(changed)) return verdict;
           const missing = await missingFor(chat.folder, mission.explained, picture);
@@ -868,8 +874,9 @@ export class Missions {
     }
     run.emit({ type: 'phase', phase: 'checking' });
     run.emit({ type: 'progress', text: 'Checking whether the goal is reached' });
+    const work = workOn(mission.goal, chat.messages);
     try {
-      const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(chat.messages.slice(-1)) + (await filesNow(chat.folder, changed)) + shown, `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal, earlier);
+      const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(work) + (await filesNow(chat.folder, [...new Set([...filesOf(work, chat.folder), ...changed])])) + shown, `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal, earlier);
       run.emit({ type: 'notice', text: verdict.reached ? 'A second look confirmed that the goal is reached.' : `A second look found something missing: ${verdict.missing}`, ...(verdict.parts?.length ? { details: proofList(verdict.parts) } : {}) });
       return verdict;
     } catch (error) {
