@@ -48,6 +48,7 @@ import { withTransition } from './transition.js';
 import type { Waiting } from './queue.js';
 import { endedEarly, isUnfinished } from '../shared/goOn.js';
 import { Interrupted } from './Interrupted.js';
+import { LastUpdated } from './LastUpdated.js';
 import { hideKeys } from '../shared/keys.js';
 import { useAttention } from './useAttention.js';
 import { questionAloud } from '../shared/warning.js';
@@ -585,6 +586,7 @@ export function App() {
             void refreshChats();
           }, report);
         }}
+        onPinChat={(id, isPinned) => void api.pinChat(id, isPinned).then(refreshChats).catch(report)}
         onBinEmptied={() => setBinVersion((v) => v + 1)}
         onError={report}
       />
@@ -691,6 +693,7 @@ export function App() {
                 progress ? <Loader words={[progress.text]} label={progress.text} share={progress.share} /> : <Loader words={WORKING_WORDS} label="Working" />
               )}
               {busyChat === chat.id && prompt && <Prompt key={prompt.id} prompt={prompt} {...(asked?.id === prompt.id ? { asked: asked.text } : {})} chatId={chat.id} onError={report} />}
+              {busyChat !== chat.id && <LastUpdated time={chat.updatedAt} />}
             </div>
           </div>
         )}
