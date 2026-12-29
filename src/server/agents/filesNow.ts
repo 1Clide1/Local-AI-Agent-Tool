@@ -38,11 +38,11 @@ export async function filesNow(folder: string, names: string[]): Promise<string>
   return texts.length > 0 ? `\n\nHow the changed files look right now. This is the best proof:\n${texts.join('\n---\n')}` : '';
 }
 
-/** Changed files that make up data, and the name that gives it away. */
-export async function withMadeUp(folder: string, names: string[]): Promise<{ file: string; what: string }[]> {
+/** Changed files in which `find` finds something, and what. Usually made-up data, with the name that gives it away. */
+export async function withMadeUp(folder: string, names: string[], find: (file: string, text: string) => string | undefined = madeUpIn): Promise<{ file: string; what: string }[]> {
   const found = await Promise.all(names.slice(-MOST_LOOKED_AT).map(async (file) => {
     const text = await readFile(path.resolve(folder, file), 'utf8').catch(() => '');
-    const what = text.length < LARGEST_CHARS ? madeUpIn(file, text) : undefined;
+    const what = text.length < LARGEST_CHARS ? find(file, text) : undefined;
     return what ? [{ file, what }] : [];
   }));
   return found.flat().slice(0, 4);
