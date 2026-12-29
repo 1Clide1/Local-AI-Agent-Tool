@@ -60,7 +60,7 @@ function Explanation({ prompt, asked }: { prompt: UserPrompt; asked: string }) {
 export function Prompt({ prompt, chatId, asked, onError }: { prompt: UserPrompt; chatId?: string; asked?: string; onError: (e: Error) => void }) {
   const [wantsToKnow, setWantsToKnow] = useState(false);
   const question = asked ?? (wantsToKnow ? WHAT : undefined);
-  const [ticked, setTicked] = useState<string[]>([]);
+  const [ticked, setTicked] = useState<string[]>(prompt.ticked ?? []);
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(true), SETTLE_MS);
@@ -96,7 +96,7 @@ export function Prompt({ prompt, chatId, asked, onError }: { prompt: UserPrompt;
                 onChange={(e) => setTicked(e.target.checked ? [...ticked, o.value] : ticked.filter((v) => v !== o.value))}
               />
               <span>
-                {o.label} <span className="small muted">{o.detail}</span>
+                {prompt.isOrdered && ticked.length > 1 && ticked.includes(o.value) && <b>{ticked.indexOf(o.value) + 1}. </b>}{o.label} <span className="small muted">{o.detail}</span>
               </span>
             </label>
           ))}
