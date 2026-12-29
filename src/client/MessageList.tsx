@@ -8,6 +8,8 @@ const AT_ONCE = 40;
 /** Starts before the user reaches the first message that is there. */
 const AHEAD = '800px';
 
+const KEEPS_PLACE = CSS.supports('overflow-anchor', 'auto');
+
 interface Props {
   messages: ChatMessage[];
   chatId: string;
@@ -26,10 +28,10 @@ export const MessageList = memo(function MessageList({ messages, chatId, onSave,
     before.current = more.current?.closest('.log')?.scrollHeight;
     setFirst((n) => Math.max(0, n - AT_ONCE));
   };
-  // What the user reads stays where it is.
+  // What the user reads stays where it is. Most browsers do that by themselves, and a second correction would jump.
   useLayoutEffect(() => {
     const log = document.querySelector('.log');
-    if (log && before.current !== undefined) log.scrollTop += log.scrollHeight - before.current;
+    if (log && before.current !== undefined && !KEEPS_PLACE) log.scrollTop += log.scrollHeight - before.current;
     before.current = undefined;
   }, [first]);
   useEffect(() => {
