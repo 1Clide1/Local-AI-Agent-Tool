@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui/Icon.js';
-import { Button, Input, Progress } from './ui/index.js';
-import { api } from './api.js';
+import { Button, Progress } from './ui/index.js';
 import { ChatGroup } from './ChatGroup.js';
-import { CopyButton } from './CopyButton.js';
-import { groupChats, shortTime } from '../shared/chatGroups.js';
+import { ChatRow, type ChatActions } from './ChatRow.js';
+import { groupChats } from '../shared/chatGroups.js';
 import { englishLocale } from '../shared/understanding.js';
 import type { ChatSummary, Status } from '../shared/types.js';
 import { ContextMeter } from './ContextMeter.js';
@@ -48,19 +47,21 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
   );
 }
 
-/** What the user wrote first in a chat or goal. The list only knows the title, which is cut. */
-async function firstPrompt(id: string): Promise<string> {
-  const { messages } = await api.chat(id);
-  const text = messages.find(({ role }) => role === 'user')?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? '';
-  if (!text) throw new Error('There is no prompt in it yet.');
-  return text;
-}
-
 /** Pages, recent chats, downloads, and what the context and the computer are doing. */
 export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onPinChat, onBinEmptied, onError }: Props) {
   const isAgents = view === 'agents';
   const locale = englishLocale(navigator.language);
-  const [renaming, setRenaming] = useState<string>();
+  const now = new Date();
+  // The functions of the page are new with every status, but the rows always call the latest ones through this object.
+  const latest = useRef({ onOpenChat, onPinChat, onRenameChat, onRemoveChat, onError });
+  useEffect(() => { latest.current = { onOpenChat, onPinChat, onRenameChat, onRemoveChat, onError }; });
+  const [actions] = useState<ChatActions>(() => ({
+    open: (id) => latest.current.onOpenChat(id),
+    pin: (id, isPinned) => latest.current.onPinChat(id, isPinned),
+    rename: (id, title) => latest.current.onRenameChat(id, title),
+    remove: (id) => latest.current.onRemoveChat(id),
+    fail: (e) => latest.current.onError(e),
+  }));
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
   return (
     <nav className="side">
@@ -74,42 +75,9 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
       <Button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}><Icon name="settings" /> Settings</Button>
       <h2>{isAgents ? 'Agent history' : 'Recents'}</h2>
       <div className="recents">
-        {groupChats(chats, new Date(), locale).map((group) => (
+        {groupChats(chats, now, locale).map((group) => (
           <ChatGroup key={`${isAgents} ${group.name}`} section={isAgents ? 'agents' : 'chat'} name={group.name} count={group.chats.length}>
-            {group.chats.map((c) => (
-              <div key={c.id} className={(view === 'chat' || isAgents) && openChat === c.id ? 'row on' : 'row'}>
-                {renaming === c.id ? (
-                  <Input
-                    autoFocus
-                    aria-label="New name"
-                    defaultValue={c.title}
-                    maxLength={80}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') e.currentTarget.value = c.title;
-                      if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
-                    }}
-                    onBlur={(e) => {
-                      const title = e.currentTarget.value.trim();
-                      setRenaming(undefined);
-                      if (title && title !== c.title) onRenameChat(c.id, title);
-                    }}
-                  />
-                ) : (
-                  <Button title={c.title} onClick={() => onOpenChat(c.id)} onDoubleClick={() => setRenaming(c.id)}>
-                    {notes[c.id] && <span className="small note">{notes[c.id]} </span>}
-                    <span className="name">{c.title}</span>
-                    <time className="small muted" dateTime={new Date(c.updatedAt).toISOString()}>{shortTime(c.updatedAt, new Date(), locale)}</time>
-                  </Button>
-                )}
-                <span className="row-buttons">
-                  <Button className="remove" aria-label={`${c.isPinned ? 'Unpin' : 'Pin'} ${c.title}`} title={c.isPinned ? 'Unpin' : 'Pin to the top'} onClick={() => onPinChat(c.id, !c.isPinned)}><Icon name="pin" /></Button>
-                  <CopyButton className="remove" label="Copy the prompt" text={() => firstPrompt(c.id)} onError={onError} />
-                  <Button className="remove" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}><Icon name="edit" /></Button>
-                  <Button className="remove" aria-label={`Move ${c.title} to the recycle bin`} title="Move to the recycle bin" onClick={() => onRemoveChat(c.id)}><Icon name="trash" /></Button>
-                </span>
-              </div>
-            ))}
+            {group.chats.map((c) => <ChatRow key={c.id} chat={c} isOn={(view === 'chat' || isAgents) && openChat === c.id} note={notes[c.id]} today={now.toDateString()} actions={actions} />)}
           </ChatGroup>
         ))}
       </div>
