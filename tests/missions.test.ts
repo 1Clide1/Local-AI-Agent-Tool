@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
@@ -186,4 +189,18 @@ test('the second look sees everything since the goal was given, also from before
   assert.deepEqual(workOn('Build it', talk), talk.slice(2));
   assert.deepEqual(workOn('Never said', talk), talk);
   assert.deepEqual(['README.md', 'docs/screenshot.jpg', 'src/a.ts', 'package.json'].map(isDocument), [true, true, false, false]);
+});
+
+test('tests that pass but never end are noticed, instead of waiting ten minutes for them', async () => {
+  const env = process.env as Record<string, string>;
+  const { signal } = new AbortController();
+  const file = path.join(await mkdtemp(path.join(os.tmpdir(), 'hang-')), 'hang.mjs');
+  await writeFile(file, "console.log('ok 1 - adds'); setTimeout(() => {}, 60000);");
+  const startedAt = Date.now();
+  const checked = await runCheck(`node "${file}"`, path.dirname(file), env, signal, 700);
+  assert.deepEqual([checked.isGood, checked.isHanging], [false, true]);
+  assert.ok(Date.now() - startedAt < 15_000);
+  // A quiet start is no reason to stop.
+  assert.equal((await runCheck('node -e "setTimeout(()=>console.log(1),1200)"', path.dirname(file), env, signal, 300)).isGood, true);
+  await rm(path.dirname(file), { recursive: true, force: true });
 });
