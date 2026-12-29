@@ -219,7 +219,6 @@ export class LlamaServer {
       fitsGpu: model.fitsGpu,
       // Only tested with CUDA. Macs do not need it, because their graphics chip reaches all of the memory.
       hasGpu: model.hasGpu && SYSTEM !== 'mac',
-      gpuGb,
       isTight: fillsCard(model, gpuGb),
       cores: physicalCores(),
       processors: os.cpus().length,
