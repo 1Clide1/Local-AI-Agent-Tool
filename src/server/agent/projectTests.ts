@@ -1,7 +1,7 @@
 import type { ChatMessage } from '../../shared/types.js';
 import { isCodingSession } from '../agents/handover.js';
 import { runCheck } from '../agents/judge.js';
-import { fixTests, hasOwnTests, lacksTests, testedProof, testedText, tryTests, writeTests } from '../agents/ownTests.js';
+import { QUIET_MS, fixTests, hasOwnTests, lacksTests, testedProof, testedText, tryTests, writeTests } from '../agents/ownTests.js';
 import { filesOf } from '../agents/talk.js';
 import type { Run } from './run.js';
 
@@ -16,7 +16,7 @@ export async function testProject(run: Run, request: string, folder: string, mes
   if (changed.length === 0) return {};
   if (await hasOwnTests(folder, messages)) {
     run.emit({ type: 'progress', text: 'Running the tests of the project' });
-    const tested = await tryTests(() => runCheck('npm test', folder, env, run.abort.signal), 1);
+    const tested = await tryTests(() => runCheck('npm test', folder, env, run.abort.signal, QUIET_MS), 1);
     if (run.abort.signal.aborted) return {};
     run.emit({ type: 'notice', text: testedText(tested), ...(tested.output ? { details: tested.output } : {}) });
     return tested.failed > 0 ? { missing: fixTests(tested) } : { proof: testedProof(tested) };
