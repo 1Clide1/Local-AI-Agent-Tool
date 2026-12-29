@@ -24,6 +24,8 @@ need action from you the first one.
 - After a long conversation was compressed, agents keep the first and the latest request in full, and the compression itself is shorter.
 
 ### Fixed
+- Tests of a project that pass but never end no longer hold up the agents for ten minutes. They are noticed within a minute, corrected, and cleaned up after the work.
+- A program with a function called "shutdown" was taken for one that turns off the computer.
 - Agents asked which folder to go to when a goal only spoke of a folder of the program, such as "in the data folder".
 - The names next to tick boxes were squeezed and lay on top of each other.
 - Downloading a model that does not exist said "HTTP 401". Now it says what is wrong.
