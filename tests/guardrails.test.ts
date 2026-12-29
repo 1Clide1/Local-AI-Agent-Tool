@@ -83,7 +83,10 @@ test('the timed permission does not cover deletes, replacing files, or other fol
   assert.equal(asked.length, 1);
   assert.equal((await use('Bash', { command: 'rm old.txt' }))?.behavior, 'deny');
   assert.equal((await use('Write', { file_path: path.join(folder, 'old.txt') }))?.behavior, 'deny');
-  assert.equal((await use('Write', { file_path: path.join(folder, '../x.txt') }))?.behavior, 'deny');
+  // Some places outside have a timed permission of their own, such as /tmp on Linux. The one for the folder never covers them.
+  const before = asked.length;
+  await use('Write', { file_path: path.join(folder, '../x.txt') });
+  assert.equal(asked.length, before + 1);
 });
 
 test('edits through a link, in the home folder, or of a whole file still ask', async () => {
