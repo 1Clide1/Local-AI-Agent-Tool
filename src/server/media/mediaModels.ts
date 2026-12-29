@@ -87,6 +87,14 @@ export const MODEL_NAMES: Record<MediaFamily, string> = { image: 'Z-Image Turbo'
 
 export const nameOf = (model: MediaModel): string => (isFamily(model) ? MODEL_NAMES[model] : addedOf(model)?.name ?? 'the added model');
 
+/** A picture model that the user can tick before a picture is made. */
+export interface PictureModel { id: MediaModel; name: string; detail: string; isMature: boolean }
+
+export const pictureModels = (): PictureModel[] => (isLowSpec(loadSettings()) ? [] : [
+  ...mediaChoices().filter(({ kind }) => kind === 'image').map(({ id, name, detail }) => ({ id: id, name, detail: id === 'image' ? 'Follows the words closely, in about 15 seconds.' : detail, isMature: isMature(id) })),
+  ...(isModelInstalled('reference') ? [{ id: 'reference' as const, name: MODEL_NAMES.reference, detail: 'Stays close to a reference picture, and also paints without one.', isMature: false }] : []),
+]);
+
 /** The files of a model that are on this computer and go with it when it is moved or deleted. What another model needs too stays. */
 export function modelFiles(model: MediaModel): string[] {
   const added = addedOf(model);
