@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { Run } from '../src/server/agent/run.js';
 import { TeamLead, type Team } from '../src/server/agents/helpers.js';
 import { LEAD } from '../src/server/agents/teamBoard.js';
 import type { Helper } from '../src/shared/agents.js';
 
-/** A team whose members work until the test lets them finish. */
-function setUp(limit = 3) {
+/** A team whose members work until the test lets them finish. Everybody stops at the end, also after a failure, because a waiting one keeps the test alive for ever. */
+function setUp(t: TestContext, limit = 3, lookTakesMs = 0) {
   const run = new Run(() => undefined);
   const ram = { isEnough: true };
   const finish = new Map<string, (report: string) => void>();
@@ -19,14 +19,18 @@ function setUp(limit = 3) {
       finish.set(helper.title, resolve);
       own.abort.signal.addEventListener('abort', () => reject(new Error('Stopped')));
     });
-  }, undefined, () => ram.isEnough, 1);
+  }, undefined, () => {
+    for (const end = performance.now() + lookTakesMs; performance.now() < end;);
+    return ram.isEnough;
+  }, 1);
+  t.after(() => lead.stopAll());
   const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
   return { lead, finish, started, settle, ram };
 }
 const task = (title: string, more = {}) => ({ title, kind: 'code' as const, task: `Do ${title}`, ...more });
 
-test('hands out work, goes on, and gets every report once', async () => {
-  const { lead, finish, started, settle } = setUp();
+test('hands out work, goes on, and gets every report once', async (t) => {
+  const { lead, finish, started, settle } = setUp(t);
   lead.hand([task('A'), task('B')]);
   await settle();
   assert.deepEqual([started, lead.busy.length], [['A', 'B'], 2]);
@@ -38,8 +42,8 @@ test('hands out work, goes on, and gets every report once', async () => {
   assert.equal(await lead.wait(), '');
 });
 
-test('a part waits for the one that it needs, also from an earlier round', async () => {
-  const { lead, finish, started, settle } = setUp();
+test('a part waits for the one that it needs, also from an earlier round', async (t) => {
+  const { lead, finish, started, settle } = setUp(t);
   lead.hand([task('Code'), task('Tests', { after: ['code'] })]);
   await settle();
   assert.deepEqual(started, ['Code']);
@@ -55,8 +59,8 @@ test('a part waits for the one that it needs, also from an earlier round', async
   await lead.stopAll();
 });
 
-test('corrects and stops one of them, and the others go on', async () => {
-  const { lead, finish, settle } = setUp();
+test('corrects and stops one of them, and the others go on', async (t) => {
+  const { lead, finish, settle } = setUp(t);
   lead.hand([task('A', { files: ['a.js'] }), task('B')]);
   await settle();
   const [a] = lead.busy;
@@ -74,8 +78,8 @@ test('corrects and stops one of them, and the others go on', async () => {
   assert.match(await lead.wait(), /A \(failed\)\nStopped\.[\s\S]*B \(done\)/);
 });
 
-test('somebody who has not started yet can be stopped, and the end stops everybody', async () => {
-  const { lead, started, settle } = setUp(1);
+test('somebody who has not started yet can be stopped, and the end stops everybody', async (t) => {
+  const { lead, started, settle } = setUp(t, 1);
   lead.hand([task('A'), task('B'), task('C')]);
   await settle();
   assert.deepEqual(started, ['A']);
@@ -84,8 +88,8 @@ test('somebody who has not started yet can be stopped, and the end stops everybo
   assert.deepEqual([started, lead.busy.length], [['A'], 0]);
 });
 
-test('with little RAM left, sub-agents work one after another, but never nobody', async () => {
-  const { lead, finish, started, settle, ram } = setUp();
+test('with little RAM left, sub-agents work one after another, but never nobody', async (t) => {
+  const { lead, finish, started, settle, ram } = setUp(t);
   ram.isEnough = false;
   lead.hand([task('A'), task('B'), task('C')]);
   await settle();
@@ -99,4 +103,19 @@ test('with little RAM left, sub-agents work one after another, but never nobody'
   await settle();
   await settle();
   assert.deepEqual(started, ['A', 'B', 'C']);
+});
+
+test('those who wait for RAM start in the order in which they came', async (t) => {
+  // On a busy computer they look at different moments, so without a line somebody who came later often sees the free place first.
+  for (let round = 0; round < 12; round++) {
+    const { lead, finish, started, ram } = setUp(t, 6, 1.5);
+    ram.isEnough = false;
+    const names = ['A', 'B', 'C', 'D', 'E'];
+    lead.hand(names.map((name) => task(name)));
+    for (const i of names.keys()) {
+      while (started.length <= i) await new Promise((resolve) => setTimeout(resolve, round % 5));
+      finish.get(started[i] ?? '')?.('done');
+    }
+    assert.deepEqual(started, names);
+  }
 });
