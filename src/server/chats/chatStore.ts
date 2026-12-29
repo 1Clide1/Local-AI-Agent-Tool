@@ -17,6 +17,8 @@ export class ChatStore {
   private readonly bin: string;
   /** The latest save of every chat. Two at once would use the same temporary file. */
   private readonly saving = new Map<string, Promise<void>>();
+  /** Entries of the list, with the time and size of the file that they come from. */
+  private readonly summaries = new Map<string, { mark: string; summary: ChatSummary }>();
 
   constructor(
     private readonly dir: string,
@@ -49,10 +51,25 @@ export class ChatStore {
   }
 
   async list(): Promise<ChatSummary[]> {
-    const chats = await this.readAll(this.dir);
-    return chats
-      .map(({ id, title, folder, updatedAt, isPinned, mission, isAnswering }) => ({ id, title, folder, updatedAt, ...(isPinned ? { isPinned } : {}), ...(mission ? { missionState: mission.state } : {}), ...(isAnswering ? { isInterrupted: true as const } : {}) }))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    // Asked for often. Reading hundreds of long chats each time only for their names would take longer and longer.
+    const names = (await readdir(this.dir).catch(() => [])).filter((n) => n.endsWith('.json'));
+    const found = await Promise.all(names.map((name) => this.summary(name.slice(0, -5))));
+    for (const id of this.summaries.keys()) if (!names.includes(`${id}.json`)) this.summaries.delete(id);
+    return found.filter((c) => c !== undefined).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** The entry of a chat in the list. A file that did not change is not read again. */
+  private async summary(chatId: string): Promise<ChatSummary | undefined> {
+    const info = await stat(this.file(this.dir, chatId)).catch(() => undefined);
+    const mark = info && `${info.mtimeMs} ${info.size}`;
+    const known = this.summaries.get(chatId);
+    if (known && known.mark === mark) return known.summary;
+    const chat = await this.read(this.dir, chatId);
+    if (!chat || mark === undefined) return undefined;
+    const { id, title, folder, updatedAt, isPinned, mission, isAnswering } = chat;
+    const summary: ChatSummary = { id, title, folder, updatedAt, ...(isPinned ? { isPinned } : {}), ...(mission ? { missionState: mission.state } : {}), ...(isAnswering ? { isInterrupted: true as const } : {}) };
+    this.summaries.set(chatId, { mark, summary });
+    return summary;
   }
 
   /** Moves a chat to the recycle bin. */
