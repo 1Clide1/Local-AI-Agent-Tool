@@ -19,6 +19,7 @@ need action from you the first one.
 
 - The app itself is much lighter: with hundreds of chats, an open page needs a third of the processor time of before, the start page shows in half the time, and the app no longer pauses for a moment every two seconds. On weak computers, long chats open three times faster, and typing costs half as much.
 - Agents finish no Node.js project without unit tests any more, and show the proof for every part of the goal.
+- Answers in the chat are done much sooner after a small step, such as reading a file, because the model only checks its work again when there is something to check.
 - The chat shows its steps for maths and claims, and checks the result in a second way. After it changed a project, the app runs its unit tests and says what came out.
 - The app clicks the button for the dark mode of a finished page itself, and notices entries that fall on a page for rising ones.
 - Agents make sure that a plain "npm install" works in what they built, also for somebody else.
@@ -27,6 +28,7 @@ need action from you the first one.
 - After a long conversation was compressed, agents keep the first and the latest request in full, and the compression itself is shorter.
 
 ### Fixed
+- A photo in the chat broke off the answer if the model cannot see, such as Qwen 4. Now another of your models looks at it and says what is on it.
 - Models that just fit on the graphics card, such as Qwen 3.5 9B, were partly left on the processor. On an RTX 3070 it now writes 70 instead of 27 tokens per second, and more than 1 GB of the card stays free.
 - After a crash or on a slow drive, the changes of agents could no longer be undone.
 - Tests of a project that pass but never end no longer hold up the agents for ten minutes. They are noticed within a minute, corrected, and cleaned up after the work.
