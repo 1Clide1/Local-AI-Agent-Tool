@@ -29,8 +29,12 @@ vendor/
 # App runtime state (cache, scraped page index, sessions)
 .harness/
 
-# Per-user Claude Code settings
-.claude/settings.local.json
+# Only for working on the app with Claude Code
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Built page
 public/build/
 public/.build-*
 
