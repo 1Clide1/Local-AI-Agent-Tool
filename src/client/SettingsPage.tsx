@@ -7,7 +7,7 @@ import { isRamFull } from '../shared/load.js';
 import { contextFor, type Feature, type Settings, type Status } from '../shared/types.js';
 import { Button, Switch, Select, Slider } from './ui/index.js';
 import { AccessField } from './AccessField.js';
-import { SpeedWishField } from './SpeedWishField.js';
+import { RecommendField } from './RecommendField.js';
 import { PhoneLink } from './PhoneLink.js';
 import { AgentsField } from './AgentsField.js';
 import { ContextField } from './ContextField.js';
@@ -17,9 +17,11 @@ import { MemoryField } from './MemoryField.js';
 import { ModelListField } from './ModelListField.js';
 import { ModelSearchField } from './ModelSearchField.js';
 import { ModelsField } from './ModelsField.js';
+import { AnalyticsPage } from './AnalyticsPage.js';
 import { ModelStatistics } from './ModelStatistics.js';
 import { NotificationField } from './NotificationField.js';
 import { RecentModels } from './RecentModels.js';
+import { PowerField } from './PowerField.js';
 import { SetupField } from './Setup.js';
 import { SkillsField } from './SkillsField.js';
 import { VoiceFields } from './VoiceFields.js';
@@ -36,6 +38,7 @@ const SECTIONS = [
   { id: 'agents', label: 'Agents' },
   { id: 'voice', label: 'Voice' },
   { id: 'models', label: 'Models' },
+  { id: 'analytics', label: 'Analytics' },
   { id: 'remote', label: 'Phone and remote' },
 ] as const;
 export type SettingsSection = (typeof SECTIONS)[number]['id'];
@@ -297,7 +300,8 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
         {section === 'voice' && <VoiceFields status={status} settings={settings} onChange={save} onError={onError} />}
         {section === 'models' && (
           <>
-            <SpeedWishField status={status} wish={settings.speedWish} onChange={(speedWish) => save({ speedWish })} onError={onError} />
+            <RecommendField status={status} onError={onError} />
+            <PowerField status={status} isLimited={settings.limitsPower} onChange={(limitsPower) => save({ limitsPower })} />
             <SetupField status={status} onError={onError} />
             <ModelSearchField status={status} onError={onError} />
             <ModelListField status={status} onError={onError} />
@@ -306,6 +310,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
             <RecentModels status={status} />
           </>
         )}
+        {section === 'analytics' && <AnalyticsPage status={status} onError={onError} />}
         {section === 'remote' && (
           <>
             {deviceName() === undefined && (
