@@ -3,6 +3,7 @@ import path from 'node:path';
 import { MODELS_DIR } from '../config.js';
 import { checkRepo } from './huggingFace.js';
 import { rememberSource } from '../modelSources.js';
+import { statistics } from '../statistics.js';
 import { modelDownloads, modelIdOf } from './modelDownloads.js';
 import { modelLinks } from './modelLinks.js';
 import type { Machine } from './speed.js';
@@ -37,6 +38,8 @@ export async function downloadModel(repo: string, file: string, machine: Machine
   if (modelDownloads.isBusy) throw new Error('Another model is still being downloaded.');
   void modelDownloads.start(path.posix.basename(file), parts, path.join(MODELS_DIR, path.posix.basename(repo)), repo).then(() => {
     // Every file was compared with the fingerprint from this ID.
-    if (modelDownloads.status?.state === 'done') rememberSource(modelIdOf(file), repo);
+    if (modelDownloads.status?.state !== 'done') return;
+    rememberSource(modelIdOf(file), repo);
+    statistics.addDownload({ repo, file, bytes });
   });
 }
