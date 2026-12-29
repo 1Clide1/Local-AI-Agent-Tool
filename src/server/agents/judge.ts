@@ -26,12 +26,30 @@ function killTree(pid: number): void {
   }
 }
 
-/** Runs the command that decides whether the goal is reached. */
-export function runCheck(command: string, folder: string, env: Record<string, string>, signal: AbortSignal): Promise<{ isGood: boolean; output: string }> {
+export interface Checked {
+  isGood: boolean;
+  output: string;
+  /** Tests passed and then nothing more came, but the program did not end. */
+  isHanging?: true;
+}
+const SOME_PASSED = /^\s*(?:✔|✓|√|ok \d+)/mu;
+
+/** Runs the command that decides whether the goal is reached. With `quietMs`, it ends when tests have passed and nothing came for so long. */
+export function runCheck(command: string, folder: string, env: Record<string, string>, signal: AbortSignal, quietMs?: number): Promise<Checked> {
   return new Promise((resolve) => {
     const child = spawn(command, { cwd: folder, env, shell: true, windowsHide: true, detached: SYSTEM !== 'windows', stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
-    const add = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-OUTPUT_CHARS));
+    let isHanging = false;
+    let quiet: NodeJS.Timeout | undefined;
+    const add = (chunk: Buffer) => {
+      output = (output + chunk.toString()).slice(-OUTPUT_CHARS);
+      clearTimeout(quiet);
+      if (quietMs === undefined || !SOME_PASSED.test(output)) return;
+      quiet = setTimeout(() => {
+        isHanging = true;
+        stop();
+      }, quietMs);
+    };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
     const stop = () => child.pid !== undefined && killTree(child.pid);
@@ -42,8 +60,9 @@ export function runCheck(command: string, folder: string, env: Record<string, st
     signal.addEventListener('abort', stop, { once: true });
     const finish = (isGood: boolean) => {
       clearTimeout(timer);
+      clearTimeout(quiet);
       signal.removeEventListener('abort', stop);
-      resolve({ isGood, output: output.trim() });
+      resolve({ isGood: isGood && !isHanging, output: output.trim(), ...(isHanging ? { isHanging: true as const } : {}) });
     };
     child.on('error', (error) => {
       output += error.message;
