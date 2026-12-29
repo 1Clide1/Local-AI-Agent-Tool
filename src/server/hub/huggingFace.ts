@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CONTEXT } from '../../shared/types.js';
-import { downloadReliably } from '../web/fetcher.js';
+import { HttpStatusError, downloadReliably } from '../web/fetcher.js';
 import { SUPPORTED_ARCHITECTURES, UNTESTED_ARCHITECTURES } from './architectures.js';
 
 const SITE = 'https://huggingface.co';
@@ -112,9 +112,14 @@ export async function searchModels({ topic, ...filters }: Record<string, string>
   return parseModels(JSON.parse(body));
 }
 
+/** The site answers with these for names that do not exist, and for models that need an account. */
+const NOT_THERE = [401, 403, 404];
+
 /** The newest version of a repository. */
 export async function latestRevision(repo: string, signal?: AbortSignal): Promise<string> {
-  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/revision/main?expand[]=sha`, signal);
+  const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}/revision/main?expand[]=sha`, signal).catch((error: unknown) => {
+    throw error instanceof HttpStatusError && NOT_THERE.includes(error.status) ? new Error(`Hugging Face has no free model with the name ${repo}. Check the name, or pick one from the search.`) : error;
+  });
   return revisionSchema.parse(JSON.parse(body)).sha;
 }
 
