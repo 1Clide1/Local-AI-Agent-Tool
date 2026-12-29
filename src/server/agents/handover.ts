@@ -12,6 +12,9 @@ const MOST_NAMES = 50;
 /** Whether the agents built or changed so much that somebody has to be able to read up on it. */
 export const isCodingSession = (changed: string[]): boolean => changed.filter((name) => CODE.test(name)).length >= SESSION_FILES;
 
+/** Something to read or to look at. Changing it cannot break the program. */
+export const isDocument = (name: string): boolean => /\.(?:md|txt|png|jpe?g|gif|webp)$/i.test(name);
+
 /** Saves the picture of a finished page in the project. It never replaces a picture that was there before: `own` is the one from this work. */
 export async function savePicture(folder: string, picture: Buffer, own?: string): Promise<string> {
   let name = own;
