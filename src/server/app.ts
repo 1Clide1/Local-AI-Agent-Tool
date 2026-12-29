@@ -251,7 +251,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       }
       // A conversation that went in circles leads the next model into the same circle. It starts a new one with what is worth knowing.
       const text = takeOver(reason, chat.messages);
-      Object.assign(mission, { state: 'waiting', waitsWith: text, aliveAt: Date.now(), isClaimed: undefined, model: next.id, tried, note: `${now} got stuck. ${next.id} (${provenText(next.reliability)}) goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
+      Object.assign(mission, { state: 'waiting', waitsWith: text, aliveAt: Date.now(), isInherited: mission.isClaimed, isClaimed: undefined, model: next.id, tried, note: `${now} got stuck. ${next.id} (${provenText(next.reliability)}) goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
       chat.sessionId = undefined;
       chat.contextUsed = undefined;
       await chats.save(chat);
