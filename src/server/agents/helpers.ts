@@ -160,6 +160,8 @@ export class TeamLead {
   private readonly members: Member[] = [];
   private readonly inTurn: ReturnType<typeof takeTurns>;
   private toldAboutRam = false;
+  /** Those who wait for RAM, in the order in which they came. */
+  private readonly ramLine: Helper[] = [];
 
   constructor(private readonly team: Team, private readonly doWork: typeof work = work, readonly board = new TeamBoard(team.folder), private readonly hasRoom = hasFreeRam, private readonly lookMs = RAM_LOOK_MS) {
     board.join(LEAD, 'Main agent', 'Leads the team');
@@ -222,11 +224,14 @@ export class TeamLead {
     const working = () => this.members.filter((member) => member.helper.state === 'working').length;
     const { deps, limit, mainTokens } = this.team;
     const hasSpace = () => !mainTokens || deps.helperLlama !== undefined || fits(deps.llama.contextTokens ?? CONTEXT.min, mainTokens(), working(), limit);
-    const mayStart = () => working() === 0 || (this.hasRoom() && hasSpace());
+    this.ramLine.push(helper);
+    // Everybody looks at a different moment, so without a line the last one could overtake the others.
+    const mayStart = () => this.ramLine[0] === helper && (working() === 0 || (this.hasRoom() && hasSpace()));
     const isOver = () => isStopped() || this.team.run.abort.signal.aborted;
     if (!mayStart() && !this.hasRoom() && !this.toldAboutRam) this.team.run.emit({ type: 'notice', text: `Less than ${LIMIT_GB} GB of RAM are free, so fewer sub-agents work at the same time. Closing other programs helps.` });
     if (!this.hasRoom()) this.toldAboutRam = true;
     while (!mayStart() && !isOver()) await new Promise((resolve) => setTimeout(resolve, this.lookMs));
+    this.ramLine.splice(this.ramLine.indexOf(helper), 1);
     if (!isStopped()) helper.state = 'working';
   }
 
