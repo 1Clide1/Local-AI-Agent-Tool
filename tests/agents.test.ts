@@ -117,18 +117,19 @@ test('one answer covers a kind of action until the work ends', async () => {
 });
 
 test('a no counts for the action, also when it comes back in other words', async () => {
+  // No computer gives a program such a high number. A lower one can belong to this very test.
   const { tries, policy } = agent();
   policy.stopsOwn = () => Promise.resolve(false);
-  assert.equal(await tries(...command('taskkill /PID 16640 /F')), 'asks');
-  for (const text of ['taskkill /F /PID 16640', 'echo 1 | taskkill /F /PID 16640', 'npm run build; kill -9 16640']) assert.equal(await tries(...command(text)), 'off', text);
-  assert.equal(await tries(...command('taskkill /PID 7100 /F')), 'asks');
+  assert.equal(await tries(...command('taskkill /PID 999999901 /F')), 'asks');
+  for (const text of ['taskkill /F /PID 999999901', 'echo 1 | taskkill /F /PID 999999901', 'npm run build; kill -9 999999901']) assert.equal(await tries(...command(text)), 'off', text);
+  assert.equal(await tries(...command('taskkill /PID 999999902 /F')), 'asks');
   assert.equal(await tries(...command('rm -r old')), 'asks');
   assert.equal(await tries(...command('cd . && rm -f "./old" 2>/dev/null')), 'off');
   assert.equal(await tries(...command('pkill -f "tsx src/server.ts" 2>&1')), 'asks');
   assert.equal(await tries(...command('pkill -f \'tsx src/server.ts\' || echo "nothing found"')), 'off');
   // The user can change their mind.
   policy.denied.clear();
-  assert.equal(await tries(...command('taskkill /F /PID 16640')), 'asks');
+  assert.equal(await tries(...command('taskkill /F /PID 999999901')), 'asks');
 });
 
 test('nobody can stop the app itself, also not with a yes', async () => {
@@ -149,7 +150,7 @@ test('nobody can stop the app itself, also not with a yes', async () => {
 
 test('agents stop their own test server without a question, and any other program only with one', async () => {
   const { tries, policy } = agent();
-  const stop = command('taskkill /PID 7100 /F');
+  const stop = command('taskkill /PID 999999902 /F');
   policy.stopsOwn = () => Promise.resolve(false);
   assert.equal(await tries(...stop), 'asks');
   policy.stopsOwn = (text) => Promise.resolve(text.startsWith('taskkill'));
