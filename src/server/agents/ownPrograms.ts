@@ -134,3 +134,39 @@ export async function stopsOnlyOwn(command: string, since: number, starts: Start
   const all = await look().catch(() => new Map<string, Program>());
   return numbers.every((number) => isOwnProgram(number, all, OWN_SHELL, since, starts));
 }
+
+const RUNS_TESTS = /\s--test\b|[\\/](?:vitest|jest|mocha)\b/i;
+
+/**
+ * Test programs of a project that were started during the work and that nobody waits for any more: the shell that started them is gone. The user's
+ * own test run in a terminal always has its terminal, so it never counts.
+ */
+export function hangingTests(all: Map<string, Program>, folder: string, since: number): string[] {
+  const place = plain(path.resolve(folder));
+  const top = (number: string): { first: string; isOrphan: boolean; isInFolder: boolean } => {
+    let first = number;
+    let isInFolder = false;
+    for (let i = 0; i < MOST_PARENTS; i++) {
+      const program = all.get(first);
+      if (!program) break;
+      isInFolder ||= plain(program.command).includes(place);
+      const parent = all.get(program.parent);
+      // On Linux and macOS, the first program of the system takes over what lost its parent.
+      if (!parent || program.parent === '1' || parent.startedAt > program.startedAt) return { first, isOrphan: true, isInFolder };
+      first = program.parent;
+    }
+    return { first, isOrphan: false, isInFolder };
+  };
+  const found = [...all].filter(([, { command, startedAt }]) => startedAt >= since && RUNS_TESTS.test(command)).map(([number]) => top(number));
+  return [...new Set(found.filter(({ isOrphan, isInFolder, first }) => isOrphan && isInFolder && (all.get(first)?.startedAt ?? 0) >= since).map(({ first }) => first))];
+}
+
+/** Agents give up on tests that do not end, but these go on and take more and more memory. */
+export async function stopHangingTests(folder: string, since: number, look = allPrograms): Promise<number> {
+  const numbers = hangingTests(await look(), folder, since);
+  for (const number of numbers) {
+    if (SYSTEM === 'windows') await run('taskkill', ['/PID', number, '/T', '/F'], { timeout: LOOK_MS, windowsHide: true }).catch(() => undefined);
+    else process.kill(Number(number), 'SIGKILL');
+  }
+  return numbers.length;
+}
