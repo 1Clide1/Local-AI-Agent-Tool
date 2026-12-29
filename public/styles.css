@@ -71,6 +71,7 @@ body { background: var(--bg); color: var(--text); }
 .row-buttons { position: absolute; right: 4px; bottom: 2px; display: flex; opacity: 0; }
 .row:is(:hover, :focus-within) .row-buttons { opacity: 1; }
 .row-buttons button { padding: 3px 5px; min-height: 0; font-size: 13px; }
+.earlier { margin: 4px 0 14px; text-align: center; }
 .last-updated { margin: 18px 0 6px; text-align: center; }
 .download { display: grid; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 .download b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
