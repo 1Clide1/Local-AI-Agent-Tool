@@ -24,6 +24,10 @@ const WEAK_SHARE = 0.25;
  */
 export const freeLimit = (ramGb: number): number =>
   Math.round(Math.max(Math.min(LEAST_FREE_GB, Math.max(ramGb * SMALL_SHARE, Math.min(LEAST_WEAK_GB, ramGb * WEAK_SHARE))), ramGb * FREE_SHARE) * 10) / 10;
+/** What a browser with several tabs needs. It stays free even if the user lets the app use the full power of the computer. */
+const FULL_POWER_FREE_GB = 3;
+/** How much RAM the app leaves, with the limits on or off. */
+export const ramToLeave = (ramGb: number, limitsPower: boolean): number => (limitsPower ? freeLimit(ramGb) : Math.min(FULL_POWER_FREE_GB, freeLimit(ramGb)));
 /** With this much left, nobody notices the model. */
 const PLENTY_GB = 10;
 
