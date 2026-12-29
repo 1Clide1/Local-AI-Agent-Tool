@@ -90,7 +90,7 @@ export async function wrongWithPage(goal: string, signal: AbortSignal): Promise<
       if (found.length > 0) return { wrong: found };
       // One picture takes a moment, because the page is open anyway. A moving one would take many and be far larger.
       await page.evaluate(HIDE_MISSING);
-      return { wrong: [], picture: await page.screenshot({ type: 'jpeg', quality: 80 }), text: seen.text };
+      return { wrong: [], picture: await page.screenshot({ type: 'jpeg', quality: 80 }), text: `${seen.text}${seen.graphs > 0 ? `\n(The app counted ${seen.graphs} graphs with something drawn in them. A visitor sees them, and they are not in this text.)` : ''}` };
     } finally {
       await browser.close();
     }
