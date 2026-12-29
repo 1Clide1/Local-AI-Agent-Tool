@@ -15,8 +15,8 @@ export const physicalCores = (): number => Math.max(2, Math.ceil(os.cpus().lengt
 
 /** What engines may use of the processor and the graphics card at most. The rest keeps the computer stable and usable. */
 export const MOST_USED = 0.75;
-/** A model that also needs the RAM may fill more of the graphics card, because everything that lies there makes it faster. */
-export const MOST_OF_CARD = 0.8;
+/** Graphics memory that stays free for other programs next to a model that also needs the RAM. Everything on the card makes such a model faster. */
+export const CARD_FREE_MB = 1024;
 /**
  * Threads for an engine: as many as it likes, but never the whole processor, however small it is. With full power, one stays free, so that
  * the computer still reacts.
