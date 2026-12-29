@@ -1,7 +1,10 @@
 import type { ChatMessage } from '../../shared/types.js';
 
-/** A path in quotes may hold anything. Without them, it ends with the sentence or where the next instruction begins. */
-const PATH = /"((?:[a-z]:[\\/]|\/)[^"]*)"|'((?:[a-z]:[\\/]|\/)[^']*)'|((?:[a-z]:[\\/]?|(?<![\w.:/\\])\/(?=\w))(?:(?!\s+(?:and|then|please|so|because|for)\b)[^"'\n<>|?*,;])*)/gi;
+/**
+ * A path in quotes may hold anything. Without them, it ends with the sentence or where the next instruction begins. A drive
+ * alone counts too, but not the last letter of a word before a colon, such as in "a picture: a witch".
+ */
+const PATH = /"((?:[a-z]:[\\/]|\/)[^"]*)"|'((?:[a-z]:[\\/]|\/)[^']*)'|((?:(?<!\w)[a-z]:[\\/]|(?<![\w.:/\\])\/(?=\w))(?:(?!\s+(?:and|then|please|so|because|for)\b)[^"'\n<>|?*,;])*|(?<!\w)[a-z]:(?![^\s.,;!?)]))/gi;
 const clean = (path: string): string => path.trim().replace(/[.!\s]+$/, '');
 const same = (path: string): string => path.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
 
