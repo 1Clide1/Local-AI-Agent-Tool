@@ -56,7 +56,10 @@ need action from you the first one.
 - The page check of the app also finds names that are cut off, and the second look reads what a visitor sees, such as a falling stock in a list of rising ones.
 - No engine gets more than three quarters of the processor any more, also on weak computers with two or four threads.
 - Agents correct the cause of a wrong value and do not hide it. If a second look finds something new after the last finding is solved, they go on by themselves.
-- Qwen 4 always has at least 2 layers only on the graphics card, so that the card and the SSD are used before the RAM.
+- Qwen 4 keeps more of its most used parts on the graphics card, and may use 80% of it instead of 75%.
+- New section **Analytics** in Settings, with interactive graphs about models, answer times, tokens, compressed conversations and the load of the computer.
+- **Best for this computer** in Settings → Models recommends models by accuracy and speed. It replaces the setting for a wished speed.
+- New switch **Limit power usage** in Settings → Models. Off, the app may use nearly the whole computer, and still leaves 3 GB of RAM for a browser.
 - **Continue** in the chat: after a stop, an error or a closed app, the answer goes on where it ended. Answers are saved while they are written, so a crash of the computer no longer costs them.
 - After a crash or a closed app, the start pages of Chat and Agents offer to continue what was interrupted.
 - "Test" in the list of models gives a model eight small jobs in Chat and Agents and shows how many it got right, so you know what to trust it with.
