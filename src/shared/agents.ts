@@ -194,6 +194,8 @@ export interface Mission {
   note?: string;
   /** What was built, how it works, and what was decided, in the words of the main agent. For everything larger than a small change. */
   explained?: string;
+  /** Another model had finished it already, except for a doubt. Then the result says nothing about the one that took over. */
+  isInherited?: boolean;
   /** The agents think that it is finished, and only a second look has a doubt. The user decides. */
   isClaimed?: boolean;
   /** Ideas of the main agent for going on, once the goal is reached. The user decides whether anything happens. */
