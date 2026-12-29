@@ -1,16 +1,26 @@
 import { textOf } from '../../shared/textOf.js';
-import type { ChatMessage } from '../../shared/types.js';
+import type { ChatMessage, ToolCall } from '../../shared/types.js';
 import type { LlamaServer } from '../llama/llamaServer.js';
 import { filesNow } from '../agents/filesNow.js';
 import { judge, proofOf } from '../agents/judge.js';
 import { filesOf } from '../agents/talk.js';
+
+/** These only look something up. The answer stands on the screen already, and checking it would take longer than the answer itself. */
+const LOOKS_UP = /^(?:Read|Glob|Grep|Skill)$|__(?:web_search|web_fetch|chat_search|this_chat|library_search|library_read|remember|change_feature|change_voice)$/;
+/** From here on, a search was large enough that something can be missing. */
+const LARGE_SEARCH = 5;
+/** One text file that was written without an error. */
+const isNote = ({ name, input, isError }: ToolCall): boolean => name === 'Write' && !isError && /\.(?:txt|md|csv)$/i.test(textOf((input as { file_path?: unknown }).file_path));
+const WAS_REFUSED = /did not allow|said no|turned (this|it)? ?off/i;
 
 /** Whether an answer in the chat is worth a second look: work was done, and the user neither refused a part nor was asked something. */
 export function isWorthALook({ parts }: ChatMessage): boolean {
   const calls = parts.flatMap((part) => (part.type === 'tool' ? [part.call] : []));
   const last = parts.findLast((part) => part.type === 'text');
   if (calls.length === 0 || parts.some(({ type }) => type === 'media')) return false;
-  if (calls.some(({ isError, result }) => isError && /did not allow|turned (this|it)? ?off/i.test(textOf(result)))) return false;
+  const changes = calls.filter(({ name }) => !LOOKS_UP.test(name));
+  if (calls.length < LARGE_SEARCH && (changes.length === 0 || (changes.length === 1 && changes.every(isNote)))) return false;
+  if (calls.some(({ isError, result }) => isError && WAS_REFUSED.test(textOf(result)))) return false;
   return last?.type === 'text' && !/\?\W*$/.test(last.text.trim().split('\n').at(-1) ?? '');
 }
 
