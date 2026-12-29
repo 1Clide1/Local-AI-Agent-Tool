@@ -31,6 +31,7 @@ const recording = (async () => {
 
 try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Models', exact: true }).click();
   await page.getByText('Features on this computer').first().scrollIntoViewIfNeeded();
   await page.waitForTimeout(3000);
   await page.getByRole('button', { name: 'New chat', exact: true }).first().click();
