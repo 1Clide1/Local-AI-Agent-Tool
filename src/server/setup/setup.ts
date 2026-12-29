@@ -7,14 +7,16 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import type { Computer, PackId, SetupInfo, SetupPack, SuggestedModel } from '../../shared/types.js';
-import { CONTEXT } from '../../shared/types.js';
 import { DATA_DIR, MODELS_DIR, ROOT, loadSettings, saveSettings } from '../config.js';
-import { latestRevision, listFiles, fileUrl, lookUpFile, type HubFile } from '../hub/huggingFace.js';
+import { latestRevision, listFiles, fileUrl, lookUpFile, pageOf, type HubFile } from '../hub/huggingFace.js';
 import { modelLinks } from '../hub/modelLinks.js';
-import { modelDownloads, type ModelDownloads } from '../hub/modelDownloads.js';
-import { defaultModel } from '../../shared/modelAdvice.js';
-import type { Machine } from '../hub/speed.js';
-import { TESTED_SMALL, bestVersion, smallModels, suggestModels } from '../hub/suggest.js';
+import { modelDownloads, modelIdOf, type ModelDownloads } from '../hub/modelDownloads.js';
+import { bestFirst } from '../../shared/modelAdvice.js';
+import type { Reliability } from '../../shared/reliability.js';
+import { estimateTokens, speedFor, type Machine } from '../hub/speed.js';
+import { measuredSpeed } from '../llama/speeds.js';
+import { reliabilityOf, statistics } from '../statistics.js';
+import { TESTED_SMALL, bestVersion, smallModels, suggestModels, tooLarge } from '../hub/suggest.js';
 import { SYSTEM, SYSTEM_NAMES } from '../platform.js';
 import { readGraphics, readRam } from '../llama/hardware.js';
 import { HttpStatusError, downloadReliably } from '../web/fetcher.js';
@@ -28,6 +30,7 @@ const TAR = SYSTEM === 'windows' ? path.join(process.env.SystemRoot ?? 'C:\\Wind
 /** The app's own choices for computers with enough memory, best first. The first one that fits this computer is preselected. */
 const DEFAULTS: { repo: string; architecture: string; context: number; note: string; only?: RegExp }[] = [
   { repo: 'unsloth/Qwen4-35B-A3B-GGUF', architecture: 'moe', context: 262_144, note: 'The best results, and what the app is tuned for. Slower, and needs most of the memory.' },
+  { repo: 'unsloth/Qwen3.5-9B-GGUF', only: /-Q4_K_M\.gguf$/, architecture: 'qwen35', context: 262_144, note: 'Accurate and quick: it got every job of our tests right. Remembers less than Qwen 4.' },
   { repo: 'unsloth/Qwen3.5-4B-GGUF', only: /-Q4_K_M\.gguf$/, architecture: 'qwen35', context: 262_144, note: 'Quick, with a large context: about 95 tokens per second on an 8 GB card. Makes more mistakes on hard tasks.' },
   { repo: 'unsloth/Inkling-2-Mini-GGUF', architecture: 'inkling2_loop', context: 1_048_576, note: 'Strong at code, and needs half the memory of Qwen 4. The slowest of the three.' },
 ];
@@ -110,31 +113,46 @@ async function findSmall(machine: Machine, signal?: AbortSignal): Promise<Sugges
   return (await smallModels(machine, signal)).map((model) => ({ ...model, note: TESTED_SMALL.get(model.repo) ?? 'Popular on Hugging Face. Not tested in this app yet.', isSmall: true }));
 }
 
-/** Chat models for this computer: the defaults that fit, then what Hugging Face offers for code, and one for finance. */
-/** Models that reach a speed on this computer, the most capable first. */
-export async function modelsWithSpeed(machine: Machine, wish: number, signal?: AbortSignal): Promise<SuggestedModel[]> {
-  const found = await Promise.all([recommendModels(machine, signal), findSmall(machine, signal).catch(() => [])]);
-  const all = [...new Map(found.flat().map((m) => [m.repo, m])).values()];
-  return all.filter((m) => m.tokensPerSecond >= wish).sort((a, b) => b.bytes - a.bytes);
+/** Models that were downloaded here before, also if they were deleted since. */
+async function findKnown(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
+  const found = await Promise.all(statistics.downloads().map(async ({ repo, file, bytes }): Promise<SuggestedModel | undefined> => {
+    try {
+      if (tooLarge(bytes, machine)) return undefined;
+      await modelLinks.resolve(repo, file, { signal });
+    } catch {
+      return undefined; // no longer there
+    }
+    const tokensPerSecond = estimateTokens({ id: repo, parameters: 0 }, bytes, machine);
+    return { repo, file, bytes, quantizedBy: repo.split('/')[0] ?? repo, page: pageOf(repo), tokensPerSecond, speed: speedFor(tokensPerSecond), parameters: 0, downloads: 0, uploaded: '', note: 'You had this model before.' };
+  }));
+  return found.filter((m) => m !== undefined);
 }
 
-export async function recommendModels(machine: Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
+/** What the app knows about a model from tests and from work on this computer. A measured speed is better than an estimate. */
+function withFacts(model: SuggestedModel): SuggestedModel & { modelId: string; reliability: Reliability } {
+  const modelId = modelIdOf(model.file), tokensPerSecond = measuredSpeed(modelId) ?? model.tokensPerSecond;
+  return { ...model, modelId, tokensPerSecond, speed: speedFor(tokensPerSecond), reliability: reliabilityOf(modelId) };
+}
+
+/** Chat models for this computer, the best for it first: what the app and the user know already, then what Hugging Face offers for code and finance. */
+export async function recommendModels(machine: Computer & Machine, signal?: AbortSignal): Promise<SuggestedModel[]> {
   const searches = machine.isLowSpec
-    ? [findSmall(machine, signal)]
-    : [findDefaults(machine, signal), suggestModels('coding', machine, signal), suggestModels('finance', machine, signal)];
+    ? [findSmall(machine, signal), findKnown(machine, signal)]
+    : [findDefaults(machine, signal), findKnown(machine, signal), suggestModels('coding', machine, signal), suggestModels('finance', machine, signal)];
   const answers = await Promise.allSettled(searches);
   if (answers.some((a) => a.status === 'rejected' && a.reason instanceof HttpStatusError && a.reason.status === 429)) {
     throw new Error('Hugging Face got too many requests from this internet connection. Try again in five minutes.');
   }
-  if (answers.every((a) => a.status === 'rejected')) throw new Error('Could not reach Hugging Face. Check the internet connection and try again.');
   const lists: SuggestedModel[][] = answers.map((a) => (a.status === 'fulfilled' ? a.value : []));
-  const [chosen = [], coding = [], finance = []] = lists;
+  if (lists.every((list) => list.length === 0) && answers.some((a) => a.status === 'rejected')) throw new Error('Could not reach Hugging Face. Check the internet connection and try again.');
+  const [chosen = [], had = [], coding = [], finance = []] = lists;
+  const own = [...new Map([...had, ...chosen].map((m) => [m.repo, m])).values()];
   // Without a graphics card, a middling computer has enough memory for larger models, but they would be slow.
-  const preselected = defaultModel(chosen.map((m) => ({ id: m.repo, sizeGb: m.bytes / GB, context: Math.min(m.context ?? 0, CONTEXT.max), tokensPerSecond: m.tokensPerSecond })))?.id;
-  const ordered = [...chosen.filter((m) => m.repo === preselected), ...chosen.filter((m) => m.repo !== preselected)];
-  const first = ordered.length > 0 ? ordered : await findSmall(machine, signal);
-  const forCode = [...first, ...coding.filter((c) => !first.some((f) => f.repo === c.repo))];
-  const models = [...forCode.slice(0, MAX_SUGGESTIONS - 1), ...finance.slice(0, 1)];
+  const known = own.length > 0 ? own : await findSmall(machine, signal);
+  // On a weak computer, the order of the small models comes from a test of their own.
+  const first = machine.isLowSpec ? known.map(withFacts) : bestFirst(known.map(withFacts), machine);
+  const others = [...coding.slice(0, 2), ...finance.slice(0, 1)].filter((m) => !first.some(({ repo }) => repo === m.repo)).map(withFacts);
+  const models = [...first.slice(0, MAX_SUGGESTIONS - others.length), ...others];
   if (models.length === 0) throw new Error('No model that can use tools fits in the memory of this computer.');
   return models;
 }
