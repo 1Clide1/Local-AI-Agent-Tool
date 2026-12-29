@@ -11,7 +11,8 @@
 - **Your models, your drives:** search every kind of model on Hugging Face, download those for text, pictures and videos that run on your computer, move them to any drive or folder, and delete them into the recycle bin. Settings does it, and so do Chat and Agents when you ask.
 - **Room for your browser:** by itself, the app only takes models that leave 5 GB of 32 GB RAM free.
 - **Clear warnings:** deleting or replacing files always asks, with a warning of its own that says what could happen. It can be read aloud, and a sound plays when you are in another tab.
-- **Stop and Continue:** stop an answer or your agents at any time and go on later where they ended, also after a crash of the computer.
+- **Stop and Continue:** stop an answer or your agents at any time and go on later where they ended. After a crash, the agents go on by themselves.
+- **Order in your chats:** grouped by date in folders that open and close, with the time of the last change. Rename them, or pin them to the top, in Chat and in Agents.
 - **Test your models:** one click gives a model small jobs and shows what you can trust it with. The results stay when you delete it.
 - **Your keys stay secret:** a key in a message never gets into the chat, and every command that needs it asks you first.
 - **Whose turn it is:** both sections show whether the model loads, answers, checks, waits for you or has finished.
@@ -179,7 +180,7 @@ The **Agents** tab works on a goal by itself, for as long as it takes. A main ag
   file belongs to one of them, and a part such as tests waits for the code it needs.
 - **You can talk to them** at any time, in text or by voice: to add something, to correct them or to answer a question. With spoken answers turned on in the settings, you also hear what the team does.
 - **They check their work:** the app runs the tests three times itself, opens the page of a web app, compares the result with your goal, and only then lets them finish. At the end they explain what they built.
-- **Stop and Continue:** "Stop all agents" ends the work at once, and **Continue** goes on where it ended. Everything is saved while they work. After a crash of the computer, the page offers to continue.
+- **Stop and Continue:** "Stop all agents" ends the work at once, and **Continue** goes on where it ended. Everything is saved while they work. After a crash, they go on by themselves at the next start.
 - **When the goal is reached,** they suggest how to go on and rest until you write something.
 - **Several goals:** a goal that you add while they work waits in line and starts by itself.
 - **The browser** is a window of its own that you can watch. If a website needs a login or wants to see a person, the agents stop. You do it in their window and write or say "done". They never touch a login and never see your password. Some websites, and signing in with Google, refuse browsers that a program controls. The app does not get around that.
