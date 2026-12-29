@@ -16,6 +16,8 @@ const TIMEOUT_MS = 60_000;
 /** Can be made again, and may hold hundreds of thousands of files. */
 const SKIPPED = ['node_modules', '.git', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__', '.next', '.cache', '*.gguf', '*.safetensors'];
 
+const LOCK = 'index.lock';
+
 /** Holds the folder that the copies are from. */
 const PLACE = 'place';
 function placeOf(store: string): string | undefined {
@@ -86,7 +88,13 @@ export class UndoPoints {
   private async saveNow(label: string): Promise<boolean> {
     this.canSave ??= this.prepare();
     if (!(await this.canSave)) return false;
-    await this.git('add', '--all', '--', '.', ...SKIPPED.map((name) => `:(exclude,glob)**/${name}`));
+    try {
+      await this.git('add', '--all', '--', '.', ...SKIPPED.map((name) => `:(exclude,glob)**/${name}`));
+    } catch (error) {
+      // It was cut off after a minute. Without this, no later point could be saved either.
+      await rm(path.join(this.store, LOCK), { force: true });
+      throw error;
+    }
     const isSame = await this.git('diff', '--cached', '--quiet', 'HEAD').then(() => true, () => false);
     if (!isSame) await this.git('commit', '--quiet', '--allow-empty', '--no-verify', '-m', label);
     return true;
@@ -131,6 +139,9 @@ export class UndoPoints {
     const isWholePlace = [os.homedir(), path.parse(this.folder).root].some((place) => path.resolve(place) === path.resolve(this.folder));
     if (isWholePlace || !(await isSmallEnough(this.folder))) return false;
     if (await stat(path.join(this.store, 'HEAD')).then(() => true, () => false)) {
+      // Left by a save that was cut off, such as by a crash. Nobody else uses this store, and with it nothing could ever be saved again.
+      await rm(path.join(this.store, LOCK), { force: true });
+      await this.leaveOut();
       if (placeOf(this.store) === undefined) await writeFile(path.join(this.store, PLACE), path.resolve(this.folder));
       return true;
     }
@@ -139,12 +150,19 @@ export class UndoPoints {
       await run('git', ['init', '--quiet', '--bare', this.store], { windowsHide: true, timeout: TIMEOUT_MS });
       await writeFile(path.join(this.store, 'no-settings'), '');
       await writeFile(path.join(this.store, PLACE), path.resolve(this.folder));
+      await this.leaveOut();
       await this.git('commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'Empty');
       return true;
     } catch {
       await rm(this.store, { recursive: true, force: true });
       return false; // git is not installed
     }
+  }
+
+  /** Otherwise git walks through all of node_modules every time, which can take longer than it may. */
+  private async leaveOut(): Promise<void> {
+    await mkdir(path.join(this.store, 'info'), { recursive: true });
+    await writeFile(path.join(this.store, 'info', 'exclude'), `${SKIPPED.join('\n')}\n`);
   }
 
   private async git(...args: string[]): Promise<string> {
