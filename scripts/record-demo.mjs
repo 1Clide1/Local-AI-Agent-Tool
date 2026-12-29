@@ -13,6 +13,10 @@ const ANSWER_MS = 5 * 60_000;
 const QUESTION = 'Run the command "uname -sr" and tell me which operating system this is.';
 
 mkdirSync(folder, { recursive: true });
+// After the first answer, the app offers to put itself on the desktop and on a phone. These windows open after some seconds, and would then
+// cover the page in the middle of the recording.
+const answered = await fetch(`${address}/api/settings`, { method: 'PUT', headers: { 'x-harness': '1', 'content-type': 'application/json' }, body: JSON.stringify({ desktopAsked: true, phoneAsked: true }) });
+if (!answered.ok) throw new Error(`The settings could not be changed: ${answered.status}`);
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
 // The welcome animation has its own place in the app, and would only make this longer.
