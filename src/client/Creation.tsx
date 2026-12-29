@@ -16,7 +16,7 @@ interface Props {
 }
 
 /** A picture or video in the chat. Shows the original file, asks whether to save it, and offers that on a right click too. */
-export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurred, saved, isGood }, chatId, canRate, onSave, onMute }: Props) {
+export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurred, madeBy, saved, isGood }, chatId, canRate, onSave, onMute }: Props) {
   const url = `/previews/${chatId}/${encodeURIComponent(name)}`;
   const word = source ? 'screenshot' : MEDIA_WORDS[kind];
   const [isHidden, setHidden] = useState(!!isBlurred);
@@ -53,6 +53,7 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
       </div>
       <figcaption className="small">
         {source && <a className="muted" href={source} target="_blank" rel="noreferrer">{new URL(source).hostname}</a>}
+        {madeBy && madeBy.length > 0 && <span className="muted">Made by {madeBy.join(', then ')}</span>}
         {hasSound !== undefined && <span className="muted">{hasSound ? 'With sound' : 'Without sound'}</span>}
         {isBlurred && !isHidden && <Button variant="outline" className="small" onClick={() => setHidden(true)}>Blur</Button>}
         {hasSound && onMute && (
