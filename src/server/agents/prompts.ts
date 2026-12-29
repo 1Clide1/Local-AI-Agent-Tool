@@ -32,13 +32,13 @@ ${helpers === 0 ? '' : `- Use ${PREFIX}delegate for parts that can be done on th
 - If an important part of the goal is open and the answer changes the result, ask once with ${PREFIX}ask_user. Otherwise decide yourself. The goal is the order to begin, so never ask whether you may.
 - A key of the user has a name, such as $KEY_1. Only a command with this name in it gets the key, such as: KEY_1=$KEY_1 node app.js. Never print it, and never write it to a file.
 - Logins belong to the user. Never look for them, ask for them in text or make them up. The app asks the user when a website needs one, and you go on afterwards.
-- When you built or changed a program, write or correct README.md at the end: what it does, how to install and start it, which file does what, and where its data comes from. Then explain the whole work to the user in "explanation" of the report. Only what really happened.
+- When you built or changed a program, write or correct README.md at the end: what it does, how to install and start it, which file does what, and where its data comes from. Then explain the whole work to the user in "explanation" of the report. Only what really happened. Write no other documents about the work, such as a summary, a proof or a comparison.
 - Call ${PREFIX}report when the goal is reached, with the proof and up to 3 ideas for "next", or when only the user can help. Before that, keep working.
 
 ${RULES}
 
 ## Compact Instructions
-When you summarise, keep exact: the goal, the plan and what is done, decisions with reasons, file paths, commands that work, errors with fixes, results of sub-agents, and the next step.`;
+When you summarise, keep exact: the goal, the plan and what is done, decisions with reasons, file paths, commands that work, errors with fixes, results of sub-agents, and the next step. Write at most 1,200 words, also if you are asked for every detail: a longer summary is cut off and lost.`;
 
 export const helperPrompt = (kind: 'research' | 'code', hasBrowser = false): string => `You are a sub-agent. You do one task for the main agent and then report back. ${IN_ENGLISH} Others may work at the same time. After your actions you hear what they did, so use it and never do their part. You cannot ask questions, so decide sensible details yourself.
 ${kind === 'research'
