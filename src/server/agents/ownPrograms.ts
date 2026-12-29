@@ -135,7 +135,9 @@ export async function stopsOnlyOwn(command: string, since: number, starts: Start
   return numbers.every((number) => isOwnProgram(number, all, OWN_SHELL, since, starts));
 }
 
-const RUNS_TESTS = /\s--test\b|[\\/](?:vitest|jest|mocha)\b/i;
+const RUNS_TESTS = /\s--test\b|[\\/](?:vitest|jest|mocha)\b|\.(?:test|spec)\.[cm]?[jt]sx?\b|\bnpm\s+(?:run\s+)?test\b/i;
+/** Only these run tests. An editor that has a test open is no test. */
+const RUNNERS = /^"?(?:[^"]*[\\/])?(?:node|bash|sh|zsh|cmd|bun|deno)(?:\.exe)?"?(?:\s|$)/i;
 
 /**
  * Test programs of a project that were started during the work and that nobody waits for any more: the shell that started them is gone. The user's
@@ -157,7 +159,7 @@ export function hangingTests(all: Map<string, Program>, folder: string, since: n
     }
     return { first, isOrphan: false, isInFolder };
   };
-  const found = [...all].filter(([, { command, startedAt }]) => startedAt >= since && RUNS_TESTS.test(command)).map(([number]) => top(number));
+  const found = [...all].filter(([, { command, startedAt }]) => startedAt >= since && RUNNERS.test(command) && RUNS_TESTS.test(command)).map(([number]) => top(number));
   return [...new Set(found.filter(({ isOrphan, isInFolder, first }) => isOrphan && isInFolder && (all.get(first)?.startedAt ?? 0) >= since).map(({ first }) => first))];
 }
 
