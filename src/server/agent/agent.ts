@@ -37,6 +37,7 @@ import { createTools } from './tools.js';
 import { hook } from './hook.js';
 import { bugHunt } from '../agents/bugHunt.js';
 import { noSecondServer } from '../agents/oldServer.js';
+import { noBlindRead } from './noBlindRead.js';
 
 const THINKING_BUDGET = 4096;
 /** Notes about the user at the start of a conversation, at most about 600 tokens. */
@@ -226,7 +227,7 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
     ...(role?.maxTurns ? { maxTurns: role.maxTurns } : {}),
     ...(role && !role.isKept ? { persistSession: false } : {}),
     hooks: {
-      PreToolUse: [...(role?.breathe ? [{ hooks: [role.breathe] }] : []), ...(role?.team ? [{ hooks: [role.team.guard] }] : []), ...(role ? [{ matcher: 'Bash', hooks: [noSecondServer(chat.mission?.goal)] }] : []), { hooks: [alwaysAsk] }, { hooks: [isLight ? noRepeats(role ? chat.folder : undefined, onStuck) : noCircles(onStuck)] }, { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
+      PreToolUse: [...(role?.breathe ? [{ hooks: [role.breathe] }] : []), ...(role?.team ? [{ hooks: [role.team.guard] }] : []), ...(role ? [{ matcher: 'Bash', hooks: [noSecondServer(chat.mission?.goal)] }] : []), { matcher: 'Read', hooks: [noBlindRead(() => deps.llama.hasEyes)] }, { hooks: [alwaysAsk] }, { hooks: [isLight ? noRepeats(role ? chat.folder : undefined, onStuck) : noCircles(onStuck)] }, { hooks: [blockTurnedOff(role ? ALL_ON : savedSwitches)] }, { hooks: [blockPrivateFiles(chat.folder)] }, { matcher: 'Bash', hooks: [blockDangerousCommands] }],
       PostToolUseFailure: role ? [{ hooks: [hunt] }] : [],
       PostToolUse: [...(role ? [{ hooks: [hunt] }] : []), ...(isLight ? [{ matcher: 'Read', hooks: [plainRead] }] : []), ...(role?.team ? [{ hooks: [role.team.tell] }] : [])],
       PostCompact: [
