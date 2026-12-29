@@ -53,6 +53,12 @@ export function runCheck(command: string, folder: string, env: Record<string, st
   });
 }
 
+/** Everything since the goal was given, also from before a pause or a crash. Otherwise the check misses proof that is there. */
+export function workOn(goal: string, messages: ChatMessage[]): ChatMessage[] {
+  const from = messages.findLastIndex(({ role, parts }) => role === 'user' && parts.some((part) => part.type === 'text' && part.text === goal));
+  return messages.slice(Math.max(from, 0));
+}
+
 const shorten = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)} [shortened]` : text);
 
 /**
@@ -72,7 +78,7 @@ export function proofOf(messages: ChatMessage[]): string {
 
 /** Written first, because a model that looks at every part before it decides makes far fewer mistakes. */
 const partSchema = z.object({ part: z.string(), proof: z.string(), isDone: z.boolean() });
-const lookSchema = z.object({ parts: z.array(partSchema).max(6).optional(), reached: z.boolean(), missing: z.string() });
+const lookSchema = z.object({ parts: z.array(partSchema).max(10).optional(), reached: z.boolean(), missing: z.string() });
 /** After an earlier look, it first says whether what that one found is right now, also if something else is missing. */
 const verdictSchema = lookSchema.extend({ wasSolved: z.boolean().optional() });
 const againSchema = z.object({ wasSolved: z.boolean(), ...lookSchema.required().shape });
@@ -107,7 +113,7 @@ async function check(llama: Asked, goal: string, claim: string, proof: string, p
     body: JSON.stringify({
       model: MODEL_ALIAS,
       temperature: 0,
-      max_tokens: 900,
+      max_tokens: 1_500,
       reasoning_effort: 'off',
       messages: [{ role: 'system', content: SYSTEM_TEXT }, { role: 'user', content: `Goal:\n${goal}\n\n${place}\n\nThe agent says:\n${claim}\n\nProof:\n${proof || '(none)'}${again}` }],
       response_format: { type: 'json_schema', json_schema: { name: 'verdict', strict: true, schema: z.toJSONSchema(earlier ? againSchema : lookSchema.required()) } },
