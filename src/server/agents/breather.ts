@@ -16,7 +16,8 @@ export class Breather {
   private workingSince: number;
   private restUntil = 0;
 
-  constructor(private readonly now: () => number = Date.now, private readonly most = MOST_WORK) {
+  /** With full power, nobody rests. */
+  constructor(private readonly now: () => number = Date.now, private readonly limitsPower = true) {
     this.workingSince = now();
   }
 
@@ -25,8 +26,8 @@ export class Breather {
     const now = this.now();
     if (now < this.restUntil) return this.restUntil - now;
     const worked = now - this.workingSince;
-    if (worked < LEAST_WORK_MS) return 0;
-    const rest = Math.min(LONGEST_REST_MS, (worked * (1 - this.most)) / this.most);
+    if (!this.limitsPower || worked < LEAST_WORK_MS) return 0;
+    const rest = Math.min(LONGEST_REST_MS, (worked * (1 - MOST_WORK)) / MOST_WORK);
     this.restUntil = now + rest;
     this.workingSince = this.restUntil;
     return rest;
