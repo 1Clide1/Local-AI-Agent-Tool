@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { estimateTokens, speedFor } from '../src/server/hub/speed.js';
-import { bestOf, byDefault, defaultModel, drawbacksOf, performanceOf } from '../src/shared/modelAdvice.js';
+import { bestFirst, bestOf, byDefault, defaultModel, drawbacksOf, performanceOf } from '../src/shared/modelAdvice.js';
 import { blend, speedIn } from '../src/server/llama/speeds.js';
 
 const GIB = 1024 ** 3;
@@ -54,10 +54,6 @@ test('the default is the most capable model that is quick and has a large contex
   assert.equal(defaultModel([{ ...small, tokensPerSecond: 70 }, main])?.id, small.id);
   assert.equal(defaultModel([{ ...main, context: 65536 }, short])?.id, main.id);
   assert.equal(defaultModel([{ ...main, context: 32768 }, short])?.id, short.id);
-  // A wish of the user comes first.
-  assert.equal(defaultModel([small, main, short, large], 20)?.id, main.id);
-  assert.equal(defaultModel([small, main, short, large], 90)?.id, small.id);
-  assert.equal(defaultModel([small, main, short, large], 500)?.id, small.id);
   assert.equal(defaultModel<typeof small>([]), undefined);
 });
 
@@ -79,4 +75,12 @@ test('agents that share a model hardly change its measured speed', () => {
   assert.equal(blend(undefined, 80), 80);
   assert.equal(blend(90, 60), 89);
   assert.equal(blend(80, 90), 85);
+});
+
+test('recommends the models that are right most often and still quick', () => {
+  const model = (modelId: string, right: number, of: number, tokensPerSecond: number) => ({ modelId, reliability: { right, of }, tokensPerSecond });
+  const all = [model('Untested-7B', 0, 0, 90), model('Quick-but-wrong-3B', 3, 18, 120), model('Good-4B', 24, 28, 95), model('Better-9B', 18, 18, 55), model('Right-but-slow-30B', 18, 18, 4), model('Qwen4-35B-A3B-UD-IQ4_XS', 10, 10, 45)];
+  const order = (computer: { gpuGb: number; ramGb: number }) => bestFirst(all, computer).map(({ modelId }) => modelId.split('-')[0]);
+  assert.deepEqual(order({ gpuGb: 8, ramGb: 16 }), ['Better', 'Qwen4', 'Good', 'Untested', 'Right', 'Quick']);
+  assert.equal(order({ gpuGb: 8, ramGb: 32 })[0], 'Qwen4');
 });
