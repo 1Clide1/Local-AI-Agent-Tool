@@ -44,7 +44,7 @@ const mediaEntry = ({ id, name, detail }: MediaChoice): MenuEntry => ({ id: MEDI
 
 /** The models for the chat. Text comes first, because the chat is made for it. */
 export function chatGroups({ models, settings, mediaModels }: Status): ModelGroup[] {
-  const text = byDefault(models, settings.speedWish).map((model) => entryOf(model, settings.computer));
+  const text = byDefault(models).map((model) => entryOf(model, settings.computer));
   if (mediaModels.length === 0) return [{ entries: text }];
   return [
     { title: 'Text', note: 'Answers, code, files and the web. They also start a picture or video when you ask for one.', entries: text },
