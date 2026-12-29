@@ -6,26 +6,34 @@ const MAX_COMMANDS = 10;
 const MAX_COMMAND_CHARS = 200;
 
 /** A message's text without tool calls, shortened if it is very long. */
-function textOf(message: ChatMessage): string {
+function textOf(message: ChatMessage, maxChars: number): string {
   const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('').trim();
-  return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)} [shortened]` : text;
+  return text.length > maxChars ? `${text.slice(0, maxChars)} [shortened]` : text;
 }
 
 /**
  * The user's own messages, word for word, to give back to the model after older messages
  * were summarised. Summaries by small models lose instructions and facts the user gave.
- * When there is not enough room, the newest messages are kept.
+ * The latest request and the first one hold the rules, so they get most of the room and always stay. Then come the newest of the others.
  */
 export function userMessages(messages: ChatMessage[], maxChars: number): string {
-  const kept: string[] = [];
+  const own = messages.filter((m) => m.role === 'user');
+  const kept = new Map<number, string>();
   let used = 0;
-  for (const message of messages.filter((m) => m.role === 'user').reverse()) {
-    const line = `- ${textOf(message)}`;
-    if (used + line.length > maxChars) break;
+  const keep = (index: number, most: number): boolean => {
+    const message = own[index];
+    if (!message || kept.has(index)) return true;
+    const line = `- ${textOf(message, most)}`;
+    if (used + line.length > maxChars && kept.size > 0) return false;
     used += line.length;
-    kept.unshift(line);
-  }
-  return `Earlier messages were summarised. These are the user's own messages so far, word for word, oldest first:\n${kept.join('\n')}`;
+    kept.set(index, line);
+    return true;
+  };
+  const third = Math.max(MAX_MESSAGE_CHARS, Math.floor(maxChars / 3));
+  keep(own.length - 1, Math.min(third, maxChars));
+  keep(0, Math.min(third, maxChars));
+  for (let i = own.length - 2; i > 0; i--) if (!keep(i, MAX_MESSAGE_CHARS)) break;
+  return `Earlier messages were summarised. These are the user's own messages so far, word for word, oldest first:\n${[...kept].sort(([a], [b]) => a - b).map(([, line]) => line).join('\n')}`;
 }
 
 /** What was done in the chat, taken from its saved tool calls: no model has to work for this, and nothing is made up. */
