@@ -3,14 +3,16 @@ import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ModelState } from '../../shared/types.js';
+import type { ModelLoad } from '../../shared/analytics.js';
+import type { ModelState, Status } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath, loadSettings } from '../config.js';
 import { withoutSecrets } from '../env.js';
 import { launchArgs } from './args.js';
 import { correctedTemplate } from './chatTemplate.js';
-import { fillsCard, freeLimit } from '../../shared/load.js';
+import { fillsCard, ramToLeave } from '../../shared/load.js';
 import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
 import { planMemory, type MemoryPlan } from './memoryPlan.js';
+import { placeOf } from './place.js';
 import { readAhead } from './readAhead.js';
 import { LiveSpeed, type Live } from './liveSpeed.js';
 import { rememberSpeed, speedIn } from './speeds.js';
@@ -18,7 +20,7 @@ import { guardRam } from './ramGuard.js';
 import { rememberEngine } from '../oldEngines.js';
 import { giveWay } from '../giveWay.js';
 import { SYSTEM } from '../platform.js';
-import { physicalCores, readRam } from './hardware.js';
+import { askNvidia, physicalCores, readRam } from './hardware.js';
 import type { Model } from './models.js';
 import { errorText } from '../../shared/errors.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
@@ -45,9 +47,18 @@ const STATE_FILE = 'last-conversation';
 const STATE_TIMEOUT_MS = 20_000;
 
 /** One llama-server process and how it ended, if it has. */
+/** The engine explains at the start where it puts the model. */
+const STARTS_WITH = 60_000;
+
 interface Launch {
   child: ChildProcess;
   closed: Promise<void>;
+  /** What the engine wrote while it started. */
+  said: string;
+  startedAt: number;
+  /** The graphics card right before the start. */
+  cardBefore: Promise<Status['gpu']>;
+  limitsPower: boolean;
   failure?: string;
   /** Ended on purpose, to start again with the model spread in another way over the graphics card, the RAM and the SSD. */
   startsAgain?: boolean;
@@ -81,6 +92,9 @@ export class LlamaServer {
   isShortOfMemory = false;
   /** Runs once the server answers and before it counts as ready. */
   warmUp?: () => Promise<void>;
+  /** For the analytics: where a model lies once it is ready, and how quickly it wrote in every step. */
+  onLoaded?: (load: Omit<ModelLoad, 'at'>) => void;
+  onSpeed?: (tokensPerSecond: number) => void;
   private current?: Launch;
   private readonly liveSpeed = new LiveSpeed(async () => {
     const response = await fetch(`${this.url}/slots`, { headers: { authorization: `Bearer ${this.apiKey}` }, signal: AbortSignal.timeout(1_000) });
@@ -186,12 +200,13 @@ export class LlamaServer {
     for (const dir of [promptCache, savedState]) mkdirSync(dir, { recursive: true });
     // Measured before the start, because the engine soon uses some of it.
     const freeGb = os.freemem() / GB;
-    const limitGb = freeLimit(os.totalmem() / GB);
+    const { limitsPower, computer } = loadSettings();
+    const limitGb = ramToLeave(os.totalmem() / GB, limitsPower);
     const plan = planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb, limitGb });
     // Each attempt after a failure uses less memory.
     const memory = attempt === 0 || plan.memory === 'light' ? plan.memory : (MEMORY_MODES[attempt] ?? 'light');
     const lean = memory === 'fast' ? plan.lean : undefined;
-    const gpuGb = loadSettings().computer?.gpuGb ?? 0;
+    const gpuGb = computer?.gpuGb ?? 0;
     const args = launchArgs({
       promptCache,
       savedState,
@@ -215,7 +230,9 @@ export class LlamaServer {
       port: this.port,
       contextTokens,
       reservedGb: this.reservedGb,
+      limitsPower,
     });
+    const cardBefore = model.hasGpu ? askNvidia().catch(() => undefined) : Promise.resolve(undefined);
     const child = spawn(executable, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -235,8 +252,10 @@ export class LlamaServer {
       stream.on('data', (data: Buffer) => {
         log.write(data);
         tail = (tail + data.toString()).slice(-4000);
+        if (this.state === 'starting' && this.current === launch) launch.said = (launch.said + data.toString()).slice(0, STARTS_WITH);
         const tokensPerSecond = data.includes('eval time') ? speedIn(data.toString()) : undefined;
         // Agents that write at the same time share the speed, so that says nothing about one answer alone.
+        if (tokensPerSecond) this.onSpeed?.(tokensPerSecond);
         if (tokensPerSecond) void this.liveSpeed.busy().then((others) => others === 0 && rememberSpeed(model.id, tokensPerSecond));
         if (this.current !== launch || this.state !== 'starting') return;
         const hostGb = hostWeightsIn(tail);
@@ -261,6 +280,10 @@ export class LlamaServer {
     if (!model.fitsGpu && memory === 'light') readAhead(model.parts, Math.max(0, (freeGb - limitGb) * GB), ended.signal).catch(() => undefined);
     const launch: Launch = {
       child,
+      said: '',
+      startedAt: Date.now(),
+      cardBefore,
+      limitsPower,
       closed: new Promise((resolve) => {
         child.once('error', (error) => {
           launch.failure = error.message;
@@ -331,6 +354,15 @@ export class LlamaServer {
   }
 
   /** Waits until the model is loaded, brings back the last conversation, and prepares the instructions. */
+  /** Says where the model lies now. The engine's own log knows it best. */
+  private async tellPlace({ startedAt, cardBefore, said, limitsPower }: Launch): Promise<void> {
+    const { model, contextTokens } = this;
+    if (!model || !contextTokens || !this.onLoaded) return;
+    const seconds = (Date.now() - startedAt) / 1000;
+    const before = await cardBefore, after = before && (await askNvidia().catch(() => undefined));
+    this.onLoaded({ modelId: model.id, seconds, contextTokens, limitsPower, ...placeOf(said, model, before && after && { before: before.usedMb, after: after.usedMb }, knownHostWeights(model.id)) });
+  }
+
   private async waitUntilReady(launch: Launch, goesOn: boolean): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS;
     // A stop or a crash replaces `current`, which ends the wait.
@@ -341,7 +373,10 @@ export class LlamaServer {
         const isNew = await this.prepare(goesOn);
         // From now on, the instructions are not lost if the app is closed the hard way.
         if (isNew && this.current === launch) await this.conversation('save');
-        if (this.current === launch && !launch.failure) this.state = 'ready';
+        if (this.current === launch && !launch.failure) {
+          this.state = 'ready';
+          void this.tellPlace(launch);
+        }
         return;
       }
       if (Date.now() > deadline) {
