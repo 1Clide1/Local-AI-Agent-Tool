@@ -476,7 +476,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   });
   addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined });
   addAnalyticsRoutes(app, { analytics, memory });
-  addModelRoutes(app, { engines, listModels, forgetModels: () => (modelScan = undefined), startModel });
+  addModelRoutes(app, { engines, listModels, forgetModels: () => { modelScan = undefined; parts = undefined; }, startModel });
   addSkillRoutes(app);
   addRecycleBinRoutes(app, chats, (chat) => {
     if (loadSettings().memory) memory.keepChat(chat);
@@ -501,6 +501,23 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   });
   addAgentRoutes(app, { chats, missions, log, line, findChat, checkFolder, isIdle: () => !active && !switching, hasModel: async (mission) => (await modelOf(mission)).isRunning, llama, prepare: () => void readyForAgents().catch(() => undefined) });
 
+  /** What is installed next to the chat models. It takes dozens of looks at the drive, and nothing else can happen meanwhile. */
+  const lookForParts = () => ({
+    chatInstalled: existsSync(llamaServerPath()),
+    mediaModels: mediaChoices(),
+    mediaInstalled: { image: isInstalled('image'), video: isInstalled('video') },
+    hasBrowser: hasBrowser(),
+    speech: speechAvailable(),
+    speaker: speaker.isInstalled,
+    voiceModels: installedVoices(),
+  });
+  let parts: { at: number; download?: string; found: ReturnType<typeof lookForParts> } | undefined;
+  const installedParts = () => {
+    const download = modelDownloads.status?.state;
+    // The end of a download shows at once.
+    if (!parts || Date.now() - parts.at > MODEL_SCAN_MS || parts.download !== download) parts = { at: Date.now(), download, found: lookForParts() };
+    return parts.found;
+  };
   app.get('/api/status', async (_req, res) => {
     const [gpu, models, live] = await Promise.all([readGpu(), listModels(), engines.active === 'chat' ? llama.live() : undefined]);
     const settings = loadSettings();
@@ -510,9 +527,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       modelsFolder: MODELS_DIR,
       download: modelDownloads.status,
       engine: engines.active,
-      chatInstalled: existsSync(llamaServerPath()),
-      mediaModels: mediaChoices(),
-      mediaInstalled: { image: isInstalled('image'), video: isInstalled('video') },
+      ...installedParts(),
       model: engines.status(),
       settings,
       defaultFolder: START_FOLDER,
@@ -523,10 +538,6 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       answering: active && active.chat.id !== missions.activeId ? active.chat.id : undefined,
       ...(turns.latest ? { turn: turns.latest } : {}),
       ...(modelTest.status ? { modelTest: modelTest.status } : {}),
-      hasBrowser: hasBrowser(),
-      speech: speechAvailable(),
-      speaker: speaker.isInstalled,
-      voiceModels: installedVoices(),
       ram: readRam(),
       cpu: readCpu(),
       gpu,
