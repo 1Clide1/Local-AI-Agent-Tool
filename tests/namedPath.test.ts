@@ -12,4 +12,9 @@ test('takes the folder that the user wrote, and not what a small model made of i
   assert.equal(meantPath('D:\\b', says('move it from "C:\\a" to "D:\\b"')), 'D:\\b');
   assert.equal(meantPath('D:\\', says('move it to my other drive')), 'D:\\');
   assert.deepEqual(pathsIn('Move it to E:\\Models and then tell me'), ['E:\\Models']);
+  assert.deepEqual(pathsIn('Move it to E: please'), ['E:']);
+});
+
+test('a word before a colon is no drive', () => {
+  for (const text of ['Make a picture: A gothic witch in cartoon style: an adult woman with long black hair and pale skin', 'Note:/ see below', 'look at https://example.com/a and http://localhost:3000/b']) assert.deepEqual(pathsIn(text), [], text);
 });
