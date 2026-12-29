@@ -44,6 +44,12 @@ interface Options {
 }
 
 /**
+ * For a picture or video, the reader goes on with the description, unless the user turned that off. If it stayed then, it would share the
+ * graphics card with the picture model, which became several times slower.
+ */
+export const isReadOn = (decision: Decision | undefined, describes: boolean): boolean => describes && (decision?.kind === 'image' || decision?.kind === 'video');
+
+/**
  * Decides whether a message gets a text, a picture or a video. A running chat model decides that itself, because it knows the
  * conversation. Otherwise the small reader does, before anything large is loaded. Undefined if the user cancelled.
  */
@@ -73,8 +79,7 @@ export async function decideKind({ text, chat, attachments, run, engines, interp
     const wanted = own ?? (await askForKind(run, text));
     decision = wanted && { kind: wanted === 'text' ? 'chat' : wanted };
   } finally {
-    // For a picture or video, it goes on with the description.
-    if (decision?.kind !== 'image' && decision?.kind !== 'video') await interpreter.release();
+    if (!isReadOn(decision, loadSettings().pictures.interpret)) await interpreter.release();
   }
   return decision;
 }
