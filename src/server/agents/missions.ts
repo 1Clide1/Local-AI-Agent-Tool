@@ -620,7 +620,7 @@ export class Missions {
       const isKept = await undo.save('After the last round').catch(() => false);
       const changed = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
       if (mission.state === 'done') mission.followUp = await followUp(deps.llama, { ...mission, messages: chat.messages }, run.abort.signal);
-      if (!mission.isTest && !mission.isClaimed && (mission.state === 'done' || outcome.end === 'stuck')) {
+      if (!mission.isTest && !mission.isClaimed && !mission.isInherited && (mission.state === 'done' || outcome.end === 'stuck')) {
         // After another model got stuck, only the time since then belongs to this one.
         const worked = (mission.tried?.length ? 0 : (mission.workedMs ?? 0)) + Date.now() - startedAt;
         this.desk.onResult({ isRight: mission.state === 'done', isCoding: isCodingSession(changed ?? filesOf(chat.messages.slice(-1), chat.folder)), rounds: mission.round, minutes: worked / 60_000 });
