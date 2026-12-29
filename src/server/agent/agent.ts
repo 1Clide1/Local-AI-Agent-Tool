@@ -68,7 +68,7 @@ const outsidePass = new TimedPass(() => loadSettings().allowMinutes);
 
 /** For the summary that replaces older messages in long chats. */
 const COMPACT = `## Compact Instructions
-When you summarise the conversation, keep exact: the goal and every requirement, decisions with their reasons, file paths and what is in them, names of functions and settings, commands that work, errors with their fixes, and the next steps. Leave out greetings and file contents that can be read again.`;
+When you summarise the conversation, keep exact: the goal and every requirement, decisions with their reasons, file paths and what is in them, names of functions and settings, commands that work, errors with their fixes, and the next steps. Leave out greetings and file contents that can be read again. Write at most 1,200 words, also if you are asked for every detail: a longer summary is cut off and lost.`;
 
 /**
  * Deliberately short: every token here is processed by the local GPU.
@@ -80,6 +80,8 @@ ${UNDERSTANDING}
 ${GOES_ON}
 Before you use a tool, say in one short sentence what you are about to do and why, for example "I'll search the web for the latest version."
 Read files before editing them. Use Glob and Grep to find files rather than guessing names.
+When an answer needs proof, such as maths, a comparison or a claim that could be wrong, show the steps in short, check the result in a second way, and say how you checked it. Simple questions need none of this.
+When you write code into files, run it, also with empty and unusual input, and say what came out. A whole project gets unit tests that "npm test" runs.
 When facts from the web would make the answer better, such as current or unknown facts, use web_search, then web_fetch the best result. The app asks the user for permission, so do not ask yourself. If the user gives a link, open it with web_fetch before you answer. To save web pages use web_scrape. To find existing pictures use image_search, then image_save. To make a new picture or video use create_media.
 Only delete, move or overwrite files when the user asked for exactly that. Every deletion, replacement, installation or change of the system needs its own yes: wait for it, and silence is not a yes. If they deny an action, do not try it in another way. Stop and ask. Check library_search before fetching a page again.
 If the user refers to an earlier chat, or you lack something they may have told you before, use chat_search. When they tell you something about themselves or their projects that will matter in later chats, save it with remember.
