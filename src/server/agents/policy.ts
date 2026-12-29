@@ -93,7 +93,8 @@ export class AgentPolicy {
 
   /** The file did not exist when this work began, such as one that "npm init" made. */
   async isMadeNow(file: string): Promise<boolean> {
-    return stat(file).then(({ birthtimeMs }) => birthtimeMs > this.startedAt, () => false);
+    // The start is cut to a whole millisecond. A file from the same one may be older, and then it belongs to the user.
+    return stat(file).then(({ birthtimeMs }) => birthtimeMs >= this.startedAt + 1, () => false);
   }
 
   /** One answer for a whole kind of action, so that the user is not asked for every single one. */
