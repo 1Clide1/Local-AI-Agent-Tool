@@ -358,3 +358,5 @@ What the owner asked for, in the order it was asked. Later items override earlie
 301. What the engine keeps in RAM for a model on the graphics card depends on the RAM that is free, and never touches the reserve.
 302. Nobody can stop the app itself, its engines or what started it through a command, also not with a yes, because all work would end.
 303. Commands and programs of agents do not get the app's own settings, such as its port. Otherwise a web server of a project starts on the port of the app.
+304. A test that fails more than once, on a computer or on GitHub, is diagnosed and fixed, and the user hears what happened. Tests are never skipped or weakened to pass, and a stuck one ends by itself.
+305. Sub-agents that wait for RAM start in the order in which they were asked for.
