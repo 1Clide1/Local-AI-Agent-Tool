@@ -6,6 +6,7 @@ import { DownloadProgress } from './DownloadProgress.js';
 import { ModelFacts, modelName } from './ModelFacts.js';
 import { api } from './api.js';
 import { errorText } from '../shared/errors.js';
+import { accuracyOf } from '../shared/reliability.js';
 
 const GB = 1024 ** 3;
 const describe = ({ system, gpu, gpuGb, ramGb, cpu, isShared }: Computer) =>
@@ -57,7 +58,7 @@ function ModelChoice({ model, computer, isRecommended, isChosen, onChoose }: Mod
       <Check type="radio" name="model" checked={isChosen} onChange={() => onChoose(repo)} />
       <span>
         <b>{modelName(repo)}</b> {isRecommended && <span className="tag">Recommended for this computer</span>}
-        {note && <span className="small muted">{note}</span>}
+        {note && <span className="small muted">{note} {model.reliability && model.reliability.of > 0 && `${accuracyOf(model.reliability).text}.`}</span>}
         <ModelFacts model={model} computer={computer} />
       </span>
     </label>
