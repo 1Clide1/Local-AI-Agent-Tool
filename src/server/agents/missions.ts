@@ -51,7 +51,8 @@ import { KEY_NOTE, hasHiddenKey } from '../../shared/keys.js';
 import { keyRing } from '../keys.js';
 import { Patience } from './patience.js';
 import { askInstead, withQuestion } from './questions.js';
-import { fixTests, hasOwnTests, lacksTests, strengthenTests, testedProof, testedText, TIMES, tryTests, weakTests, writeTests } from './ownTests.js';
+import { fixTests, hasOwnTests, lacksTests, QUIET_MS, strengthenTests, testedProof, testedText, TIMES, tryTests, weakTests, writeTests } from './ownTests.js';
+import { stopHangingTests } from './ownPrograms.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
 import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
 import { programsHere } from './programs.js';
@@ -571,7 +572,7 @@ export class Missions {
             }
             run.emit({ type: 'progress', text: 'Running the tests of the project' });
             const env = safeEnv(deps);
-            const tested = await tryTests(() => runCheck('npm test', chat.folder, env, run.abort.signal), isLowSpec(deps.settings) ? 1 : TIMES);
+            const tested = await tryTests(() => runCheck('npm test', chat.folder, env, run.abort.signal, QUIET_MS), isLowSpec(deps.settings) ? 1 : TIMES);
             run.abort.signal.throwIfAborted();
             if (tested.failed > 0) {
               run.emit({ type: 'notice', text: testedText(tested), ...(tested.output ? { details: tested.output } : {}) });
@@ -615,6 +616,7 @@ export class Missions {
       await this.team?.stopAll();
       this.team = undefined;
       await browser.close();
+      await stopHangingTests(chat.folder, startedAt).catch(() => undefined);
       const isKept = await undo.save('After the last round').catch(() => false);
       const changed = isKept && start ? await undo.changedSince(start).catch(() => undefined) : undefined;
       if (mission.state === 'done') mission.followUp = await followUp(deps.llama, { ...mission, messages: chat.messages }, run.abort.signal);
