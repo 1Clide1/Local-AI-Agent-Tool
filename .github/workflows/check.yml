@@ -23,7 +23,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run check
+      # Some tests need a screen, which Linux does not have here. A stuck test ends after minutes and does not block for the whole time.
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a npm run check' || 'npm run check' }}
+        timeout-minutes: 15
       - name: One-click setup with a small model
         run: node scripts/try-setup.mjs demo
       - uses: actions/upload-artifact@v4
