@@ -40,7 +40,7 @@ import { downloadWish } from '../../shared/downloadWish.js';
 import { askForModel } from '../hub/askForModel.js';
 import { handOverFirst, isCodingSession, missingFor, savePicture } from './handover.js';
 import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
-import { needsRealData, useRealData } from './madeUp.js';
+import { fixedListIn, needsRealData, pickFromAll, useRealData } from './madeUp.js';
 import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
 import { mayHaveParts, planParts } from './plan.js';
 import { judge, proofOf, runCheck, type Verdict } from './judge.js';
@@ -51,7 +51,7 @@ import { KEY_NOTE, hasHiddenKey } from '../../shared/keys.js';
 import { keyRing } from '../keys.js';
 import { Patience } from './patience.js';
 import { askInstead, withQuestion } from './questions.js';
-import { TIMES, fixTests, hasOwnTests, strengthenTests, testedProof, testedText, tryTests, weakTests } from './ownTests.js';
+import { fixTests, hasOwnTests, lacksTests, strengthenTests, testedProof, testedText, TIMES, tryTests, weakTests, writeTests } from './ownTests.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
 import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
 import { programsHere } from './programs.js';
@@ -371,10 +371,12 @@ export class Missions {
       // A crash or power cut should not cost hours of work.
       if (event.type === 'tool_result' && Date.now() - savedAt > SAVE_MS) {
         savedAt = Date.now();
+        mission.aliveAt = savedAt;
         void this.desk.save(chat).catch(() => undefined);
       }
     });
     const isFirst = chat.messages.length === 0;
+    mission.aliveAt = Date.now();
     chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(mission.attached?.length ? { attachments: mission.attached } : {}) }, reply);
     const board = new TeamBoard(chat.folder);
     board.join(LEAD, 'Main agent', 'Works on the goal');
@@ -451,6 +453,8 @@ export class Missions {
     let handovers = 0;
     let testRepairs = 0;
     let hasStrengthened = false;
+    let hasAskedForTests = false;
+    let hasSeenLists = false;
     let picture: string | undefined;
     try {
       const setUp = this.mainAgent(chat, run, deps, policy, browser);
@@ -522,6 +526,12 @@ export class Missions {
             return { reached: false, missing: useRealData(invented), isReminder: true };
           }
           if (invented.length > 0) return { reached: false, missing: useRealData(invented) };
+          const fixed = hasSeenLists ? [] : await withMadeUp(chat.folder, changed, (file, text) => fixedListIn(mission.goal, file, text));
+          if (fixed.length > 0) {
+            hasSeenLists = true;
+            run.emit({ type: 'notice', text: `${fixed.map(({ file }) => file).join(', ')} always takes the same entries from a list in the code. I let it choose from all of them before I finish.` });
+            return { reached: false, missing: pickFromAll(fixed), isReminder: true };
+          }
           const page = pageOf(mission.goal);
           let shown = '';
           if (page && hasBrowser()) {
@@ -543,6 +553,11 @@ export class Missions {
             hasTidied = true;
             run.emit({ type: 'notice', text: `I remove my trial lines before I finish: ${untidy.join(', ')}.` });
             return { reached: false, missing: tidyFirst(untidy), isReminder: true };
+          }
+          if (mission.check === undefined && !hasAskedForTests && !isLowSpec(deps.settings) && isCodingSession(changed) && (await lacksTests(mission.goal, chat.folder, chat.messages))) {
+            hasAskedForTests = true;
+            run.emit({ type: 'notice', text: 'This project has no unit tests yet, so nothing proves that it works. I write them before I finish.' });
+            return { reached: false, missing: writeTests, isReminder: true };
           }
           // The word of the agent is not enough here either: tests that passed once can fail the next time.
           if (mission.check === undefined && (await hasOwnTests(chat.folder, chat.messages))) {
@@ -855,7 +870,7 @@ export class Missions {
     run.emit({ type: 'progress', text: 'Checking whether the goal is reached' });
     try {
       const verdict = await judge(deps.llama, mission.understood ? `${mission.goal}\n(What the user means, as the agent said at the start: ${mission.understood})` : mission.goal, summary, proofOf(chat.messages.slice(-1)) + (await filesNow(chat.folder, changed)) + shown, `The agent works in the folder ${chat.folder}, and all its commands start there. In it now: ${(await namesIn(chat.folder)).slice(0, 60).join(', ') || 'nothing'}`, run.abort.signal, earlier);
-      run.emit({ type: 'notice', text: verdict.reached ? 'A second look confirmed that the goal is reached.' : `A second look found something missing: ${verdict.missing}` });
+      run.emit({ type: 'notice', text: verdict.reached ? 'A second look confirmed that the goal is reached.' : `A second look found something missing: ${verdict.missing}`, ...(verdict.parts?.length ? { details: proofList(verdict.parts) } : {}) });
       return verdict;
     } catch (error) {
       run.abort.signal.throwIfAborted();
@@ -866,8 +881,11 @@ export class Missions {
   }
 }
 
+/** Every part of the goal with its proof, for the user. */
+const proofList = (parts: { part: string; proof: string; isDone: boolean }[]): string => parts.map(({ part, proof, isDone }) => `${isDone ? '✓' : '✗'} ${part}\n   ${proof || 'no proof'}`).join('\n');
+
 /** For programs of the project that the app runs itself. They must not see the key of the engine. */
-const safeEnv = ({ llama, settings }: Dependencies): Record<string, string> =>
+export const safeEnv = ({ llama, settings }: Pick<Dependencies, 'llama' | 'settings'>): Record<string, string> =>
   Object.fromEntries(Object.entries(agentEnv(llama, llama.contextTokens ?? CONTEXT.min, settings)).filter(([name]) => name !== 'ANTHROPIC_AUTH_TOKEN'));
 
 /** The check runs without asking again, so it must be harmless. */
