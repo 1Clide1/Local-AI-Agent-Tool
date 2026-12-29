@@ -18,7 +18,7 @@ import { askedAtTheEnd, isWorthALook, shouldLeadOn, whatIsMissing } from './agen
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
 import { ActionLog } from './actionLog.js';
-import { attachedText, picturesOf } from './agents/attached.js';
+import { picturesOf, seenText } from './agents/attached.js';
 import { Missions, safeEnv } from './agents/missions.js';
 import { MAX_HELPERS, agentModel, betterModel, otherModel, type Mission, canRunAgent } from '../shared/agents.js';
 import { provenText } from '../shared/reliability.js';
@@ -58,7 +58,7 @@ import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { measuredSpeed } from './llama/speeds.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
-import { isInstalled, mediaChoices, pictureModels } from './media/mediaModels.js';
+import { familyOf, isInstalled, kindOf, mediaChoices, pictureModels } from './media/mediaModels.js';
 import type { Wifi } from './access/wifi.js';
 import { describeModel } from './llama/describe.js';
 import { mediaGuide } from './agent/skills.js';
@@ -844,13 +844,13 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         const seen = unseen.length > 0 ? await lookAt(unseen, run).catch(() => undefined) : undefined;
         run.abort.signal.throwIfAborted();
         if (seen) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures, so another of your models looked at them.`, details: seen });
-        else if (unseen.length > 0) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures. Choose one that can at the top, such as Qwen 3.5.` });
+        else if (unseen.length > 0) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures. Download Qwen 3.5 4B in Settings under Models, which can, and it will look at them for every other model.` });
         const files = order ? given : unseen.length > 0 ? given.filter((file) => !unseen.includes(file)) : await framesFor(given, run.abort.signal);
         const rule = loadSettings().memory ? memory.hearRule(text, chat.folder, 'a chat') : undefined;
         if (rule) run.emit({ type: 'notice', text: rule });
         const talk = (prompt: string) => respond(chat, prompt, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
         if (!order) {
-          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + (unseen.length > 0 ? attachedText(unseen, seen) : '') + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
+          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + seenText(unseen, seen) + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
           // The model looks at its own work once more, and goes on by itself if a part is missing.
           if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
           const looks = !isLowSpec(loadSettings()) && !run.abort.signal.aborted;
@@ -875,7 +875,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           said: wish,
           shape: loadSettings().media.video.shape,
           ...('last' in route && route.last ? { last: route.last } : {}),
-          ...(engines.picked ? { picked: engines.picked } : {}),
+          ...(engines.picked && kindOf(familyOf(engines.picked)) === order.kind ? { picked: engines.picked } : {}),
           guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,
           ...(loadSettings().pictures.askModels ? { models: pictureModels() } : {}),
