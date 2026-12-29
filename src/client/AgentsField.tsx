@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AgentSettings } from '../shared/agents.js';
 import type { LoggedAction, Status } from '../shared/types.js';
-import { Details, Select, Summary } from './ui/index.js';
+import { Details, Select, Summary, Switch } from './ui/index.js';
 import { AgentPermissions } from './AgentPermissions.js';
 import { FINANCE_RISK } from '../shared/finance.js';
 import { TeamField } from './TeamField.js';
@@ -32,6 +32,13 @@ export function AgentsField({ agents, status, isLowSpec, onChange, onError }: Pr
         <Select value={agents.maxRounds} onChange={(e) => onChange({ ...agents, maxRounds: Number(e.target.value) })}>
           {[10, 25, 50, 100, 250, 1000].map((n) => <option key={n} value={n}>{n} rounds</option>)}
         </Select>
+      </label>
+      <label className="field">
+        <span>
+          Go on after an unexpected end
+          <p className="small muted">If the app or the computer closes in the middle of the work, the agents go on at the next start. If it happens again within 10 minutes, they wait for you.</p>
+        </span>
+        <Switch checked={agents.goesOn} onChange={(e) => onChange({ ...agents, goesOn: e.target.checked })} />
       </label>
       <TeamField agents={agents} status={status} onChange={onChange} />
       <HelperModelField agents={agents} status={status} onChange={onChange} />
