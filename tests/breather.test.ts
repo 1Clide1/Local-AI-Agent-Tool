@@ -27,3 +27,10 @@ test('waiting for the user counts as a break, and no break takes long', () => {
   now = 1_500_000;
   assert.equal(breather.next(), 50_000);
 });
+
+test('with full power, agents work without breaks', () => {
+  let now = 0;
+  const breather = new Breather(() => now, false);
+  now = 600_000;
+  assert.equal(breather.next(), 0);
+});
