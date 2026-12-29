@@ -55,7 +55,7 @@ import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { measuredSpeed } from './llama/speeds.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
-import { isInstalled, mediaChoices } from './media/mediaModels.js';
+import { isInstalled, mediaChoices, pictureModels } from './media/mediaModels.js';
 import type { Wifi } from './access/wifi.js';
 import { describeModel } from './llama/describe.js';
 import { mediaGuide } from './agent/skills.js';
@@ -133,7 +133,7 @@ const settingsSchema = z.object({
   limitsPower: z.boolean(),
   cursorEffects: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
-  pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), finish: z.boolean().default(false) }),
+  pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), askModels: z.boolean().default(true) }),
   media: z.object({
     image: z.object({ shape: z.enum(['square', 'wide', 'tall']) }),
     video: z.object({ shape: z.enum(['wide', 'tall']), seconds: z.number().refine((s) => VIDEO_SECONDS.includes(s)) }),
@@ -844,7 +844,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           ...(engines.picked ? { picked: engines.picked } : {}),
           guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,
-          finishes: loadSettings().pictures.finish,
+          ...(loadSettings().pictures.askModels ? { models: pictureModels() } : {}),
           stopAsking: () => saveSettings({ ...loadSettings(), pictures: { ...loadSettings().pictures, askReference: false } }),
         });
       });
