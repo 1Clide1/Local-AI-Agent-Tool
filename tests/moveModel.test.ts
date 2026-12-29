@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -71,6 +71,10 @@ test('a model goes to a drive or into any folder, but not where it is already or
   const [move] = await planMove(model, place);
   assert.equal(move?.to, path.join(place, 'here', 'model.gguf'));
   await assert.rejects(planMove(model, path.dirname(file.from)), /already in/);
+  // The same folder in other words: through a link, or with the short names of Windows.
+  const link = path.join(dir, 'link to the models');
+  await symlink(path.dirname(file.from), link, 'junction');
+  await assert.rejects(planMove(model, link), /already in/);
   await assert.rejects(planMove(model, 'relative'), /whole path/);
   await assert.rejects(planMove(model, process.platform === 'win32' ? 'C:\\Windows\\Models' : '/usr/models'), /system/);
 });
