@@ -27,7 +27,7 @@ test('a model on the graphics card serves several agents at once, and uses the f
   // One that only just fits leaves a quarter of the card free with smaller packages.
   assert.deepEqual([false, true].map((isTight) => valueOf(launchArgs({ ...options, fitsGpu: true, isTight }), '--ubatch-size')), ['2048', '512']);
   const tight = (contextTokens: number) => launchArgs({ ...options, fitsGpu: true, isTight: true, contextTokens });
-  assert.deepEqual([32768, 65536].map((size) => [valueOf(tight(size), '--parallel'), valueOf(tight(size), '--fit-target')]), [['2', '1000'], ['2', '1200']]);
+  assert.deepEqual([32768, 65536].map((size) => [valueOf(tight(size), '--parallel'), valueOf(tight(size), '--fit-target')]), [['2', '512'], ['2', '512']]);
   assert.deepEqual([2.6, 5.4].map((sizeGb) => fillsCard({ sizeGb, fitsGpu: true }, 8)), [false, true]);
 });
 
