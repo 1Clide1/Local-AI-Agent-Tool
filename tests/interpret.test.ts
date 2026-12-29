@@ -12,7 +12,7 @@ import { judgePrompt } from '../src/server/media/mature.js';
 import { isModelInstalled } from '../src/server/media/mediaModels.js';
 import type { Model } from '../src/server/llama/models.js';
 import type { ModelState, RunEvent } from '../src/shared/types.js';
-import { isReadOn } from '../src/server/media/route.js';
+import { isReadOn, kindInWords } from '../src/server/media/route.js';
 
 const MODEL = { id: 'reader' } as Model;
 let server: Server;
@@ -111,6 +111,13 @@ const PICTURE_MODELS = [
   { id: 'image' as const, name: 'Z-Image Turbo', detail: '', isMature: false }, { id: 'reference' as const, name: 'FLUX.2 klein', detail: '', isMature: false },
   { id: 'hub:pony.gguf' as const, name: 'Pony', detail: '', isMature: true },
 ];
+
+test('plain words for a video or a picture count more than the model that was used last', () => {
+  for (const text of ['Make a video of waves rolling onto a beach at sunset', 'please create a short clip of a cat', 'I want an animation of a rocket']) assert.equal(kindInWords(text), 'video', text);
+  for (const text of ['Draw a picture of a lighthouse', 'make me a logo for a bakery']) assert.equal(kindInWords(text), 'image', text);
+  // Both, or neither: then the model that is chosen decides.
+  for (const text of ['Make a video from this picture', 'a red bicycle in front of a bakery', 'What is a video codec?']) assert.equal(kindInWords(text), undefined, text);
+});
 
 test('asks which models make a picture, before the description is read', async () => {
   let choices: string[] = [];
