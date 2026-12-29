@@ -12,6 +12,7 @@ import { judgePrompt } from '../src/server/media/mature.js';
 import { isModelInstalled } from '../src/server/media/mediaModels.js';
 import type { Model } from '../src/server/llama/models.js';
 import type { ModelState, RunEvent } from '../src/shared/types.js';
+import { isReadOn } from '../src/server/media/route.js';
 
 const MODEL = { id: 'reader' } as Model;
 let server: Server;
@@ -99,4 +100,9 @@ test('hears whether several subjects are together or become one', () => {
   assert.deepEqual([planOf('combine both into one new character', 2), planOf('they are morphed into one', 2), planOf('they high five in a playground', 2), planOf('both walk through a forest', 2)], ['fusion', 'fusion', 'together', 'one']);
   // One photo cannot be combined with anything.
   assert.equal(planOf('a mixed salad', 1), 'one');
+});
+
+test('the reader only stays on the graphics card if it also describes the picture', () => {
+  assert.deepEqual([isReadOn({ kind: 'image' }, true), isReadOn({ kind: 'video' }, true), isReadOn({ kind: 'chat' }, true), isReadOn(undefined, true)], [true, true, false, false]);
+  assert.deepEqual([isReadOn({ kind: 'image' }, false), isReadOn({ kind: 'video' }, false)], [false, false]);
 });
