@@ -29,10 +29,10 @@ export function askedAtTheEnd(messages: ChatMessage[]): string {
 }
 
 /** Lets the model compare its own work with the request. Returns what is still missing, so that it can go on by itself. */
-export async function whatIsMissing(llama: LlamaServer, request: string, reply: ChatMessage, folder: string, signal: AbortSignal): Promise<string | undefined> {
+export async function whatIsMissing(llama: LlamaServer, request: string, reply: ChatMessage, folder: string, signal: AbortSignal, tested = ''): Promise<string | undefined> {
   if (!isWorthALook(reply)) return undefined;
   const said = reply.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n').slice(-3_000);
   // A look that fails is no reason to bother the user. The answer is there already.
-  const verdict = await judge(llama, request, said, proofOf([reply]) + (await filesNow(folder, filesOf([reply], folder))), `The assistant works in the folder ${folder}.`, signal).catch(() => undefined);
+  const verdict = await judge(llama, request, said, proofOf([reply]) + (await filesNow(folder, filesOf([reply], folder))) + tested, `The assistant works in the folder ${folder}.`, signal).catch(() => undefined);
   return verdict && !verdict.reached && verdict.missing ? verdict.missing : undefined;
 }
