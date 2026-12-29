@@ -20,6 +20,7 @@ need action from you the first one.
 - The app itself is much lighter: with hundreds of chats, an open page needs a third of the processor time of before, the start page shows in half the time, and the app no longer pauses for a moment every two seconds. On weak computers, long chats open three times faster, and typing costs half as much.
 - Agents finish no Node.js project without unit tests any more, and show the proof for every part of the goal.
 - The chat shows its steps for maths and claims, and checks the result in a second way. After it changed a project, the app runs its unit tests and says what came out.
+- The app clicks the button for the dark mode of a finished page itself, and notices entries that fall on a page for rising ones.
 - Agents make sure that a plain "npm install" works in what they built, also for somebody else.
 - When six test runs or builds in a row fail, agents stop patching and write that part new in a simpler way. If that does not help either, another model takes over.
 - Agents know more stacks: MongoDB with Express, Next.js, Prisma with SQLite, daisyUI and Headless UI. Each setup was tried before.
