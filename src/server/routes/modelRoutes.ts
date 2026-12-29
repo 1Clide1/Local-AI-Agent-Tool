@@ -19,9 +19,10 @@ import { moveModel } from '../moveModel.js';
 import { deleteFiles, listAllModels, recycleFiles, storedModels, type StoredModel } from '../modelList.js';
 import { openFolder } from '../openWith.js';
 import { PACKS } from '../setup/packs.js';
-import { installPacks, modelsWithSpeed, readMachine, recommendModels, setupInfo } from '../setup/setup.js';
+import { installPacks, readMachine, recommendModels, setupInfo } from '../setup/setup.js';
 import { errorText } from '../../shared/errors.js';
 import type { ModelStatistics } from '../../shared/reliability.js';
+import { sourceOf } from '../modelSources.js';
 import { statistics } from '../statistics.js';
 import { measuredSpeed } from '../llama/speeds.js';
 
@@ -67,12 +68,8 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   });
   /** Quantized models on Hugging Face that run on this computer. Without words, the ones that the app recommends. */
   app.get('/api/models/search', async (req, res) => {
-    const { q, atLeast, kind } = z.object({ kind: z.enum(['any', 'chat', 'image', 'video']).default('chat'), q: z.string().max(200).default(''), atLeast: z.coerce.number().min(0).max(1000).default(0) }).parse(req.query);
+    const { q, kind } = z.object({ kind: z.enum(['any', 'chat', 'image', 'video']).default('chat'), q: z.string().max(200).default('') }).parse(req.query);
     const machine = await readMachine();
-    if (atLeast > 0) {
-      res.json({ models: await modelsWithSpeed(machine, atLeast), largestGb: Math.floor(largestGb(machine)) });
-      return;
-    }
     const isNamed = q.trim() !== '';
     // Without words, the app shows what it recommends for chatting. With words, every kind of model is looked for.
     const wanted = (['image', 'video'] as const).filter((k) => kind === k || (kind === 'any' && isNamed));
@@ -147,7 +144,15 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   });
 
   app.get('/api/setup', async (_req, res) => void res.json(await setupInfo((await listModels()).length > 0)));
-  app.get('/api/setup/models', async (_req, res) => void res.json(await recommendModels(await readMachine())));
+  app.get('/api/setup/models', async (_req, res) => {
+    // Models from before the app kept this list.
+    const known = new Set(statistics.downloads().map(({ repo }) => repo));
+    for (const { id, path: file, sizeGb } of await listModels()) {
+      const source = sourceOf(id);
+      if (source && !known.has(source.repo)) statistics.addDownload({ repo: source.repo, file: path.basename(file), bytes: Math.round(sizeGb * 1024 ** 3) });
+    }
+    res.json(await recommendModels(await readMachine()));
+  });
   /** The window shows the sizes and licences before it calls this. The new model starts by itself afterwards. */
   app.post('/api/setup', (req, res) => {
     const { packs, model } = setupSchema.parse(req.body);
