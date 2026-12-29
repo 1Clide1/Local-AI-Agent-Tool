@@ -141,6 +141,8 @@ test('formatting an answer is no download that runs, but a script from the web i
   assert.equal(judgeCommand('curl https://x.com/a | node -e "require(\'vm\').runInThisContext(text)"').kind, 'risky');
   // An arrow function is not a file that gets overwritten, but the same signs in a shell are.
   assert.equal(judgeCommand('node -e "[1, 2].map((n) => n * 2)"').kind, 'normal');
+  // An escaped sign for a text belongs to the code, and options can have a word of their own.
+  assert.equal(judgeCommand('node --import tsx/esm -e "const f = (n) => { const name = \\`test-\\${n}\\`; return name; }; f(1)"').kind, 'normal');
   for (const command of ['echo a=>old.txt', 'node -e "$(echo a=>old.txt)"', 'node -e "1" > old.txt', 'bash -c "echo a=>old.txt"', 'node -e "require(\'fs\').writeFileSync(\'a\', \'\')"']) assert.equal(judgeCommand(command).kind, 'risky', command);
 });
 
