@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { MAX_HELPERS } from '../../shared/agents.js';
-import { CONTEXT } from '../../shared/types.js';
 import { USUAL_RAM_GB, ramToLeave } from '../../shared/load.js';
 import { CARD_FREE_MB, threadsFor } from './hardware.js';
 
