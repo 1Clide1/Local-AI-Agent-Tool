@@ -17,7 +17,7 @@ const KNOWN: Know[] = [
   {
     title: 'React with Vite and Tailwind',
     when: /^(?![\s\S]*\b(?:next\.?js|nuxt|svelte|vue|angular)\b)[\s\S]*\b(?:shad ?cn|tailwind|daisy ?ui|headless ?ui|mern)\b/i,
-    text: `- Vite 7 and newer need Node.js 20.19. With an older one ("node --version"), install exactly: npm install react react-dom, and npm install -D vite@6 @vitejs/plugin-react@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node.
+    text: `- Vite 7 and newer need Node.js 20.19. Only with an older one ("node --version"), install exactly: npm install react react-dom, and npm install -D vite@6 @vitejs/plugin-react@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node.
 - One package.json for everything. Keep the page apart from the server: web/index.html with <script type="module" src="/src/main.tsx"></script>, web/src/main.tsx, and web/src/index.css with only the line @import "tailwindcss"; Tailwind 4 has no tailwind.config.js and no "@tailwind base".
 - vite.config.ts: import path from 'node:path'; import tailwindcss from '@tailwindcss/vite'; import react from '@vitejs/plugin-react'; import { defineConfig } from 'vite'; export default defineConfig({ root: 'web', plugins: [react(), tailwindcss()], resolve: { alias: { '@': path.resolve('web/src') } }, build: { outDir: '../public', emptyOutDir: true } }); This empties public with every build, so nothing else may be kept there.
 - tsconfig.json is for the page: "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "noEmit": true, "types": ["vite/client"], "paths": { "@/*": ["./web/src/*"] }, "include": ["web/src"]. The server gets a tsconfig.server.json of its own.
