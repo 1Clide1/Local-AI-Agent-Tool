@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { judge, readVerdict, runCheck, type Verdict } from '../src/server/agents/judge.js';
+import type { ChatMessage } from '../src/shared/types.js';
+import { isDocument } from '../src/server/agents/handover.js';
+import { judge, readVerdict, runCheck, type Verdict, workOn } from '../src/server/agents/judge.js';
 import { assertHarmless, isUnheard, pursue, type RoundResult } from '../src/server/agents/missions.js';
 import type { Mission } from '../src/shared/agents.js';
 
@@ -176,4 +178,12 @@ test('stops and asks when the user keeps saying no, and no other model tries it 
   const { mission, outcome } = await play([{ usedTools: true, isRefused: true }]);
   assert.deepEqual([outcome, mission.state, mission.round], ['ended', 'needs-you', 1]);
   assert.match(mission.note ?? '', /do not want/);
+});
+
+test('the second look sees everything since the goal was given, also from before a crash', () => {
+  const say = (role: 'user' | 'assistant', text: string): ChatMessage => ({ role, parts: [{ type: 'text', text }] });
+  const talk = [say('user', 'Old goal'), say('assistant', 'done'), say('user', 'Build it'), say('assistant', 'a.js'), say('user', 'The app was closed.'), say('assistant', 'b.js')];
+  assert.deepEqual(workOn('Build it', talk), talk.slice(2));
+  assert.deepEqual(workOn('Never said', talk), talk);
+  assert.deepEqual(['README.md', 'docs/screenshot.jpg', 'src/a.ts', 'package.json'].map(isDocument), [true, true, false, false]);
 });
