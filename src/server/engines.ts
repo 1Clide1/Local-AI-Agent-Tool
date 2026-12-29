@@ -5,7 +5,7 @@ import { contextFor } from '../shared/types.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { modelToUse } from './llama/describe.js';
 import type { Model } from './llama/models.js';
-import { nameOf, usualModel, type MediaModel } from './media/mediaModels.js';
+import { familyOf, kindOf, nameOf, usualModel, type MediaModel } from './media/mediaModels.js';
 import type { MediaServer, Progress } from './media/mediaServer.js';
 
 /** The conversation and the work space of the small model. */
@@ -74,6 +74,8 @@ export class Engines {
 
   /** Turns off the running engine and starts another one the way it ran last time. */
   async switchTo(id: EngineId, signal?: AbortSignal): Promise<void> {
+    // A picture model from before is no wish for a video.
+    if (this.picked && kindOf(familyOf(this.picked)) !== id) this.picked = undefined;
     const { state } = this.current;
     if (this.active === id && (state === 'ready' || state === 'starting')) return;
     if (id === 'chat') {
