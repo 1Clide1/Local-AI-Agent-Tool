@@ -374,3 +374,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 317. After 6 failed test runs or builds in a row, whatever the errors are, agents hear that patching does not help, and how to write that part new. After 14, the model counts as stuck. A model that only takes over work with a last doubt gets no credit for it in the statistics.
 318. Before a Node.js project counts as finished, the app lets npm work out, without changing anything, whether a plain "npm install" succeeds. Packages that an agent forced in go back to it.
 319. A long chat opens with its newest 40 messages, and older ones appear while scrolling up, without anything jumping. A typed letter only draws the message box again.
+320. When the app opens a finished page itself, it also clicks the button for the light and dark mode and looks whether any color changes, and it notices falling entries where the goal only wants rising ones.
