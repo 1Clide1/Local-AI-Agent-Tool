@@ -46,7 +46,7 @@ export function addAgentRoutes(app: Express, { chats, missions, log, line, findC
       missions.start(chat, text);
       return;
     }
-    Object.assign(chat.mission, { state: 'waiting', note: isNext ? `Got it: "${text.slice(0, 200)}"\n\nThe model is being loaded, which can take up to a minute. Then I start.` : undefined, next: undefined, followUp: undefined });
+    Object.assign(chat.mission, { state: 'waiting', waitsWith: text, aliveAt: Date.now(), note: isNext ? `Got it: "${text.slice(0, 200)}"\n\nThe model is being loaded, which can take up to a minute. Then I start.` : undefined, next: undefined, followUp: undefined });
     await chats.save(chat);
     line.add(chat.id, text);
     void line.next();
