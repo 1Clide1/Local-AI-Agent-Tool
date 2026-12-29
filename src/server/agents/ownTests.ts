@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatMessage } from '../../shared/types.js';
 import { textOf } from '../../shared/textOf.js';
+import type { Checked } from './judge.js';
 
 const RUNS_TESTS = /\b(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:test|t)\b(?!:)/i;
 /** What "npm init" writes when there are none. */
@@ -39,6 +40,7 @@ interface Tested {
   output: string;
   /** Names of the tests that passed. */
   passed: string[];
+  isHanging?: true;
 }
 const PASSED = /^\s*(?:✔|✓|√|ok \d+ -)\s*(.{3,100})/gmu;
 const MOST_NAMES = 40;
@@ -48,7 +50,7 @@ const testNames = (output: string): string[] => [...output.matchAll(PASSED)].sli
  * Runs the tests of the project several times, because an agent only sees them pass once and believes it. Slow ones run twice. `run` does
  * it once.
  */
-export async function tryTests(run: () => Promise<{ isGood: boolean; output: string }>, times = TIMES, now: () => number = Date.now): Promise<Tested> {
+export async function tryTests(run: () => Promise<Checked>, times = TIMES, now: () => number = Date.now): Promise<Tested> {
   let failed = 0;
   let output = '';
   let of = 0;
@@ -63,12 +65,15 @@ export async function tryTests(run: () => Promise<{ isGood: boolean; output: str
     }
     failed++;
     output = result.output;
+    // It would hang the next time as well.
+    if (result.isHanging) return { failed, of, output, passed, isHanging: true };
   }
   return { failed, of, output, passed };
 }
 
 /** What came out, for the user. */
-export function testedText({ failed, of }: { failed: number; of: number }): string {
+export function testedText({ failed, of, isHanging }: Pick<Tested, 'failed' | 'of' | 'isHanging'>): string {
+  if (isHanging) return 'I ran the tests of the project myself. They pass, but their program never ends, because something stays open. I correct that.';
   const often = of === 1 ? 'once' : `${of} times`;
   if (failed === 0) return `I ran the tests of the project ${often} myself, and they passed${of === 1 ? '' : ' every time'}.`;
   return `I ran the tests of the project ${often} myself, and they failed${of === 1 ? '' : failed === of ? ' every time' : ` ${failed} of ${of} times`}. I look for the cause.`;
@@ -78,8 +83,13 @@ export function testedText({ failed, of }: { failed: number; of: number }): stri
 export const testedProof = ({ of, passed }: Pick<Tested, 'of' | 'passed'>): string =>
   `\n\nThe app itself ran "npm test" ${of === 1 ? 'once' : `${of} times`} just now, after all changes, and every test passed. This is proof. Error messages in the output of tests come from tests that try failures on purpose.${passed.length > 0 ? ` What the tests prove, by their names:\n${passed.map((name) => `- ${name}`).join('\n')}` : ''}`;
 
-export const fixTests = ({ failed, of, output }: { failed: number; of: number; output: string }): string =>
-  failed === of
+/** Long enough for a slow test. After that, a program that has nothing left to say does not end by itself. */
+export const QUIET_MS = 60_000;
+
+export const fixTests = ({ failed, of, output, isHanging }: Pick<Tested, 'failed' | 'of' | 'output' | 'isHanging'>): string =>
+  isHanging
+    ? `The tests pass, but "npm test" never ends, because something that they opened stays open. Whoever runs them waits for ever. Close everything in after(...): the server with server.close() and server.closeAllConnections(), the database with mongoose.disconnect() or its own way to close, and every timer. Look for a second server or connection that is opened only by importing a file: a file that others import may not listen or connect by itself. Then run "npm test" once more with a time limit, such as "timeout 60 npm test", and see that it ends by itself. The last output was:\n${output}`
+    : failed === of
     ? `"npm test" fails. The app ran it itself:\n${output}\nFind the cause, correct it, and run "npm test" again.`
     : `"npm test" failed in ${failed} of ${of} runs that the app made one after another, so it only works by chance:\n${output}\nTests that pass only sometimes share something that both change at the same time, such as a file, a folder or a port, or they depend on the time or the internet. Give every test file a new folder of its own with fs.mkdtempSync(path.join(os.tmpdir(), 'test-')), and let the code take the folder as a parameter. Then run "npm test" five times.`;
 
