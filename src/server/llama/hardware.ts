@@ -15,8 +15,13 @@ export const physicalCores = (): number => Math.max(2, Math.ceil(os.cpus().lengt
 
 /** What engines may use of the processor and the graphics card at most. The rest keeps the computer stable and usable. */
 export const MOST_USED = 0.75;
-/** Threads for an engine: as many as it likes, but never the whole processor, however small it is. */
-export const threadsFor = (wish: number, all = os.cpus().length): number => Math.max(1, Math.min(wish, Math.floor(all * MOST_USED)));
+/** A model that also needs the RAM may fill more of the graphics card, because everything that lies there makes it faster. */
+export const MOST_OF_CARD = 0.8;
+/**
+ * Threads for an engine: as many as it likes, but never the whole processor, however small it is. With full power, one stays free, so that
+ * the computer still reacts.
+ */
+export const threadsFor = (wish: number, all = os.cpus().length, limitsPower = true): number => Math.max(1, Math.min(wish, limitsPower ? Math.floor(all * MOST_USED) : all - 1));
 
 interface CpuTimes {
   busy: number;
@@ -87,7 +92,8 @@ let isToolMissing = false;
 /** Asks NVIDIA's own tool about the graphics card. Returns nothing without an NVIDIA card. */
 export const readGpu = shareReading(askNvidia, GPU_SAMPLE_MS);
 
-async function askNvidia(): Promise<Status['gpu']> {
+/** Without waiting for the next shared reading, for a look right before and after a model starts. */
+export async function askNvidia(): Promise<Status['gpu']> {
   if (isToolMissing) return undefined;
   try {
     const { stdout } = await run(
