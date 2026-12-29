@@ -62,8 +62,8 @@ export function mayHoldSecrets(input: Record<string, unknown>): boolean {
 }
 
 /** Code for Node.js inside a command. Its arrow functions look like "=> file", which would overwrite a file in a shell. */
-const INLINE_CODE = /\b(?:node|bun)\b(?:\s+-[-\w=]+)*\s+(?:-e|-p|--eval|--print)\s+("(?:[^"\\]|\\[\s\S])*"|'[^']*')/gi;
-const withoutArrows = (command: string): string => command.replace(INLINE_CODE, (code) => (/\$\(|`/.test(code) ? code : code.replaceAll('=>', '  ')));
+const INLINE_CODE = /\b(?:node|bun|tsx)\b(?:\s+(?:--import|--require|-r)\s+[\w@./-]+|\s+-[-\w=]+)*\s+(?:-e|-p|--eval|--print)\s+("(?:[^"\\]|\\[\s\S])*"|'[^']*')/gi;
+const withoutArrows = (command: string): string => command.replace(INLINE_CODE, (code) => (/(?<!\\)(?:\$\(|`)/.test(code) ? code : code.replaceAll('=>', '  ')));
 
 /** Commands that only search for the text in quotes, or show it. */
 const ONLY_SHOWS = /^\s*(?:[ef]?grep|rg|echo|printf)\s/i;
