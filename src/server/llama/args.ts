@@ -97,9 +97,10 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     '--parallel', isShared(fitsGpu, hasGpu) ? String(isTight ? TIGHT_AT_ONCE : AT_ONCE) : '1',
     ...(isShared(fitsGpu, hasGpu) ? ['--kv-unified'] : []),
     '--fit', 'on',
-    // Graphics memory left free. A model that shares the RAM would otherwise fill the card completely. For one that fits, the size of the
-    // context keeps it below the limit, and a larger reserve could push a part of the model off the card.
-    '--fit-target', String((fitsGpu ? (isTight ? (contextTokens > CONTEXT.min ? 1200 : 1000) : 768) : Math.max(512, (limitsPower ? CARD_FREE_MB : 0) - ENGINE_SPARES_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
+    // Graphics memory left free. A model that shares the RAM would otherwise fill the card completely. One that fits belongs on the card as a
+    // whole. Measured with Qwen 3.5 9B: four of 33 layers outside for a reserve of 1200 MB made it write 27 instead of 70 tokens per second,
+    // and with 512 MB, 1.3 GB are free in the end, because the engine is careful by itself.
+    '--fit-target', String((fitsGpu ? (isTight ? 512 : 768) : Math.max(512, (limitsPower ? CARD_FREE_MB : 0) - ENGINE_SPARES_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
     // Writing is limited by memory speed, so extra threads slow it down.
     '--threads', String(threadsFor(Math.min(cores, MAX_THREADS), processors, limitsPower)),
     // Reading is limited by the processor instead. Measured with two small models on 4 cores: 6 threads read 17% faster than 4.
