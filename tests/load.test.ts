@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freeLimit, leavesRam, loadOf, isRamFull } from '../src/shared/load.js';
+import { freeLimit, leavesRam, loadOf, isRamFull, ramToLeave } from '../src/shared/load.js';
 
 const computer = { system: 'Windows', gpuGb: 8, ramGb: 31.9, cpu: '' };
 const [quick, medium, large] = [{ sizeGb: 2.55, fitsGpu: true }, { sizeGb: 5.3, fitsGpu: true }, { sizeGb: 29.8, fitsGpu: false }];
@@ -23,6 +23,11 @@ test('the limit grows with the computer, and is 5 GB with 32 GB of RAM', () => {
   assert.deepEqual([8, 16, 32, 64].map((gb) => Math.round(freeLimit(gb))), [2, 3, 5, 10]);
   // Weak computers keep 2 to 3 GB, and only one with less than 8 GB less than that.
   assert.deepEqual([4, 8, 12, 15].map(freeLimit), [1, 2, 2.4, 3]);
+});
+
+test('with full power, 3 GB of RAM still stay free for a browser, and weak computers keep what they need', () => {
+  assert.deepEqual([8, 16, 32, 64].map((gb) => Math.round(ramToLeave(gb, true))), [2, 3, 5, 10]);
+  assert.deepEqual([4, 8, 16, 32, 64].map((gb) => ramToLeave(gb, false)), [1, 2, 3, 3, 3]);
 });
 
 test('animations rest only while a model runs that takes nearly all RAM', () => {
