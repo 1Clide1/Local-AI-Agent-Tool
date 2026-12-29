@@ -245,10 +245,10 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
       </label>
       <label className="field">
         <span>
-          Two models work together
-          <p className="small muted">When you pick a picture model that you downloaded, such as Pony Diffusion, it makes the first picture, and Z-Image Turbo makes a second one from it with more realistic light and detail. You get both. Takes about half a minute longer.</p>
+          Ask which picture models to use
+          <p className="small muted">With more than one picture model, you tick the ones for each picture. Several work one after the other: each goes on with the picture of the one before.</p>
         </span>
-        <Switch checked={settings.pictures.finish} onChange={(e) => save({ pictures: { ...settings.pictures, finish: e.target.checked } })} />
+        <Switch checked={settings.pictures.askModels} onChange={(e) => save({ pictures: { ...settings.pictures, askModels: e.target.checked } })} />
       </label>
       <label className="field">
         <span>
