@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { MAX_HELPERS } from '../../shared/agents.js';
 import { CONTEXT } from '../../shared/types.js';
-import { USUAL_RAM_GB, freeLimit } from '../../shared/load.js';
-import { MOST_USED, threadsFor } from './hardware.js';
+import { USUAL_RAM_GB, ramToLeave } from '../../shared/load.js';
+import { MOST_OF_CARD, threadsFor } from './hardware.js';
 
 /** How a model that is too big for the graphics card is kept in RAM. */
 export type MemoryMode = 'fast' | 'light';
@@ -43,6 +43,8 @@ export interface LaunchOptions {
   reservedGb?: number;
   /** File that replaces the model's own template for messages. */
   template?: string;
+  /** Off if the user lets the app use the full power of the computer. */
+  limitsPower?: boolean;
 }
 
 /** What the desktop itself takes on the card. The engine does not count it as its own, so it would otherwise stay 5% below the limit. */
@@ -64,8 +66,8 @@ const ENGINE_GB = 3;
  * With the model on the graphics card, there is room in the RAM for the conversations of several chats and agents. Not more than an eighth of
  * it, and a third of what is free, because other programs need more later. A fixed 8 GB left only 7 GB free next to two browsers.
  */
-const cacheMb = (isRamFree: boolean, ramGb: number, freeGb: number): string =>
-  ramGb < SMALL_RAM_GB || !isRamFree ? '256' : String(Math.max(256, Math.round(Math.min(ramGb / 8, (freeGb - freeLimit(ramGb) - ENGINE_GB) / 3) * 4) * 256));
+const cacheMb = (isRamFree: boolean, ramGb: number, freeGb: number, limitsPower: boolean): string =>
+  ramGb < SMALL_RAM_GB || !isRamFree ? '256' : String(Math.max(256, Math.round(Math.min(ramGb / 8, (freeGb - ramToLeave(ramGb, limitsPower) - ENGINE_GB) / 3) * 4) * 256));
 
 /**
  * Qwen 4 keeps its conversation in half the space, which leaves the card to the model: 112K writes as fast as 64K did. In a chat of 61,000
@@ -81,7 +83,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, gpuGb = 0, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template, lean }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, gpuGb = 0, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
   const stored = hasGpu && !fitsGpu && COMPACT.test(path.basename(model)) ? 'q4_0' : 'q8_0';
   return [
     '--model', model,
@@ -99,11 +101,11 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     '--fit', 'on',
     // Graphics memory left free. A model that shares the RAM would otherwise fill the card completely. For one that fits, the size of the
     // context keeps it below the limit, and a larger reserve could push a part of the model off the card.
-    '--fit-target', String((fitsGpu ? (isTight ? (contextTokens > CONTEXT.min ? 1200 : 1000) : 768) : Math.max(512, Math.round(gpuGb * (1 - MOST_USED) * 1024) - DESKTOP_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
+    '--fit-target', String((fitsGpu ? (isTight ? (contextTokens > CONTEXT.min ? 1200 : 1000) : 768) : Math.max(512, Math.round(gpuGb * (1 - (limitsPower ? MOST_OF_CARD : 1)) * 1024) - DESKTOP_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
     // Writing is limited by memory speed, so extra threads slow it down.
-    '--threads', String(threadsFor(Math.min(cores, MAX_THREADS), processors)),
+    '--threads', String(threadsFor(Math.min(cores, MAX_THREADS), processors, limitsPower)),
     // Reading is limited by the processor instead. Measured with two small models on 4 cores: 6 threads read 17% faster than 4.
-    ...(hasGpu ? [] : ['--threads-batch', String(threadsFor(processors, processors))]),
+    ...(hasGpu ? [] : ['--threads-batch', String(threadsFor(processors, processors, limitsPower))]),
     // Smaller packages take less graphics memory.
     ...(fitsGpu ? ['--batch-size', '2048', '--ubatch-size', isTight ? '512' : '2048'] : []),
     // Keeps the most used experts on the graphics card: 46% faster writing, 60% faster reading than leaving a fixed
@@ -118,7 +120,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     // The 11.5 GB n-gram table stays on the SSD and is read on demand.
     '--lazy-mode', 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
-    '--cache-ram', lean ? '0' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb),
+    '--cache-ram', lean ? '0' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb, limitsPower),
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
     '--cache-disk-max-size', '2048',
