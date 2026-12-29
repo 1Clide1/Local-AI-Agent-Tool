@@ -63,6 +63,9 @@ need action from you the first one.
 - Keys and passwords in your messages stay out of the chat and are never saved. The model only knows a name such as `$KEY_1`, and every command that needs the key asks you first.
 - Agents stop their own test server without asking. Any other program still always asks, and the app itself can never be stopped by a command.
 - Fixed: a web server that agents build could start on the port of the app, because it got the app's settings.
+- Fixed on Linux and macOS: agents went to a folder that was named with its whole path, but forgot the rest of the request.
+- Fixed: sub-agents that wait for RAM now start in the order in which they were asked for.
+- Fixed: the app notices that a model is already in a folder, also if the folder is written in another way, such as through a link.
 - A model that takes over knows which files are finished already.
 - Models on the graphics card keep less in RAM when other programs need it.
 - Model statistics in the settings: how often agents reached their goals with each model on this computer, coding on its own, and how long it took. They are kept in a small database and stay when you delete a model.
