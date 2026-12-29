@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useMemo } from 'react';
 import { Icon } from './ui/Icon.js';
 import { Button, Progress } from './ui/index.js';
 import { ChatGroup } from './ChatGroup.js';
@@ -32,6 +32,9 @@ interface Props {
   onError: (e: Error) => void;
 }
 
+/** What the page does for the list. These have to stay the same functions. */
+export type SidebarCalls = Pick<Props, 'onView' | 'onNewChat' | 'onOpenChat' | 'onRemoveChat' | 'onRenameChat' | 'onPinChat' | 'onBinEmptied' | 'onError'>;
+
 const inGb = (used: number, total: number) => `${used.toFixed(1)} / ${total.toFixed(0)} GB`;
 
 /** One bar, such as for graphics memory. */
@@ -47,21 +50,12 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
   );
 }
 
-/** Pages, recent chats, downloads, and what the context and the computer are doing. */
-export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onPinChat, onBinEmptied, onError }: Props) {
+/** Pages, recent chats, downloads, and what the context and the computer are doing. Not drawn again for every letter that is typed. */
+export const Sidebar = memo(function Sidebar({ status, chats, view, openChat, contextUsed, notes, onView, onNewChat, onOpenChat, onRemoveChat, onRenameChat, onPinChat, onBinEmptied, onError }: Props) {
   const isAgents = view === 'agents';
   const locale = englishLocale(navigator.language);
   const now = new Date();
-  // The functions of the page are new with every status, but the rows always call the latest ones through this object.
-  const latest = useRef({ onOpenChat, onPinChat, onRenameChat, onRemoveChat, onError });
-  useEffect(() => { latest.current = { onOpenChat, onPinChat, onRenameChat, onRemoveChat, onError }; });
-  const [actions] = useState<ChatActions>(() => ({
-    open: (id) => latest.current.onOpenChat(id),
-    pin: (id, isPinned) => latest.current.onPinChat(id, isPinned),
-    rename: (id, title) => latest.current.onRenameChat(id, title),
-    remove: (id) => latest.current.onRemoveChat(id),
-    fail: (e) => latest.current.onError(e),
-  }));
+  const actions = useMemo<ChatActions>(() => ({ open: onOpenChat, pin: onPinChat, rename: onRenameChat, remove: onRemoveChat, fail: onError }), [onOpenChat, onPinChat, onRenameChat, onRemoveChat, onError]);
   const contextTokens = status?.engine === 'chat' ? status.model.contextTokens : undefined;
   return (
     <nav className="side">
@@ -99,4 +93,4 @@ export function Sidebar({ status, chats, view, openChat, contextUsed, notes, onV
       )}
     </nav>
   );
-}
+});
