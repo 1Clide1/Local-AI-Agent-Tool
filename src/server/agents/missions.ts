@@ -104,6 +104,8 @@ export interface RoundResult {
   said?: string;
   /** It did the same again and again, or nothing at all, and was stopped. */
   isCircling?: boolean;
+  /** Its tests failed so often in a row that another model should go on. */
+  isLost?: boolean;
   /** Every step of this round was already made in an earlier one, word for word. */
   isRepeat?: boolean;
   /** The agent kept asking for what the user does not allow. */
@@ -159,7 +161,7 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     if (count > maxRounds()) return end('paused', `Paused after ${count - 1} rounds. Continue if it should go on.`);
     mission.round++;
     await onChange(mission);
-    const { report, said, usedTools, error, isCircling, isRepeat, isRefused, hasMoved } = await round(prompt);
+    const { report, said, usedTools, error, isCircling, isLost, isRepeat, isRefused, hasMoved } = await round(prompt);
     if (hasMoved) {
       Object.assign(mission, { state: 'waiting', note: undefined });
       return 'moved';
@@ -171,6 +173,7 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
     }
     // The user said no several times, so only they know how it should go on.
     if (!report && isRefused) return end('needs-you', 'I stopped, because I kept asking for something that you do not want. Tell me what I should do instead, or that I should go on without it.');
+    if (!report && isLost) return stuck('needs-you', 'The tests failed again and again, and I could not find the reason by myself.');
     if (!report && (isCircling || isRepeat) && ++circles >= MAX_CIRCLES) return stuck('needs-you', 'I went in circles or got stuck at the same step, and could not get further by myself.');
     if (!report && isTooLong()) return stuck('paused', 'The goal was not reached in time.');
     errors = error === undefined ? 0 : errors + 1;
@@ -819,6 +822,9 @@ export class Missions {
     });
     const role = { systemPrompt: isLight ? LOW_SPEC_AGENT : mainPrompt(limit, canBrowse), tools: ['Read', 'Write', 'Edit', 'Glob', ...(isLight ? [] : ['Grep']), 'Bash', ...(skills?.ids.length ? ['Skill'] : [])], server, policy, isKept: true, breathe: breather.hook(run.abort.signal), onStuck: () => {
         result.isCircling = true;
+        this.current?.round?.abort.abort();
+      }, onLost: () => {
+        result.isLost = true;
         this.current?.round?.abort.abort();
       }, ...(skills ? { skills } : {}),
       ...(limit > 0 ? { contextTokens: sharesOf(deps.llama.contextTokens ?? CONTEXT.min, limit).main } : {}), team: { guard: board.guard(LEAD), tell: board.tell(LEAD) }, onDecided: onDecided('Main agent') };
