@@ -29,6 +29,7 @@ need action from you the first one.
 
 ### Fixed
 - A photo in the chat broke off the answer if the model cannot see, such as Qwen 4. Now another of your models looks at it and says what is on it.
+- After a picture model was chosen once, "Make a video" still made a picture.
 - Models that just fit on the graphics card, such as Qwen 3.5 9B, were partly left on the processor. On an RTX 3070 it now writes 70 instead of 27 tokens per second, and more than 1 GB of the card stays free.
 - After a crash or on a slow drive, the changes of agents could no longer be undone.
 - Tests of a project that pass but never end no longer hold up the agents for ten minutes. They are noticed within a minute, corrected, and cleaned up after the work.
