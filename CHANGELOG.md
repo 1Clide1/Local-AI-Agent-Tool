@@ -3,6 +3,19 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.0 - 2026-12-29
+
+### New
+- With more than one picture model, the app asks before every picture which of them to use. Tick several, and each one goes on with the picture of the one before. Settings → Chat turns the question off.
+- Every picture and video says which models made it.
+
+### Changed
+- With "Limit power usage" on, large models now leave 1 GB of graphics memory free instead of a fifth of the card.
+- The switch "Two models work together" is gone. The new question does more.
+
+### Fixed
+- The names next to tick boxes were squeezed and lay on top of each other.
+
 ## 1.4.1 - 2026-12-29
 
 ### Fixed
