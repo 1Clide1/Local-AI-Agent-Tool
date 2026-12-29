@@ -157,6 +157,12 @@ test('stops and answers when the model goes in circles', async () => {
   assert.match(mission.note ?? '', /in circles/);
 });
 
+test('a model whose tests failed again and again gives the work away at once', async () => {
+  const { mission, outcome } = await play([{ usedTools: true, isLost: true }]);
+  assert.deepEqual([outcome, mission.state, mission.round], ['stuck', 'needs-you', 1]);
+  assert.match(mission.note ?? '', /tests failed again and again/);
+});
+
 test('a round that only repeats earlier steps counts as going in circles', async () => {
   const { mission, outcome } = await play([WORKED, { usedTools: true, isRepeat: true }]);
   assert.deepEqual([outcome, mission.state, mission.round], ['stuck', 'needs-you', 3]);
