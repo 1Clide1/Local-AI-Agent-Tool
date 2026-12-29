@@ -189,13 +189,13 @@ export function agentOptions(chat: Pick<Chat, 'id' | 'folder' | 'sessionId' | 'm
   const recallChars = Math.floor((planContext(contextTokens).compactAt / 10) * 3);
   const skills = role ? role.skills ?? { ids: [], folders: [] } : activeSkills(deps.settings.skills, usableKinds());
   const isLight = isLowSpec(deps.settings);
-  const hunt = bugHunt();
   // Agents go on with another model. In the chat, the user decides that.
   const onStuck = role?.onStuck ?? (() => {
     if (run.abort.signal.aborted) return;
     run.emit({ type: 'notice', text: 'The model did the same step again and again, so the app stopped it. Say it in another way or in smaller steps, or choose another model at the top.' });
     run.abort.abort();
   });
+  const hunt = bugHunt(role ? onStuck : undefined);
   return {
     cwd: chat.folder,
     additionalDirectories: [path.join(UPLOADS_DIR, chat.id)],
