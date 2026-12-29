@@ -20,7 +20,7 @@ export function ModelSearchField({ status, onError }: { status: Status; onError:
   const isLoading = status.download?.state === 'running';
   const search = () => {
     setLooking(true);
-    api.searchModels(text, 0, kind).then(setFound, onError).finally(() => setLooking(false));
+    api.searchModels(text, kind).then(setFound, onError).finally(() => setLooking(false));
   };
   const download = ({ repo, file, speed, tokensPerSecond }: SuggestedModel) => {
     if (speed === 'slow' && !confirm(`${modelName(repo)} would only write about ${tokensPerSecond} tokens per second here. ${TOO_SLOW}\n\nDownload it anyway?`)) return;
