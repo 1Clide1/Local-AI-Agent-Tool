@@ -8,13 +8,23 @@ need action from you the first one.
 ### New
 - With more than one picture model, the app asks before every picture which of them to use. Tick several, and each one goes on with the picture of the one before. Settings → Chat turns the question off.
 - Every picture and video says which models made it.
+- Chats and goals are grouped by date, and show when they last changed. The end of each says the day and time as well.
+- The groups open and close like folders, with the arrow next to their name.
+- Pin chats and goals. They stay on top in a group of their own.
+- If the app or the computer closes in the middle of the work, the agents go on by themselves at the next start. If that happens twice within 10 minutes, they wait for you. Settings → Agents turns it off.
 
 ### Changed
 - With "Limit power usage" on, large models now leave 1 GB of graphics memory free instead of a fifth of the card.
 - The switch "Two models work together" is gone. The new question does more.
 
+- Agents finish no Node.js project without unit tests any more, and show the proof for every part of the goal.
+- The chat shows its steps for maths and claims, and checks the result in a second way. After it changed a project, the app runs its unit tests and says what came out.
+- After a long conversation was compressed, agents keep the first and the latest request in full, and the compression itself is shorter.
+
 ### Fixed
+- Agents asked which folder to go to when a goal only spoke of a folder of the program, such as "in the data folder".
 - The names next to tick boxes were squeezed and lay on top of each other.
+- Downloading a model that does not exist said "HTTP 401". Now it says what is wrong.
 
 ## 1.4.1 - 2026-12-29
 
