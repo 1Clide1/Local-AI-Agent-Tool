@@ -36,14 +36,17 @@ export interface ModelStatistics {
 
 /**
  * Measured on an RTX 3070 on 2026-12-26 with the same small jobs for every model, through the loop of the agents: questions, creating and
- * changing files, data, functions, bugs, and software in several parts. A script checked what came out, never a model.
+ * changing files, data, functions, bugs, and software in several parts. A script checked what came out, never a model. The eight jobs of the
+ * model test from 2026-12-27 are counted too.
  */
 const MEASURED: [name: RegExp, result: Reliability][] = [
   [/^Qwen4-35B/i, { right: 10, of: 10 }],
-  [/^Qwen3\.5-9B/i, { right: 10, of: 10 }],
-  [/^Qwen3\.5-4B/i, { right: 19, of: 20 }],
-  [/^Inkling-2-Mini/i, { right: 9, of: 10 }],
-  [/^Llama-3\.2-3B/i, { right: 2, of: 10 }],
+  [/^Qwen3\.5-9B/i, { right: 18, of: 18 }],
+  [/^Qwen3\.5-4B/i, { right: 24, of: 28 }],
+  [/^Inkling-2-Mini/i, { right: 17, of: 18 }],
+  [/^Llama-3\.2-3B/i, { right: 3, of: 18 }],
+  [/^Ornith-1\.5-9B/i, { right: 7, of: 8 }],
+  [/^Qwen2\.5-Coder-7B/i, { right: 2, of: 8 }],
 ];
 
 /** What was measured for a model. Nothing for one that was never tested. */
