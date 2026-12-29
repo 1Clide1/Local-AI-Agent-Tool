@@ -375,3 +375,5 @@ What the owner asked for, in the order it was asked. Later items override earlie
 318. Before a Node.js project counts as finished, the app lets npm work out, without changing anything, whether a plain "npm install" succeeds. Packages that an agent forced in go back to it.
 319. A long chat opens with its newest 40 messages, and older ones appear while scrolling up, without anything jumping. A typed letter only draws the message box again.
 320. When the app opens a finished page itself, it also clicks the button for the light and dark mode and looks whether any color changes, and it notices falling entries where the goal only wants rising ones.
+321. In the chat, the model only looks at its work a second time if it changed a program, ran a command or searched through a lot, and never after a no. Small answers are done as soon as they are written.
+322. If a photo or video comes with a message in the chat and the model cannot see, another downloaded model that can takes its place for a moment and describes it. If there is none, the user hears which one could. A model without eyes never opens a picture file.
