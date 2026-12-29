@@ -19,6 +19,7 @@ need action from you the first one.
 
 - Agents finish no Node.js project without unit tests any more, and show the proof for every part of the goal.
 - The chat shows its steps for maths and claims, and checks the result in a second way. After it changed a project, the app runs its unit tests and says what came out.
+- Agents know more stacks: MongoDB with Express, Next.js, Prisma with SQLite, daisyUI and Headless UI. Each setup was tried before.
 - After a long conversation was compressed, agents keep the first and the latest request in full, and the compression itself is shorter.
 
 ### Fixed
