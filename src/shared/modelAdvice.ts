@@ -1,3 +1,4 @@
+import { chanceOf, type Reliability } from './reliability.js';
 import type { ModelInfo, Speed } from './types.js';
 
 export const SPEED_WORDS: Record<Speed, string> = { fast: 'Fast', medium: 'Medium speed', slow: 'Slow' };
@@ -36,11 +37,8 @@ const LEAST_TOKENS = 40;
 /** Quicker than that makes no difference for somebody who reads along. */
 const QUICK_TOKENS = 80;
 
-/** Speeds to choose from. Zero means no wish. */
-export const SPEED_WISHES = [0, 50, 80, 100, 150] as const;
-
 /** The most capable model that reaches a speed. */
-export function modelForSpeed<T extends Pick<ModelInfo, 'sizeGb' | 'tokensPerSecond'>>(models: T[], wish: number): T | undefined {
+function modelForSpeed<T extends Pick<ModelInfo, 'sizeGb' | 'tokensPerSecond'>>(models: T[], wish: number): T | undefined {
   return models.filter((m) => m.tokensPerSecond >= wish).toSorted((a, b) => b.sizeGb - a.sizeGb)[0];
 }
 
@@ -53,17 +51,15 @@ interface Candidate {
 
 /** Models that did best in the whole test on a computer like the one that the app is made for, although others write faster. */
 const BEST_IN_TEST = /^Qwen4-35B-A3B/i;
-/** The default for the chat on the computer that the app is made for. A wish for more speed comes first. */
-export const bestInTest = <T extends { id: string }>(models: T[], { gpuGb, ramGb }: { gpuGb: number; ramGb: number }, wish = 0): T | undefined =>
-  wish === 0 && gpuGb >= 7.5 && ramGb >= 30 ? models.find(({ id }) => BEST_IN_TEST.test(id)) : undefined;
+/** The default for the chat on the computer that the app is made for. */
+export const bestInTest = <T extends { id: string }>(models: T[], { gpuGb, ramGb }: { gpuGb: number; ramGb: number }): T | undefined =>
+  gpuGb >= 7.5 && ramGb >= 30 ? models.find(({ id }) => BEST_IN_TEST.test(id)) : undefined;
 
 /**
  * The model to start with until the user picks one: the quickest that remembers a long chat. Where several are quick enough, the most
- * capable of them. A wish of the user comes before all of that.
+ * capable of them.
  */
-export function defaultModel<T extends Candidate>(models: T[], wish = 0): T | undefined {
-  const wished = wish > 0 ? modelForSpeed(models, wish) : undefined;
-  if (wished) return wished;
+export function defaultModel<T extends Candidate>(models: T[]): T | undefined {
   const large = models.filter((m) => m.context >= LARGE_CONTEXT && m.tokensPerSecond >= LEAST_TOKENS);
   const quick = modelForSpeed(large, QUICK_TOKENS);
   return quick ?? (large.length > 0 ? large : models).toSorted((a, b) => b.tokensPerSecond - a.tokensPerSecond)[0];
@@ -83,7 +79,22 @@ export function performanceOf(model: Facts & Pick<ModelInfo, 'isMeasured'>): { f
 const LEAST_CODING = 30;
 
 /** All models, with the one that the app would choose first and the quickest next. */
-export function byDefault<T extends Omit<Candidate, 'context'> & { defaultContext: number }>(models: T[], wish = 0): T[] {
-  const first = defaultModel(models.map((m) => ({ id: m.id, sizeGb: m.sizeGb, tokensPerSecond: m.tokensPerSecond, context: m.defaultContext })), wish)?.id;
+export function byDefault<T extends Omit<Candidate, 'context'> & { defaultContext: number }>(models: T[]): T[] {
+  const first = defaultModel(models.map((m) => ({ id: m.id, sizeGb: m.sizeGb, tokensPerSecond: m.tokensPerSecond, context: m.defaultContext })))?.id;
   return models.toSorted((a, b) => Number(b.id === first) - Number(a.id === first) || b.tokensPerSecond - a.tokensPerSecond);
+}
+
+/** At this speed, a model gets half of the points for speed. Above 80, more makes little difference for somebody who reads along. */
+const HALF_SPEED = 20;
+/**
+ * How well a model suits a computer: how often it is right, and how quickly it writes there. Being right counts double, because a quick
+ * mistake costs more time than a slow answer. A model that nobody tested counts as a coin toss.
+ */
+export const scoreOf = ({ reliability, tokensPerSecond }: { reliability: Reliability; tokensPerSecond: number }): number =>
+  (chanceOf(reliability) ** 2 * tokensPerSecond) / (tokensPerSecond + HALF_SPEED);
+
+/** The best models for a computer first. The one that did best in long work on a strong computer leads there. */
+export function bestFirst<T extends { modelId: string; reliability: Reliability; tokensPerSecond: number }>(models: T[], computer: { gpuGb: number; ramGb: number }): T[] {
+  const leader = bestInTest(models.map(({ modelId }) => ({ id: modelId })), computer)?.id;
+  return models.toSorted((a, b) => Number(b.modelId === leader) - Number(a.modelId === leader) || scoreOf(b) - scoreOf(a));
 }
