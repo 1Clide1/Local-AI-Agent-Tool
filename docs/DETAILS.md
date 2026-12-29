@@ -314,3 +314,13 @@ src/client           chat window
 src/shared           types used by both
 tests
 ```
+
+## Why SQLite
+
+The statistics and the analytics are in one SQLite file, `.harness/statistics.db`.
+
+- **Nothing to install or to run.** Node.js brings SQLite along. PostgreSQL is a server of its own that needs a setup, a password, updates and RAM.
+- **It fits the work.** One program on one computer writes a few numbers per answer. A whole report takes milliseconds.
+- **Easy to keep.** A copy of the file is a backup.
+- **When PostgreSQL would be better:** if several servers or many people wrote to the same database at once.
+- **No GraphQL.** That is a way for pages to ask a server, not a part of a database. With one page and a few fixed questions it would only add code.
