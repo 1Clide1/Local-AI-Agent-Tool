@@ -17,7 +17,7 @@ need action from you the first one.
 - With "Limit power usage" on, large models now leave 1 GB of graphics memory free instead of a fifth of the card.
 - The switch "Two models work together" is gone. The new question does more.
 
-- The app itself is much lighter: with hundreds of chats, an open page needs a third of the processor time of before, the start page shows in half the time, and the app no longer pauses for a moment every two seconds.
+- The app itself is much lighter: with hundreds of chats, an open page needs a third of the processor time of before, the start page shows in half the time, and the app no longer pauses for a moment every two seconds. On weak computers, long chats open three times faster, and typing costs half as much.
 - Agents finish no Node.js project without unit tests any more, and show the proof for every part of the goal.
 - The chat shows its steps for maths and claims, and checks the result in a second way. After it changed a project, the app runs its unit tests and says what came out.
 - Agents make sure that a plain "npm install" works in what they built, also for somebody else.
