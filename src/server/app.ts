@@ -13,11 +13,12 @@ import { applyEvent } from '../shared/transcript.js';
 import type { Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
+import { testProject } from './agent/projectTests.js';
 import { askedAtTheEnd, isWorthALook, shouldLeadOn, whatIsMissing } from './agent/secondLook.js';
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
 import { ActionLog } from './actionLog.js';
-import { Missions } from './agents/missions.js';
+import { Missions, safeEnv } from './agents/missions.js';
 import { MAX_HELPERS, agentModel, betterModel, otherModel, type Mission, canRunAgent } from '../shared/agents.js';
 import { provenText } from '../shared/reliability.js';
 import { proofOf } from './agents/goTo.js';
@@ -29,6 +30,7 @@ import { KEY_NOTE, hasHiddenKey } from '../shared/keys.js';
 import { keyRing } from './keys.js';
 import { ModelTest, answerTo } from './modelTest/modelTest.js';
 import { followUp, explainQuestion, takeOver } from './agents/talk.js';
+import { takeInterrupted } from './agents/resume.js';
 import { WaitingLine } from './agents/waitingLine.js';
 import { framesFor, isHelp, readHelp } from './media/helpFiles.js';
 import { madeAgain } from './media/again.js';
@@ -98,6 +100,8 @@ export interface Services {
   actionLog?: string;
   /** Stops the whole app. */
   shutDown?: () => void;
+  /** Done as soon as this is the only running copy of the app. Then goals that the end of the app interrupted go on. */
+  whenReady?: Promise<void>;
   /** Replaced in tests. */
   answer?: typeof answer;
   /** The models on this computer. Tests have none, so that they never load one. */
@@ -152,6 +156,7 @@ const settingsSchema = z.object({
     helperModel: z.string().max(200).optional(),
     yeses: z.record(z.string(), z.number().int().min(0)).optional(),
     isSetUp: z.boolean(),
+    goesOn: z.boolean().default(true),
   }),
   features: z.object({
     web: z.enum(['ask', 'off']),
@@ -161,7 +166,7 @@ const settingsSchema = z.object({
 });
 
 /** The app's web server. Everything under /api only answers the app's own pages. */
-export function createApp({ chats, library, llama, helperLlama, wifi, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, answer: respond = answer, findModels = installedModels }: Services) {
+export function createApp({ chats, library, llama, helperLlama, wifi, engines, login, memory, actionLog = ACTION_LOG, pushFile = PUSH_FILE, shutDown, whenReady, answer: respond = answer, findModels = installedModels }: Services) {
   const app = express();
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
@@ -246,7 +251,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       }
       // A conversation that went in circles leads the next model into the same circle. It starts a new one with what is worth knowing.
       const text = takeOver(reason, chat.messages);
-      Object.assign(mission, { state: 'waiting', isClaimed: undefined, model: next.id, tried, note: `${now} got stuck. ${next.id} (${provenText(next.reliability)}) goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
+      Object.assign(mission, { state: 'waiting', waitsWith: text, aliveAt: Date.now(), isClaimed: undefined, model: next.id, tried, note: `${now} got stuck. ${next.id} (${provenText(next.reliability)}) goes on in the same folder: ${chat.folder}. Loading it takes a moment.` });
       chat.sessionId = undefined;
       chat.contextUsed = undefined;
       await chats.save(chat);
@@ -282,6 +287,11 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       await chats.save(chat);
     },
   });
+  void whenReady?.then(async () => {
+    if (!loadSettings().agents.goesOn) return;
+    for (const { id, text } of await takeInterrupted(chats)) line.add(id, text);
+    await line.next();
+  }).catch((error: unknown) => console.error(`Interrupted work could not go on: ${errorText(error)}`));
   // The model can become free in other ways too, such as when a picture is done.
   setInterval(() => void line.next(), LINE_MS).unref();
   const requireIdle = () => {
@@ -598,11 +608,12 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     else res.json(await findChat(req.params.id));
   });
   app.patch('/api/chats/:id', async (req, res) => {
-    const { folder, title } = z.object({ folder: z.string().optional(), title: z.string().trim().min(1).max(80).optional() }).parse(req.body);
+    const { folder, title, isPinned } = z.object({ folder: z.string().optional(), title: z.string().trim().min(1).max(80).optional(), isPinned: z.boolean().optional() }).parse(req.body);
     const id = req.params.id;
     // The chat that is being answered gets saved again at the end, so a new name has to go into that copy.
     const chat = active?.chat.id === id ? active.chat : await findChat(id);
     if (title !== undefined) chat.title = title;
+    if (isPinned !== undefined) chat.isPinned = isPinned || undefined;
     if (folder !== undefined && active?.chat.id === chat.id) throw new HttpError(409, 'Wait for the current answer to finish first');
     const next = folder === undefined ? chat.folder : await checkFolder(folder);
     // Agent sessions belong to one folder, so changing it starts a new session.
@@ -823,10 +834,14 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
           // The model looks at its own work once more, and goes on by itself if a part is missing.
           if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
-          const missing = isLowSpec(loadSettings()) || run.abort.signal.aborted ? undefined : await whatIsMissing(llama, wish, reply, chat.folder, run.abort.signal);
+          const looks = !isLowSpec(loadSettings()) && !run.abort.signal.aborted;
+          const tested = looks && isWorthALook(reply) ? await testProject(run, wish, chat.folder, chat.messages, safeEnv({ llama, settings: loadSettings() })) : {};
+          const missing = looks ? tested.missing ?? (await whatIsMissing(llama, wish, reply, chat.folder, run.abort.signal, tested.proof)) : undefined;
           if (missing) {
             run.emit({ type: 'progress', text: 'Something is still missing, so I go on' });
-            await talk(`You looked at your work again, and this is still missing: ${missing}\nDo it now if it belongs to the request, and then say what you added. If it is done already, say so in one short sentence.`);
+            await talk(tested.missing ?? `You looked at your work again, and this is still missing: ${missing}\nDo it now if it belongs to the request, and then say what you added. If it is done already, say so in one short sentence.`);
+            // What came out of the correction is told as it is, also if the tests still fail.
+            if (tested.missing && !run.abort.signal.aborted) await testProject(run, wish, chat.folder, chat.messages, safeEnv({ llama, settings: loadSettings() }));
           }
           if (!isLowSpec(loadSettings()) && !run.abort.signal.aborted && llama.state === 'ready' && llama.model && shouldLeadOn(wish, reply)) {
             const said = reply.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n').slice(-1_200);
