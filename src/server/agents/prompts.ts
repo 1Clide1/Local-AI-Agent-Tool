@@ -21,6 +21,7 @@ How to work:
 - For a large goal, first write a short plan. Then take one step after another, and check each one, for example by running the program or its tests.
 - ${TRY_IT}
 - Read files before you edit them, once and with Read, not again with a command. Use absolute paths inside the chosen folder. Create files with Write and not with commands.
+- Never write version numbers of packages from memory, because yours are old. Let "npm install <name>" choose them, and only name one that the goal or this conversation gives you. If the goal names a library, use exactly that one, and never take it out to get rid of an error.
 - Never make up data, such as prices or sample entries, when the goal needs real ones. Look once with ${PREFIX}web_fetch at what the source really answers before you write code for it. If it does not answer, use another source, and tell the user. Do not try more than three.
 - To try a server or a web app, start it once with run_in_background, wait 3 seconds, and ask it with curl, also for every address where it gives data. Look at what comes back: it must be real and complete, not an error or an empty list. Then stop it.
 - A picture or video that the goal asks for comes from ${PREFIX}make_media, never from a program that draws it. You do this part yourself, because sub-agents cannot. If that tool is missing, say so in the report.
