@@ -1,7 +1,12 @@
 # Local AI Agent
 
-## New in version 1.3.0
+## New in version 1.5.0
 
+- **Agents that prove their work:** projects get unit tests, and the app itself opens the finished page, runs the tests, tries the dark mode and a fresh installation. You see the proof for every part of your goal.
+- **Help when a model gets stuck:** after many failed attempts, it starts that part new, and then another of your models takes over.
+- **Combine picture models:** tick the ones that should work on a picture, one after another. Every picture says which models made it.
+- **Photos for every model:** if your chat model cannot see, another one looks at the photo for it.
+- **Faster:** Qwen 3.5 9B writes about 70 instead of 27 tokens per second on an RTX 3070, small steps in the chat are done much sooner, and long chats open right away.
 - **A conversation that goes on:** Chat and Agents understand unclear prompts, answer, look whether something is missing, and then ask in their own words what comes next.
 - **Agents go where you say:** "go to the coding folder" is enough. They go there, prove it with what is in it, and wait for your next request.
 - **Agents work as a team:** the app splits a goal into parts, and sub-agents build them at the same time. The main agent checks everything.
@@ -371,8 +376,8 @@ In the design menu, click the arrows or use the arrow keys, and the app changes 
 
 | Model | Context by default | Tokens per second | Good for |
 | --- | --- | --- | --- |
-| Qwen 3.5 4B | 64K | about 90 | The default: quick answers, websites, agents as a team |
-| Qwen 3.5 9B | 32K | about 64 | Better answers in short chats |
+| Qwen 3.5 4B | 64K | about 110 | The default: quick answers, websites, agents as a team |
+| Qwen 3.5 9B | 32K, and 64K for agents | about 70 | Quick and accurate for chats and small tasks |
 | Llama 3.2 3B | 32K | about 121 | Quick answers |
 | Qwen 2.5 Coder 7B | 32K | about 80 | Short coding tasks |
 | Qwen 4 35B | 112K | about 30 for text and 48 for code with 25 GB of RAM free before the start. About 18 to 30 next to an open browser (23 GB free), and 9 to 27 with less | The best results, building software |
