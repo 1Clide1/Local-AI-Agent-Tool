@@ -26,6 +26,8 @@ need action from you the first one.
 - After a long conversation was compressed, agents keep the first and the latest request in full, and the compression itself is shorter.
 
 ### Fixed
+- Models that just fit on the graphics card, such as Qwen 3.5 9B, were partly left on the processor. On an RTX 3070 it now writes 70 instead of 27 tokens per second, and more than 1 GB of the card stays free.
+- After a crash or on a slow drive, the changes of agents could no longer be undone.
 - Tests of a project that pass but never end no longer hold up the agents for ten minutes. They are noticed within a minute, corrected, and cleaned up after the work.
 - A program with a function called "shutdown" was taken for one that turns off the computer.
 - Agents asked which folder to go to when a goal only spoke of a folder of the program, such as "in the data folder".
