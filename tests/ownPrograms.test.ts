@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { belongsToApp, isOwnProgram, programsHitBy, programsStoppedBy, readWindowsPrograms, startsIn, type Program, type Start } from '../src/server/agents/ownPrograms.js';
+import { hangingTests, belongsToApp, isOwnProgram, programsHitBy, programsStoppedBy, readWindowsPrograms, startsIn, type Program, type Start } from '../src/server/agents/ownPrograms.js';
 
 test('knows a command that only stops programs by their number', () => {
   for (const [command, numbers] of [
@@ -79,4 +79,18 @@ test('reads what Windows says about its programs', () => {
   const read = readWindowsPrograms('[{"i":21,"p":20,"t":1798416000000,"c":"node a.js"},{"i":4,"p":0,"t":null,"c":null}]');
   assert.deepEqual(read.get('21'), { parent: '20', startedAt: 1_798_416_000_000, command: 'node a.js' });
   assert.deepEqual(read.get('4'), { parent: '0', startedAt: 0, command: '' });
+});
+
+test('finds tests that never ended, and never those that the user runs', () => {
+  const program = (parent: string, startedAt: number, command: string) => ({ parent, startedAt, command });
+  const all = new Map([
+    // Left behind: its shell is gone.
+    ['20', program('19', 200, 'node "C:\\work\\todo\\node_modules\\tsx\\cli.mjs" --test tests/*.test.ts')],
+    ['21', program('20', 201, 'node.exe --require C:\\work\\todo\\node_modules\\tsx\\a.cjs --test tests/*.test.ts')],
+    // The user runs the same tests in a terminal.
+    ['30', program('4', 50, 'powershell.exe')], ['31', program('30', 210, 'node C:\\work\\todo\\node_modules\\tsx\\cli.mjs --test')], ['4', program('3', 10, 'explorer.exe')],
+    // Another project, a server, and one from before the work.
+    ['40', program('39', 220, 'node C:\\work\\other\\cli.mjs --test')], ['41', program('38', 220, 'node C:\\work\\todo\\dist\\server.js')], ['42', program('37', 90, 'node C:\\work\\todo\\cli.mjs --test')],
+  ]);
+  assert.deepEqual(hangingTests(all, process.platform === 'win32' ? 'C:\\work\\todo' : 'c:/work/todo', 100), process.platform === 'win32' ? ['20'] : []);
 });
