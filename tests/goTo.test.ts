@@ -52,3 +52,10 @@ test('proves where it is with what is there', async () => {
   assert.match(text, /1 folder: src\. 1 file: prices\.txt\./);
   assert.match(await proofOf(path.join(coding, 'notes')), /It is empty/);
 });
+
+test('a folder that only belongs to the program is no place to go to', async () => {
+  // Both once led to the question which of several folders is meant.
+  assert.equal(await at('Build an expense tracker. Every command adds one line to the file changes.log in the Coding folder.'), undefined);
+  assert.equal(await at('Build a tracker in this folder, and open the Coding folder for the entries.', true), undefined);
+  assert.equal((await at('In the Coding folder, add a button to the page.'))?.kind, 'go');
+});
