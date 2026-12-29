@@ -76,3 +76,11 @@ test('a project without tests has to get some, unless the user wants none', asyn
     await rm(project, { recursive: true, force: true });
   }
 });
+
+test('tests that never end run once, and the agent hears what to close', async () => {
+  let runs = 0;
+  const tested = await tryTests(async () => { runs++; return { isGood: false, output: '✔ adds', isHanging: true }; });
+  assert.equal(runs, 1);
+  assert.match(testedText(tested), /They pass, but their program never ends/);
+  assert.match(fixTests(tested), /closeAllConnections/);
+});
