@@ -38,7 +38,12 @@ const TABLES = `
     is_right INTEGER NOT NULL,
     seconds REAL
   );
-  CREATE INDEX IF NOT EXISTS tests_by_model ON tests (model_id, job);`;
+  CREATE INDEX IF NOT EXISTS tests_by_model ON tests (model_id, job);
+  CREATE TABLE IF NOT EXISTS downloads (repo TEXT PRIMARY KEY, file TEXT NOT NULL, bytes INTEGER NOT NULL, at TEXT NOT NULL);`;
+
+/** A model that was downloaded here once. It stays known, so that the app can recommend it again. */
+export interface KnownModel { repo: string; file: string; bytes: number }
+const knownSchema = z.object({ repo: z.string(), file: z.string(), bytes: z.number() });
 
 /** `latest` counts every job once, with its newest result. The others count every time that it was done. */
 const TESTS = `
@@ -70,7 +75,8 @@ export class Statistics {
 
   constructor(private readonly folder = DATA_DIR) {}
 
-  private get db(): DatabaseSync {
+  /** The open database. The analytics keep their numbers in the same one. */
+  get db(): DatabaseSync {
     if (this.opened) return this.opened;
     mkdirSync(this.folder, { recursive: true });
     const file = path.join(this.folder, 'statistics.db');
@@ -99,7 +105,8 @@ export class Statistics {
     }
   }
 
-  private knows(modelId: string, sizeGb?: number): void {
+  /** Every other table points at a model. */
+  knows(modelId: string, sizeGb?: number): void {
     this.db.prepare('INSERT INTO models (id, size_gb) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET size_gb = coalesce(excluded.size_gb, size_gb)').run(modelId, sizeGb ?? null);
   }
 
@@ -111,6 +118,23 @@ export class Statistics {
       this.sums = undefined;
     } catch (error) {
       console.warn('Could not save the test of a model:', error);
+    }
+  }
+
+  addDownload({ repo, file, bytes }: KnownModel): void {
+    try {
+      this.db.prepare('INSERT INTO downloads (repo, file, bytes, at) VALUES (?, ?, ?, ?) ON CONFLICT (repo) DO UPDATE SET file = excluded.file, bytes = excluded.bytes, at = excluded.at').run(repo, file, bytes, new Date().toISOString());
+    } catch (error) {
+      console.warn('Could not remember a downloaded model:', error);
+    }
+  }
+
+  downloads(): KnownModel[] {
+    try {
+      return this.db.prepare('SELECT repo, file, bytes FROM downloads ORDER BY at DESC').all().map((row) => knownSchema.parse(row));
+    } catch (error) {
+      console.warn('Could not read the downloaded models:', error);
+      return [];
     }
   }
 
