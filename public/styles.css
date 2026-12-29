@@ -79,15 +79,16 @@ body { background: var(--bg); color: var(--text); }
 .falling i:nth-child(2) { left: 2px; background: #edb458; animation-delay: .5s; }
 .falling i:nth-child(3) { left: 10px; animation-delay: 1s; }
 @keyframes cube-fall { 0% { transform: translateY(-22px) rotate(-40deg); opacity: 0; } 25% { opacity: 1; } 60%, 85% { transform: none; opacity: 1; } 100% { transform: scale(.4); opacity: 0; } }
-.tick { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--good); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; animation: tick-pop .45s cubic-bezier(.2, 1.6, .4, 1); }
-.tick.material { fill: var(--good); stroke: none; }
-.tick circle, .tick path { stroke-dasharray: 64; animation: tick-draw .7s ease-out; }
-.tick path { stroke-dasharray: 16; animation-delay: .25s; animation-fill-mode: backwards; }
+/* Only the drawn sign. The labels of tick boxes have the same name. */
+svg.tick { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--good); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; animation: tick-pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+svg.tick.material { fill: var(--good); stroke: none; }
+svg.tick circle, svg.tick path { stroke-dasharray: 64; animation: tick-draw .7s ease-out; }
+svg.tick path { stroke-dasharray: 16; animation-delay: .25s; animation-fill-mode: backwards; }
 @keyframes tick-draw { from { stroke-dashoffset: 64; } to { stroke-dashoffset: 0; } }
 @keyframes tick-pop { from { transform: scale(.5); } to { transform: none; } }
 .speed.fast { color: var(--good); font-weight: 600; }
 .speed.slow { color: var(--bad); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .bar-fill::after, .falling i, .tick, .tick * { animation: none; } .falling i { opacity: 1; } .bar-fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bar-fill::after, .falling i, svg.tick, svg.tick * { animation: none; } .falling i { opacity: 1; } .bar-fill { transition: none; } }
 .meters { padding: 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .meter { font-size: 12px; color: var(--muted); }
 .meter div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
@@ -104,7 +105,8 @@ body { background: var(--bg); color: var(--text); }
 .switch button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 .creation { margin: 10px 0; }
 .creation img, .creation video { display: block; max-width: min(100%, 560px); max-height: 60vh; border-radius: 12px; border: 1px solid var(--line); }
-.creation figcaption { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.creation figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.creation figcaption button { white-space: nowrap; }
 .loader progress { width: 140px; }
 .bar select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .engine { color: var(--text); }
