@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { madeUpIn, needsRealData } from '../src/server/agents/madeUp.js';
+import { fixedListIn, madeUpIn, needsRealData } from '../src/server/agents/madeUp.js';
 
 test('notices data that an agent made up although the goal needs real data', () => {
   assert.equal(madeUpIn('src/server.ts', 'const cached = generateMockCrypto();'), 'generateMockCrypto');
@@ -21,4 +21,15 @@ test('only goals that need facts from the world are checked for it', () => {
   assert.equal(needsRealData('Show the top 10 crypto coins right now with a free API'), true);
   assert.equal(needsRealData('Build a page with mock data for prices'), false);
   assert.equal(needsRealData('Write a function that adds two numbers'), false);
+});
+
+test('notices a fixed list when the goal wants the ones that rise the most now', () => {
+  const goal = 'Show the 10 stocks and the 10 crypto coins that are rising the most right now.';
+  const code = "const TOP_STOCKS = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'BRK-B'];";
+  assert.match(fixedListIn(goal, 'server/server.ts', code) ?? '', /TOP_STOCKS/);
+  assert.match(fixedListIn(goal, 'a.ts', "export const symbols: string[] = [\n  'AAPL',\n  'MSFT',\n  'GOOGL',\n  'AMZN',\n  'V',\n];") ?? '', /symbols/);
+  assert.equal(fixedListIn(goal, 'a.ts', "const STABLECOINS = ['usdt', 'usdc', 'dai', 'tusd', 'fdusd'];"), undefined);
+  assert.equal(fixedListIn(goal, 'a.ts', "const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May'];"), undefined);
+  assert.equal(fixedListIn(goal, 'server/api.test.ts', code), undefined);
+  assert.equal(fixedListIn('Show the prices of AAPL, MSFT, GOOGL, AMZN and V.', 'a.ts', code), undefined);
 });
