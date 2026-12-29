@@ -52,6 +52,7 @@ import { keyRing } from '../keys.js';
 import { Patience } from './patience.js';
 import { askInstead, withQuestion } from './questions.js';
 import { fixTests, hasOwnTests, lacksTests, QUIET_MS, strengthenTests, testedProof, testedText, TIMES, tryTests, weakTests, writeTests } from './ownTests.js';
+import { fixInstall, wrongWithInstall } from './installCheck.js';
 import { stopHangingTests } from './ownPrograms.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
 import { answerMeanwhile, filesLine, filesOf, followUp, namesIn, needsExisting, opening } from './talk.js';
@@ -456,6 +457,7 @@ export class Missions {
     let hasStrengthened = false;
     let hasAskedForTests = false;
     let hasSeenLists = false;
+    let hasTriedInstall = false;
     /** The state of the folder that the second look found right. */
     let confirmedAt: string | undefined;
     let picture: string | undefined;
@@ -556,6 +558,15 @@ export class Missions {
             hasTidied = true;
             run.emit({ type: 'notice', text: `I remove my trial lines before I finish: ${untidy.join(', ')}.` });
             return { reached: false, missing: tidyFirst(untidy), isReminder: true };
+          }
+          if (!hasTriedInstall && !isLowSpec(deps.settings)) {
+            hasTriedInstall = true;
+            const wrong = await wrongWithInstall(chat.folder, changed, (command) => runCheck(command, chat.folder, safeEnv(deps), run.abort.signal));
+            run.abort.signal.throwIfAborted();
+            if (wrong) {
+              run.emit({ type: 'notice', text: 'A plain "npm install" fails in this project, because its packages do not fit together. I correct that.', details: wrong });
+              return { reached: false, missing: fixInstall(wrong), isReminder: true };
+            }
           }
           if (mission.check === undefined && !hasAskedForTests && !isLowSpec(deps.settings) && isCodingSession(changed) && (await lacksTests(mission.goal, chat.folder, chat.messages))) {
             hasAskedForTests = true;
