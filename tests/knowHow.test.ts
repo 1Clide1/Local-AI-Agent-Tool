@@ -10,7 +10,7 @@ test('agents only get the knowledge that fits their goal', () => {
 
 test('it stays short, because every agent reads it', () => {
   assert.ok(knowHowFor('web app with graphs of crypto prices and the weather').text.length < 7_000);
-  assert.deepEqual(knowHowFor('Rewrite the page with shadcn').titles, ['React with Tailwind and shadcn/ui', 'Rewriting an app that exists']);
+  assert.deepEqual(knowHowFor('Rewrite the page with shadcn').titles, ['React with Vite and Tailwind', 'shadcn/ui', 'Rewriting an app that exists']);
 });
 
 test('it says what the values of a source mean, and that a rewrite calculates like the original', () => {
@@ -19,4 +19,10 @@ test('it says what the values of a source mean, and that a rewrite calculates li
   assert.match(text, /chartPreviousClose[^\n]*before the whole range/);
   assert.match(text, /range=7d/);
   assert.match(text, /same addresses with the same parameters/);
+});
+
+test('every library has knowledge of its own, so that nobody gets shadcn/ui who asked for something else', () => {
+  const start = (goal: string) => knowHowFor(goal).titles.filter((title) => title !== 'What makes an app good');
+  assert.deepEqual(start('A MERN todo app with React, Tailwind CSS and daisyUI at http://localhost:3000'), ['React with Vite and Tailwind', 'daisyUI', 'MongoDB with Mongoose']);
+  assert.deepEqual(start('A web app with Next.js, Prisma, Tailwind CSS and Headless UI at http://localhost:3000'), ['Headless UI', 'Next.js', 'Prisma with SQLite']);
 });
