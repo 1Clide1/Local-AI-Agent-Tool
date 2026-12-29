@@ -17,14 +17,14 @@ export function describeModel({ id, sizeGb, fitsGpu, maxContext, defaultContext,
 }
 
 /** The model for a new message: the one that the user used last, or else the best default for this computer. */
-export function modelToUse(all: Model[], settings: Machine & Pick<Settings, 'lastModel' | 'speedWish'>): Model | undefined {
+export function modelToUse(all: Model[], settings: Machine & Pick<Settings, 'lastModel'>): Model | undefined {
   const last = all.find((m) => m.id === settings.lastModel);
   if (last) return last;
   const small = all.filter((m) => isSmallEnough(m, settings));
   // If there is nothing small, the user decides about the large ones.
   const models = small.length > 0 ? small : all;
-  const tested = isLowSpec(settings) ? undefined : bestInTest(models, settings.computer ?? { gpuGb: 0, ramGb: 0 }, settings.speedWish);
+  const tested = isLowSpec(settings) ? undefined : bestInTest(models, settings.computer ?? { gpuGb: 0, ramGb: 0 });
   if (tested) return tested;
-  const best = defaultModel(models.map((m) => ({ ...describeModel(m, settings), context: m.defaultContext })), settings.speedWish);
+  const best = defaultModel(models.map((m) => ({ ...describeModel(m, settings), context: m.defaultContext })));
   return models.find((m) => m.id === best?.id);
 }
