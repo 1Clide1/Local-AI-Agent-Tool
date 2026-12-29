@@ -378,7 +378,7 @@ export class Missions {
     chat.messages.push({ role: 'user', parts: [{ type: 'text', text }], ...(mission.attached?.length ? { attachments: mission.attached } : {}) }, reply);
     const board = new TeamBoard(chat.folder);
     board.join(LEAD, 'Main agent', 'Works on the goal');
-    const current: Current = { chat, run, reply, prompts, board, breather: new Breather(), place: chat.folder, signAt: Date.now(), running: new Map(), patience: new Patience() };
+    const current: Current = { chat, run, reply, prompts, board, breather: new Breather(Date.now, loadSettings().limitsPower), place: chat.folder, signAt: Date.now(), running: new Map(), patience: new Patience() };
     this.current = current;
     this.desk.onStart(chat, run);
     noteTradingRisk(text, chat.messages, run);
@@ -771,7 +771,7 @@ export class Missions {
     );
     // Every tool costs a weak computer time at the start, so it only gets what it needs.
     const board = this.current?.board ?? new TeamBoard(chat.folder);
-    const breather = this.current?.breather ?? new Breather();
+    const breather = this.current?.breather ?? new Breather(Date.now, loadSettings().limitsPower);
     const team = limit > 0 ? new TeamLead({ breather, chatId: chat.id, folder: chat.folder, run, deps, policy, limit, mainTokens: () => chat.contextUsed ?? 0, onOutside, onDecided, ...(canBrowse ? { browse: (who: Run) => {
       const tab = browser.tab((title, body, options, warning) => who.ask(title, body, options, warning));
       return { tools: [browserTool(tab), coinTool], close: () => tab.close() };
