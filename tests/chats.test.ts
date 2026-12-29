@@ -56,3 +56,20 @@ test('many saves of one chat at the same moment do not get in each other\'s way'
   assert.equal((await store.get(chat.id))?.title, '29');
   await rm(folder, { recursive: true, force: true });
 });
+
+test('the list notices every change, although it does not read chats again that stayed the same', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'chats-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new ChatStore(dir);
+  const chat = await store.create('C:\\');
+  const names = async () => (await store.list()).map(({ title, isPinned }) => `${title}${isPinned ? ' pinned' : ''}`);
+  assert.deepEqual(await names(), ['New chat']);
+  await store.save({ ...chat, title: 'Cats' });
+  assert.deepEqual(await names(), ['Cats']);
+  await store.save({ ...chat, title: 'Dogs', isPinned: true });
+  assert.deepEqual(await names(), ['Dogs pinned']);
+  await store.recycle(chat);
+  assert.deepEqual(await names(), []);
+  await store.restore(chat.id);
+  assert.equal((await names()).length, 1);
+});
