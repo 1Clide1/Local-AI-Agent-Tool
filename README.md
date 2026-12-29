@@ -374,7 +374,7 @@ In the design menu, click the arrows or use the arrow keys, and the app changes 
 | Qwen 3.5 9B | 32K | about 64 | Better answers in short chats |
 | Llama 3.2 3B | 32K | about 121 | Quick answers |
 | Qwen 2.5 Coder 7B | 32K | about 80 | Short coding tasks |
-| Qwen 4 35B | 112K | about 25 for text and 43 for code with 25 GB of RAM free before the start. About 18 to 30 next to an open browser (23 GB free), and 9 to 27 with less | The best results, building software |
+| Qwen 4 35B | 112K | about 30 for text and 48 for code with 25 GB of RAM free before the start. About 18 to 30 next to an open browser (23 GB free), and 9 to 27 with less | The best results, building software |
 | Inkling 2 Mini | 64K | about 21, measured with 128K | Hard coding tasks |
 
 A context of 1 million tokens is not realistic on such a computer: Inkling 2 then took 25 GB of RAM and did not finish our test. For top speed,
