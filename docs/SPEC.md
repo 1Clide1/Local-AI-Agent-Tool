@@ -373,3 +373,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 316. Tests of a project that pass and then do not end are stopped after a minute without output, and the agents correct the reason. Test programs that agents left behind are ended after the work. Those of the user, and servers, are never touched.
 317. After 6 failed test runs or builds in a row, whatever the errors are, agents hear that patching does not help, and how to write that part new. After 14, the model counts as stuck. A model that only takes over work with a last doubt gets no credit for it in the statistics.
 318. Before a Node.js project counts as finished, the app lets npm work out, without changing anything, whether a plain "npm install" succeeds. Packages that an agent forced in go back to it.
+319. A long chat opens with its newest 40 messages, and older ones appear while scrolling up, without anything jumping. A typed letter only draws the message box again.
