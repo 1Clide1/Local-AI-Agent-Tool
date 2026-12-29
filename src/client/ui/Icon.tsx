@@ -3,6 +3,11 @@ import type { ComponentType, SVGProps } from 'react';
 import { deviceName } from '../device.js';
 import { MATERIAL, type IconName } from './materialIcons.js';
 
+/** Heroicons have no pin for a wall, so this one is drawn in their style. */
+const PinIcon = (props: SVGProps<SVGSVGElement>) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M8.5 3.75h7M9.5 3.75v5.5L6.75 13v1.25h10.5V13L14.5 9.25v-5.5M12 14.25v6" /></svg>
+);
+
 /** Heroicons (https://heroicons.com, MIT licence) for computers. */
 const HERO: Record<IconName, ComponentType<SVGProps<SVGSVGElement>>> = {
   menu: Bars3Icon,
@@ -26,6 +31,7 @@ const HERO: Record<IconName, ComponentType<SVGProps<SVGSVGElement>>> = {
   saved: BookmarkIcon,
   settings: Cog6ToothIcon,
   skills: PuzzlePieceIcon,
+  pin: PinIcon,
 };
 const isPhone = deviceName() !== undefined;
 
