@@ -123,8 +123,8 @@ export class Run {
   }
 
   /** Like `ask`, but the user can tick several options. An empty list means none. */
-  askMany(title: string, body: string, options: PromptOption[]): Promise<string[] | undefined> {
-    return this.prompt({ title, body, options, multiple: true });
+  askMany(title: string, body: string, options: PromptOption[], more: Pick<UserPrompt, 'ticked' | 'isOrdered'> = {}): Promise<string[] | undefined> {
+    return this.prompt({ title, body, options, multiple: true, ...more });
   }
 
   /** A run for a sub-agent, or for a part of the work. It ends with this one, and its questions appear here with its name. */
