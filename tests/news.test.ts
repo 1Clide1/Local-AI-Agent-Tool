@@ -22,7 +22,10 @@ test('after an update, the news are everything since the version used last', () 
 });
 
 test('the changelog has a part about the present version', async () => {
-  assert.match(newsSince(await readFile('CHANGELOG.md', 'utf8'), '', VERSION), /### New/);
+  // A version that only repairs something has nothing new.
+  const news = newsSince(await readFile('CHANGELOG.md', 'utf8'), '', VERSION);
+  assert.ok(news.startsWith(`## ${VERSION} `), news.slice(0, 40));
+  assert.match(news, /### (?:New|Changed|Fixed)\n- /);
 });
 
 test('knows phones by their own names', () => {
