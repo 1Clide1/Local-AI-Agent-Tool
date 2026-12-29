@@ -10,7 +10,7 @@ import { CONTEXT, contextFor } from '../shared/types.js';
 import { STOPPED, goOnPrompt, isUnfinished, requestText, settle, unfinishedRequest, wantsToGoOn, writtenSoFar } from '../shared/goOn.js';
 import { newsSince } from '../shared/news.js';
 import { applyEvent } from '../shared/transcript.js';
-import type { Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
+import type { Attachment, Chat, ChatMessage, ChatSummary, MessagePart, RunEvent, Settings, Status, UserPrompt } from '../shared/types.js';
 import { answer, promptText, timedPass } from './agent/agent.js';
 import { Run } from './agent/run.js';
 import { testProject } from './agent/projectTests.js';
@@ -18,6 +18,7 @@ import { askedAtTheEnd, isWorthALook, shouldLeadOn, whatIsMissing } from './agen
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
 import { ActionLog } from './actionLog.js';
+import { attachedText, picturesOf } from './agents/attached.js';
 import { Missions, safeEnv } from './agents/missions.js';
 import { MAX_HELPERS, agentModel, betterModel, otherModel, type Mission, canRunAgent } from '../shared/agents.js';
 import { provenText } from '../shared/reliability.js';
@@ -183,31 +184,32 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   });
   llama.onLoaded = (load) => analytics.addLoad(load);
   llama.onSpeed = (tokensPerSecond) => recorder.hearSpeed(tokensPerSecond);
+  /** Says what is on pictures and videos. If the model that runs cannot see, one that can takes its place for a moment. */
+  const lookAt = async (files: Attachment[], run: Run): Promise<string | undefined> => {
+    const eyes = eyesOf(await findModels());
+    if (!eyes || !interpreter) return undefined;
+    run.emit({ type: 'progress', text: 'Looking at what you attached' });
+    const pictures = await readHelp(files.map((file) => file.path), 'image', run.abort.signal);
+    const main = llama.model;
+    if (main?.vision) {
+      await engines.openEyes(run.abort.signal);
+      return new Interpreter({ state: 'ready', url: llama.url, apiKey: llama.apiKey, start: () => undefined, stop: () => Promise.resolve() }, () => main, () => Promise.resolve(main)).look(pictures, run.abort.signal);
+    }
+        await engines.stop();
+    try {
+      return await interpreter.look(pictures, run.abort.signal);
+    } finally {
+      await interpreter.release();
+      if (main) await engines.startChat(main);
+      while (engines.status().state === 'starting' && !run.abort.signal.aborted) await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
+    }
+  };
   const missions = new Missions({
     // What the app knows about the user would help one model more than another in a test.
     deps: () => ({ llama, ...(helperLlama?.state === 'ready' ? { helperLlama } : {}), library, chats, memory, settings: { ...loadSettings(), ...(modelTest.isRunning ? { memory: false } : {}) } }),
     save: (chat) => (chat.mission?.isTest ? Promise.resolve() : chats.save(chat)),
     log,
-    look: async (files, run) => {
-      const eyes = eyesOf(await findModels());
-      if (!eyes || !interpreter) return undefined;
-      run.emit({ type: 'progress', text: 'Looking at what you attached' });
-      const pictures = await readHelp(files.map((file) => file.path), 'image', run.abort.signal);
-      const main = llama.model;
-      if (main?.vision) {
-        await engines.openEyes(run.abort.signal);
-        return new Interpreter({ state: 'ready', url: llama.url, apiKey: llama.apiKey, start: () => undefined, stop: () => Promise.resolve() }, () => main, () => Promise.resolve(main)).look(pictures, run.abort.signal);
-      }
-      // The model of these agents cannot see, so the one that can takes its place for a moment.
-      await engines.stop();
-      try {
-        return await interpreter.look(pictures, run.abort.signal);
-      } finally {
-        await interpreter.release();
-        if (main) await engines.startChat(main);
-        while (engines.status().state === 'starting' && !run.abort.signal.aborted) await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
-      }
-    },
+    look: lookAt,
     onStart: (chat, run) => {
       active = { chat, run };
       turns.begin('agents', chat.id);
@@ -837,12 +839,18 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           run.emit({ type: 'progress', text: 'Getting ready to look at your photo' });
           await engines.openEyes(run.abort.signal);
         }
-        const files = order ? given : await framesFor(given, run.abort.signal);
+        // A model without eyes hears from another one what is on the pictures.
+        const unseen = !order && !llama.model?.vision ? picturesOf(given) : [];
+        const seen = unseen.length > 0 ? await lookAt(unseen, run).catch(() => undefined) : undefined;
+        run.abort.signal.throwIfAborted();
+        if (seen) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures, so another of your models looked at them.`, details: seen });
+        else if (unseen.length > 0) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures. Choose one that can at the top, such as Qwen 3.5.` });
+        const files = order ? given : unseen.length > 0 ? given.filter((file) => !unseen.includes(file)) : await framesFor(given, run.abort.signal);
         const rule = loadSettings().memory ? memory.hearRule(text, chat.folder, 'a chat') : undefined;
         if (rule) run.emit({ type: 'notice', text: rule });
         const talk = (prompt: string) => respond(chat, prompt, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
         if (!order) {
-          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
+          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + (unseen.length > 0 ? attachedText(unseen, seen) : '') + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
           // The model looks at its own work once more, and goes on by itself if a part is missing.
           if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
           const looks = !isLowSpec(loadSettings()) && !run.abort.signal.aborted;
