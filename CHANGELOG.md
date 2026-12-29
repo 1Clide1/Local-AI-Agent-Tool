@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.4.1 - 2026-12-29
+
+### Fixed
+- A picture or video with a colon in its description, such as "Make a picture: a witch", lost a part of the description, because the app took it for a path.
+- Pictures were several times slower when the app does not rewrite descriptions, because its small helper model stayed on the graphics card.
+
 ## 1.4.0 - 2026-12-29
 
 ### New
