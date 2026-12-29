@@ -40,12 +40,12 @@ test('a small computer without a graphics card gets fewer threads and no extra c
 });
 
 test('a large model uses the graphics card up to the limit of 75%, with what the desktop takes', () => {
-  const args = launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu: true, fitsGpu: false, gpuGb: 8, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 65536, promptCache: 'p', savedState: 's' });
-  assert.equal(args[args.indexOf('--fit-target') + 1], '1238');
+  const args = launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu: true, fitsGpu: false, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 65536, promptCache: 'p', savedState: 's' });
+  assert.equal(args[args.indexOf('--fit-target') + 1], '724');
 });
 
 test('only Qwen 4 stores its conversation in half the space, and models that share the RAM keep few points of return', () => {
-  const args = (model: string, fitsGpu: boolean) => launchArgs({ model, memory: 'fast', hasGpu: true, fitsGpu, gpuGb: 8, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's' });
+  const args = (model: string, fitsGpu: boolean) => launchArgs({ model, memory: 'fast', hasGpu: true, fitsGpu, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's' });
   const valueOf = (list: string[], name: string) => list[list.indexOf(name) + 1];
   const [qwen, other, small] = [args('C:/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf', false), args('C:/Qwen4-35B-A3B/inkling.gguf', false), args('C:/models/small.gguf', true)];
   assert.deepEqual([qwen, other, small].map((list) => [valueOf(list, '--cache-type-k'), valueOf(list, '--cache-type-v')]), [['q4_0', 'q4_0'], ['q8_0', 'q8_0'], ['q8_0', 'q8_0']]);
@@ -53,18 +53,18 @@ test('only Qwen 4 stores its conversation in half the space, and models that sha
 });
 
 test('with little RAM, some layers stay on the graphics card and nothing extra is kept', () => {
-  const args = (lean?: { layersInRam?: number }) => launchArgs({ model: 'm.gguf', memory: 'fast', pin: true, hasGpu: true, fitsGpu: false, gpuGb: 8, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's', ...(lean ? { lean } : {}) });
+  const args = (lean?: { layersInRam?: number }) => launchArgs({ model: 'm.gguf', memory: 'fast', pin: true, hasGpu: true, fitsGpu: false, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's', ...(lean ? { lean } : {}) });
   const valueOf = (list: string[], name: string) => (list.includes(name) ? list[list.indexOf(name) + 1] : undefined);
   const of = (list: string[]) => ['--n-cpu-moe', '--ctx-checkpoints', '--cache-ram', '--fit-target', '--load-mode'].map((name) => valueOf(list, name));
-  assert.deepEqual(of(args()), [undefined, '8', '256', '1238', 'dio']);
-  assert.deepEqual(of(args({})), [undefined, '2', '0', '1238', 'dio']);
-  assert.deepEqual(of(args({ layersInRam: 39 })), ['39', '2', '0', '1490', 'dio']);
+  assert.deepEqual(of(args()), [undefined, '8', '256', '724', 'dio']);
+  assert.deepEqual(of(args({})), [undefined, '2', '0', '724', 'dio']);
+  assert.deepEqual(of(args({ layersInRam: 39 })), ['39', '2', '0', '976', 'dio']);
 });
 
 test('with full power, a model that shares the RAM may fill the graphics card, and one processor stays free', () => {
-  const args = (limitsPower: boolean, hasGpu: boolean) => launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu, fitsGpu: false, gpuGb: 8, cores: 4, processors: 8, ramGb: 32, predictsAhead: false, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's', limitsPower });
+  const args = (limitsPower: boolean, hasGpu: boolean) => launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu, fitsGpu: false, cores: 4, processors: 8, ramGb: 32, predictsAhead: false, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's', limitsPower });
   const valueOf = (list: string[], name: string) => list[list.indexOf(name) + 1];
-  assert.deepEqual([true, false].map((limits) => valueOf(args(limits, true), '--fit-target')), ['1238', '512']);
+  assert.deepEqual([true, false].map((limits) => valueOf(args(limits, true), '--fit-target')), ['724', '512']);
   assert.deepEqual([true, false].map((limits) => valueOf(args(limits, false), '--threads-batch')), ['6', '7']);
   for (const all of [1, 2, 4, 12]) assert.ok(threadsFor(64, all, false) < Math.max(2, all), `${all}`);
 });
