@@ -51,7 +51,7 @@ export class ChatStore {
   async list(): Promise<ChatSummary[]> {
     const chats = await this.readAll(this.dir);
     return chats
-      .map(({ id, title, folder, updatedAt, mission, isAnswering }) => ({ id, title, folder, updatedAt, ...(mission ? { missionState: mission.state } : {}), ...(isAnswering ? { isInterrupted: true as const } : {}) }))
+      .map(({ id, title, folder, updatedAt, isPinned, mission, isAnswering }) => ({ id, title, folder, updatedAt, ...(isPinned ? { isPinned } : {}), ...(mission ? { missionState: mission.state } : {}), ...(isAnswering ? { isInterrupted: true as const } : {}) }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
