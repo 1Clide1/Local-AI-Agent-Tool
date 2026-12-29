@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Run } from '../src/server/agent/run.js';
-import { UPLOADS_DIR } from '../src/server/config.js';
+import { PREVIEWS_DIR, UPLOADS_DIR } from '../src/server/config.js';
 import { createMedia, type Assistant } from '../src/server/media/createMedia.js';
 import { Interpreter, planOf } from '../src/server/media/interpret.js';
 import { judgePrompt } from '../src/server/media/mature.js';
@@ -40,7 +40,7 @@ function reader(): Interpreter {
   return new Interpreter(engine, () => MODEL);
 }
 
-async function order(prompt: string, assistant: Assistant, reply: (title: string, options: string[]) => string[]) {
+async function order(prompt: string, assistant: Assistant, reply: (title: string, options: string[]) => string[], works = false) {
   const made: string[] = [];
   const asked: string[] = [];
   const run = new Run((event: RunEvent) => {
@@ -49,7 +49,7 @@ async function order(prompt: string, assistant: Assistant, reply: (title: string
     setImmediate(() => assert.ok(run.answer(event.prompt.id, reply(event.prompt.title, event.prompt.options.map((o) => o.value)))));
   });
   let references = 0;
-  const engines = { isLoaded: () => true, create: async (...[, model, text, , , , pictures = []]: Parameters<Parameters<typeof createMedia>[0]['create']>) => { made.push(`${model}: ${text}`); references = pictures.length; throw new Error('pretend engine'); } };
+  const engines = { isLoaded: () => true, create: async (...[, model, text, , , , pictures = []]: Parameters<Parameters<typeof createMedia>[0]['create']>) => { made.push(`${model}: ${text}`); references = pictures.length; if (!works) throw new Error('pretend engine'); return Buffer.from('a picture'); } };
   await createMedia(engines, { kind: 'image', prompt }, 'interpret-test', run, { saved: 'off', save: () => undefined }, assistant).catch(() => undefined);
   return { made, asked, references };
 }
@@ -105,4 +105,33 @@ test('hears whether several subjects are together or become one', () => {
 test('the reader only stays on the graphics card if it also describes the picture', () => {
   assert.deepEqual([isReadOn({ kind: 'image' }, true), isReadOn({ kind: 'video' }, true), isReadOn({ kind: 'chat' }, true), isReadOn(undefined, true)], [true, true, false, false]);
   assert.deepEqual([isReadOn({ kind: 'image' }, false), isReadOn({ kind: 'video' }, false)], [false, false]);
+});
+
+const PICTURE_MODELS = [
+  { id: 'image' as const, name: 'Z-Image Turbo', detail: '', isMature: false }, { id: 'reference' as const, name: 'FLUX.2 klein', detail: '', isMature: false },
+  { id: 'hub:pony.gguf' as const, name: 'Pony', detail: '', isMature: true },
+];
+
+test('asks which models make a picture, before the description is read', async () => {
+  let choices: string[] = [];
+  const pick = (values: string[]) => (_title: string, options: string[]) => { choices = options; return values; };
+  replies = [];
+  const one = await order('a crane in the snow', { models: PICTURE_MODELS }, pick(['reference']));
+  assert.deepEqual([one.asked, choices, one.made], [['Which models should make this picture?'], ['image', 'reference', 'hub:pony.gguf'], ['reference: a crane in the snow']]);
+  // In the order of the ticks, each from the picture of the one before.
+  const both = await order('a crane in the snow', { models: PICTURE_MODELS }, pick(['reference', 'image']), true);
+  await rm(path.join(PREVIEWS_DIR, 'interpret-test'), { recursive: true, force: true });
+  assert.deepEqual([both.made, both.references], [['reference: a crane in the snow', 'image: a crane in the snow'], 1]);
+  assert.deepEqual((await order('a crane in the snow', { models: PICTURE_MODELS }, pick([]))).made, []);
+  // A model for adults that takes part does not make innocent words 18+.
+  const mixed = await order('a crane in the snow', { models: PICTURE_MODELS }, pick(['hub:pony.gguf', 'image']), true);
+  await rm(path.join(PREVIEWS_DIR, 'interpret-test'), { recursive: true, force: true });
+  assert.equal(mixed.made.length, 2);
+});
+
+test('with one picture model, or without the setting, nothing is asked', async () => {
+  for (const models of [undefined, PICTURE_MODELS.slice(0, 1)]) {
+    const { asked, made } = await order('a crane in the snow', models ? { models } : {}, () => []);
+    assert.deepEqual([asked, made.length], [[], 1]);
+  }
 });
