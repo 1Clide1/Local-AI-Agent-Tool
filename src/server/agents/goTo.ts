@@ -8,7 +8,11 @@ import { WHOLE_PATH, namedFolders } from './namedFolders.js';
 const MOST_NAMES = 30;
 
 /** The user wants to be in another folder, and does not just mention one. "Move a file to the folder x" is no such wish. */
-const GOES = /\b(?:(?:go|navigate|move|switch|change|head|get|take me)\s+(?:over\s+|back\s+)?(?:in)?to|cd|(?:work|look|start)\s+(?:in(?:to|side)?|on)|(?:open|enter|use)\s+(?:the\s+|my\s+)?(?:\S+\s+){0,5}?(?:folder|directory|project)|in(?:side)?\s+(?:the|my)\s+(?:\S+\s+){0,5}?(?:folder|directory|project))\b/i;
+const GOES = /\b(?:(?:go|navigate|move|switch|change|head|get|take me)\s+(?:over\s+|back\s+)?(?:in)?to|cd|(?:work|look|start)\s+(?:in(?:to|side)?|on)|(?:open|enter|use)\s+(?:the\s+|my\s+)?(?:\S+\s+){0,5}?(?:folder|directory|project))\b/i;
+/** Only the first sentence says where to work like this. Further on, "in the data folder" describes the program. */
+const WORKS_IN = /^[^.\n]*?\bin(?:side)?\s+(?:the|my)\s+(?:\S+\s+){0,5}?(?:folder|directory|project)\b/i;
+/** "Build it in this folder" is clear already. */
+const STAYS = /\b(?:in|inside|into)\s+this\s+(?:\w+\s+)?(?:folder|directory|project)\b/i;
 const NAMES_A_PLACE = /\b(folder|directory)\b/i;
 const POLITE = /^(?:\W*\b(?:please|now|then|ok|okay|hey|can you|could you|i want you to|you should)\b)*\W*/i;
 /** What belongs to going there anyway: saying what is there, and proving it. */
@@ -31,7 +35,7 @@ function isOnlyGoing(text: string, folder?: string): boolean {
   const named = at < 0 || folder === undefined ? text.replace(WHOLE_PATH, 'there ') : `${text.slice(0, at)}there${text.slice(at + folder.length)}`;
   const rest = named.replace(POLITE, '');
   if (rest.trim() === 'there') return true;
-  if (rest.search(GOES) !== 0) return false;
+  if (rest.search(GOES) !== 0 && !/^in(?:side)?\s+(?:the|my)\s/i.test(rest)) return false;
   const [, more = ''] = /^[^,;.]*?(?:[,;.]\s*|\s(?=and\b|then\b))([\s\S]*)$/i.exec(rest) ?? [];
   return more.trim() === '' || LOOKS.test(more.replace(/[.!?\s]+$/, ''));
 }
@@ -42,7 +46,8 @@ function isOnlyGoing(text: string, folder?: string): boolean {
  */
 export async function placeFor(text: string, current: string, isFirst: boolean, places?: string[], mayWorkIn = isWorkplace): Promise<Place | undefined> {
   // Just a path is an answer to "which folder?".
-  const isGoing = GOES.test(text) || text.trim().replace(WHOLE_PATH, '') === '';
+  if (STAYS.test(text) && !new RegExp(WHOLE_PATH.source, 'i').test(text)) return undefined;
+  const isGoing = GOES.test(text) || WORKS_IN.test(text.trim()) || text.trim().replace(WHOLE_PATH, '') === '';
   if (!isGoing && !isFirst) return undefined;
   const found = await namedFolders(text, places);
   const [folder] = found;
