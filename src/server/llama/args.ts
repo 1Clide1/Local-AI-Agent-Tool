@@ -2,7 +2,7 @@ import path from 'node:path';
 import { MAX_HELPERS } from '../../shared/agents.js';
 import { CONTEXT } from '../../shared/types.js';
 import { USUAL_RAM_GB, ramToLeave } from '../../shared/load.js';
-import { MOST_OF_CARD, threadsFor } from './hardware.js';
+import { CARD_FREE_MB, threadsFor } from './hardware.js';
 
 /** How a model that is too big for the graphics card is kept in RAM. */
 export type MemoryMode = 'fast' | 'light';
@@ -17,8 +17,6 @@ export interface LaunchOptions {
   isTight?: boolean;
   /** There is a graphics card for the engine to use. */
   hasGpu: boolean;
-  /** Memory of the graphics card, if it is known. */
-  gpuGb?: number;
   /** Physical cores of the processor. */
   cores: number;
   /** What the system counts, which is two for each core of nearly every processor. */
@@ -47,8 +45,8 @@ export interface LaunchOptions {
   limitsPower?: boolean;
 }
 
-/** What the desktop itself takes on the card. The engine does not count it as its own, so it would otherwise stay 5% below the limit. */
-const DESKTOP_MB = 400;
+/** The engine is careful: about this much more stays free than it is told. Measured with Qwen 4: 1,600 MB for 1,238, and 930 for 512. */
+const ENGINE_SPARES_MB = 300;
 /** The engine misjudges the card by about this much when layers are fixed on it: 81% instead of 73%. */
 const FIXED_LAYERS_MB = 252;
 
@@ -83,7 +81,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, gpuGb = 0, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
   const stored = hasGpu && !fitsGpu && COMPACT.test(path.basename(model)) ? 'q4_0' : 'q8_0';
   return [
     '--model', model,
@@ -101,7 +99,7 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     '--fit', 'on',
     // Graphics memory left free. A model that shares the RAM would otherwise fill the card completely. For one that fits, the size of the
     // context keeps it below the limit, and a larger reserve could push a part of the model off the card.
-    '--fit-target', String((fitsGpu ? (isTight ? (contextTokens > CONTEXT.min ? 1200 : 1000) : 768) : Math.max(512, Math.round(gpuGb * (1 - (limitsPower ? MOST_OF_CARD : 1)) * 1024) - DESKTOP_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
+    '--fit-target', String((fitsGpu ? (isTight ? (contextTokens > CONTEXT.min ? 1200 : 1000) : 768) : Math.max(512, (limitsPower ? CARD_FREE_MB : 0) - ENGINE_SPARES_MB + (lean?.layersInRam === undefined ? 0 : FIXED_LAYERS_MB))) + Math.ceil(reservedGb * 1024)),
     // Writing is limited by memory speed, so extra threads slow it down.
     '--threads', String(threadsFor(Math.min(cores, MAX_THREADS), processors, limitsPower)),
     // Reading is limited by the processor instead. Measured with two small models on 4 cores: 6 threads read 17% faster than 4.
