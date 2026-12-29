@@ -7,18 +7,17 @@ import { Button, TextArea } from './ui/index.js';
 import { canSend } from './canSend.js';
 import { MediaOptions } from './MediaOptions.js';
 import { MicButton } from './MicButton.js';
+import { setDraft, useDraft } from './draft.js';
 
 interface Props {
   status?: Status;
   /** Set while the picture or video engine is on instead of the chat model. */
   media?: MediaKind;
-  draft: string;
   attachments: Attachment[];
   /** The chat on screen is being answered. */
   isAnswering: boolean;
   /** Any chat is being answered. */
   isBusy: boolean;
-  onDraft: (text: string) => void;
   onAttachments: (attachments: Attachment[]) => void;
   onUpload: (files: File[]) => void;
   onSkills: (skills: Settings['skills']) => void;
@@ -32,7 +31,8 @@ interface Props {
 
 /** The message box: typing, dropping and pasting files, speaking, and the picture and video options. */
 export function Composer(props: Props) {
-  const { status, media, draft, attachments, isAnswering, isBusy, onDraft, onAttachments, onUpload, onSend, onStop, onContinue, onMediaSettings, onSkills, onError } = props;
+  const { status, media, attachments, isAnswering, isBusy, onAttachments, onUpload, onSend, onStop, onContinue, onMediaSettings, onSkills, onError } = props;
+  const draft = useDraft();
   const [isDropping, setDropping] = useState(false);
   const isReady = canSend(status, isBusy);
   /** The message has to wait for the current answer or for the model to load. */
@@ -40,7 +40,7 @@ export function Composer(props: Props) {
 
   const onSpoken = (said: string) => {
     const text = draft.trim() ? `${draft.trimEnd()} ${said}` : said;
-    onDraft(text); // stays in the box if it cannot be sent
+    setDraft(text); // stays in the box if it cannot be sent
     onSend(text, true);
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -74,7 +74,7 @@ export function Composer(props: Props) {
           aria-label="Message"
           placeholder={status && (status.mediaInstalled.image || status.mediaInstalled.video) ? 'Ask anything, or describe a picture or video' : 'Ask anything, or drop files here'}
           value={draft}
-          onChange={(e) => onDraft(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
