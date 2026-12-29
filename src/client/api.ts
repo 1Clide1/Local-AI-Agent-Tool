@@ -112,6 +112,7 @@ export const api = {
   weatherPlaces: (name: string) => json<{ place: string; detail: string; lat: number; lon: number }[]>('GET', `/api/weather/places?q=${encodeURIComponent(name)}`),
   news: () => json<{ text: string }>('GET', '/api/news'),
   actionLog: () => json<LoggedAction[]>('GET', '/api/agents/log'),
+  pinChat: (id: string, isPinned: boolean) => json<Chat>('PATCH', `/api/chats/${id}`, { isPinned }),
   renameChat: (id: string, title: string) => json<Chat>('PATCH', `/api/chats/${id}`, { title }),
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
