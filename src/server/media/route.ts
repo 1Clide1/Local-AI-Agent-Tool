@@ -49,13 +49,24 @@ interface Options {
  */
 export const isReadOn = (decision: Decision | undefined, describes: boolean): boolean => describes && (decision?.kind === 'image' || decision?.kind === 'video');
 
+const SAYS_VIDEO = /\b(?:make|create|generate|render|film|animate|show|give|want|need)\b[^.!?\n]{0,40}\b(?:video|clip|movie|animation)\b/i;
+const SAYS_PICTURE = /\b(?:make|create|generate|draw|paint|show|give|want|need)\b[^.!?\n]{0,40}\b(?:picture|image|photo|drawing|painting|portrait|logo|icon)\b/i;
+/** What the user asks for in plain words, such as "Make a video of waves". Undefined if they name both or neither. */
+export function kindInWords(text: string): MediaKind | undefined {
+  const [video, picture] = [SAYS_VIDEO.test(text), SAYS_PICTURE.test(text)];
+  return video === picture ? undefined : video ? 'video' : 'image';
+}
+
 /**
  * Decides whether a message gets a text, a picture or a video. A running chat model decides that itself, because it knows the
  * conversation. Otherwise the small reader does, before anything large is loaded. Undefined if the user cancelled.
  */
 export async function decideKind({ text, chat, attachments, run, engines, interpreter }: Options): Promise<Decision | undefined> {
   // A model from the menu is a clear wish. Only a message that plainly wants words goes to the chat.
-  const own = engines.picked && kindOf(familyOf(engines.picked));
+  const named = kindInWords(text);
+  const picked = engines.picked && kindOf(familyOf(engines.picked));
+  // Clear words count more than a choice from before.
+  const own = picked && named && named !== picked && isInstalled(named) ? named : picked;
   if (own && (!interpreter?.isAvailable || isLowSpec(loadSettings()))) return { kind: own };
   const isChatOn = engines.active === 'chat' && engines.status().state === 'ready';
   if (isChatOn || !interpreter?.isAvailable || isLowSpec(loadSettings()) || !(isInstalled('image') || isInstalled('video'))) return { kind: 'chat' };
