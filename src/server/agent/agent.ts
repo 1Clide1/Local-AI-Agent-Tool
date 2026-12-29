@@ -1,6 +1,6 @@
 import { query, type McpSdkServerConfigWithInstance, type Options, type SDKMessage, type HookCallback, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import path from 'node:path';
-import type { Attachment, Chat, ModelState, Settings } from '../../shared/types.js';
+import type { Attachment, Chat, ModelState, RunEvent, Settings } from '../../shared/types.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import { CONTEXT } from '../../shared/types.js';
 import { AGENT_CONFIG_DIR, MODEL_ALIAS, UPLOADS_DIR, WORKSPACE_DIR, loadSettings, saveSettings } from '../config.js';
@@ -329,6 +329,7 @@ export async function* ask(prompt: string, options: Options): AsyncGenerator<SDK
 export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSession: (id: string) => void, onTool?: (tool: string) => void, isDone?: () => boolean, engine?: { state: ModelState }): Promise<void> {
   let said = '';
   let isSummarising = false;
+  let step: Extract<RunEvent, { type: 'usage' }>['step'];
   for await (const message of messages) {
     if ('session_id' in message && message.session_id) onSession(message.session_id);
     if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;
@@ -336,6 +337,12 @@ export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSes
       case 'stream_event': {
         const { event } = message;
         if (event.type === 'content_block_start') said = '';
+        if (event.type === 'message_start') step = undefined;
+        // Only the end of a step says how much was written. The parts of the message before it still count nothing.
+        if (event.type === 'message_delta' && step && event.usage.output_tokens > step.written) {
+          step = { ...step, written: event.usage.output_tokens };
+          run.emit({ type: 'usage', contextUsed: step.read + step.reused + step.written, step });
+        }
         if (event.type !== 'content_block_delta') break;
         const isInput = event.delta.type === 'input_json_delta';
         said += event.delta.type === 'text_delta' ? event.delta.text : event.delta.type === 'thinking_delta' ? event.delta.thinking : event.delta.type === 'input_json_delta' ? event.delta.partial_json : '';
@@ -355,7 +362,8 @@ export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSes
         const u = message.message.usage;
         const used =
           u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + u.output_tokens;
-        if (used > 0) run.emit({ type: 'usage', contextUsed: used });
+        step = { id: message.message.id, read: u.input_tokens + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens };
+        if (used > 0) run.emit({ type: 'usage', contextUsed: used, step });
         break;
       }
       case 'user': {
@@ -382,7 +390,9 @@ export async function relay(messages: AsyncIterable<SDKMessage>, run: Run, onSes
         }
         if (message.subtype === 'compact_boundary') {
           isSummarising = false;
-          run.emit({ type: 'usage', contextUsed: message.compact_metadata.post_tokens ?? 0 });
+          const { pre_tokens: before, post_tokens: after = 0, duration_ms: ms = 0 } = message.compact_metadata;
+          run.emit({ type: 'usage', contextUsed: after });
+          run.emit({ type: 'compressed', before, after, seconds: ms / 1000 });
         }
         if (message.subtype === 'api_retry') {
           // The first time says it all. The others are only a sign of life.
