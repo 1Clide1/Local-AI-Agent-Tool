@@ -676,6 +676,21 @@ button { transition: background-color .15s, border-color .15s, box-shadow .16s, 
 .speed-chip.live .pulse { background: var(--good); animation: dot-ping 1.2s ease-out infinite; }
 .wish { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .wish > span { flex: 1; }
+/* A question mark with an explanation. A tap gives it the focus, so it also works without a mouse. */
+.hint-bubble { position: relative; display: inline-block; margin-left: 8px; }
+.hint-bubble > button { min-width: 24px; min-height: 24px; padding: 0 6px; line-height: 1; border: 1px solid var(--muted) !important; border-radius: 99px !important; }
+.hint-bubble > [role="tooltip"] {
+  position: absolute; z-index: 5; top: calc(100% + 8px); left: -40px; width: min(360px, 72vw); padding: 12px 14px;
+  visibility: hidden; opacity: 0; transition: opacity 0.15s; font-size: 0.85rem; font-weight: 400; line-height: 1.5;
+  color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+}
+label:hover + .hint-bubble > [role="tooltip"], .hint-bubble:hover > [role="tooltip"], .hint-bubble:focus-within > [role="tooltip"] { visibility: visible; opacity: 1; }
+/* On a phone it takes the whole width below the setting, so that it never leaves the page. */
+@media (max-width: 760px) {
+  .wish:has(.hint-bubble) { position: relative; }
+  .hint-bubble { position: static; }
+  .hint-bubble > [role="tooltip"] { left: 0; right: 0; width: auto; }
+}
 @media (max-width: 760px) { .wish { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) {
   button, .words, .words span, .welcome *, .step .branch::before, .step .dot, .helpers li::before, .helpers li::after, .speed-chip .pulse { animation: none !important; transition: none !important; }
@@ -994,3 +1009,46 @@ dialog.offer.news { width: min(560px, 100vw - 48px); max-width: none; }
 .y2k .work-sign i { box-shadow: inset 0 2px 3px rgb(255 255 255 / 60%), 0 1px 3px rgb(20 10 80 / 35%); }
 .terminal .work-sign i { border-radius: 0 !important; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .work-sign i { animation: none !important; } }
+
+/* Analytics in the settings */
+.analytics { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; gap: 18px; }
+[data-theme='light'] .analytics { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
+.analytics .series-1 { --c: var(--s1); }
+.analytics .series-2 { --c: var(--s2); }
+.analytics .series-3 { --c: var(--s3); }
+.analytics .series-4 { --c: var(--s4); }
+.analytics .filters { display: flex; flex-wrap: wrap; gap: 12px; }
+.analytics .filters label { display: grid; gap: 4px; min-width: 0; }
+.analytics .filters select { max-width: 100%; }
+.analytics .measures { display: flex; flex-wrap: wrap; gap: 8px; }
+.analytics [aria-pressed='true'] { border-color: var(--accent) !important; }
+.analytics [aria-pressed='false'] { opacity: 0.6; }
+.analytics .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.analytics .tiles li { display: grid; gap: 2px; align-content: start; padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; }
+.analytics .tiles b { font-size: 20px; }
+.analytics .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px; }
+.analytics .figures:empty { display: none; }
+.analytics figure { margin: 0; min-width: 0; }
+.analytics figcaption { display: grid; gap: 2px; margin-bottom: 8px; font-weight: 600; }
+.analytics figcaption .muted { font-weight: 400; }
+.analytics figure details { overflow-x: auto; }
+.analytics .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.analytics .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--c); }
+.analytics svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.analytics svg text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.analytics .grid { stroke: var(--line); stroke-width: 1; }
+.analytics .cross { stroke: var(--muted); stroke-width: 1; }
+.analytics polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.analytics circle { fill: var(--c); stroke: var(--bg); stroke-width: 2; }
+.analytics svg rect { fill: var(--c); }
+.analytics svg rect.target { fill: transparent; }
+.analytics svg g.now rect.target { fill: var(--line); opacity: 0.5; }
+.analytics .stacks { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.analytics .stacks li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; }
+.analytics .stacks li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analytics .stacks li > b { grid-area: 1 / 2; font-variant-numeric: tabular-nums; }
+.analytics .stack { grid-column: 1 / -1; display: flex; gap: 2px; height: 20px; }
+.found-models button { white-space: nowrap; }
+.analytics .stack button { flex: 0 1 auto; min-width: 3px; height: 100%; padding: 0; border: 0; background: var(--c); cursor: default; }
+.analytics .stack button:last-child { border-radius: 0 4px 4px 0; }
+.analytics .stack button:hover, .analytics .stack button:focus-visible { filter: brightness(1.2); }
