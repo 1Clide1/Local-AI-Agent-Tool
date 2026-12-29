@@ -170,6 +170,12 @@ test('compression keeps the newest user messages word for word', () => {
   assert.match(userMessages(chat, 1000), /- The code is PELICAN\n- Use tabs$/);
   assert.doesNotMatch(userMessages(chat, 1000), /OK/);
   assert.doesNotMatch(userMessages(chat, 12), /PELICAN/);
+  // The first request holds the rules, so it stays when the messages in between have to go.
+  const long = ['RULE ' + 'a'.repeat(2_500) + ' END', ...Array.from({ length: 20 }, (_, i) => `step ${i} ${'b'.repeat(900)}`), 'LATEST'].map((text) => ({ role: 'user' as const, parts: [{ type: 'text' as const, text }] }));
+  const kept = userMessages(long, 9_000);
+  assert.match(kept, /RULE a+ END\n- step 1\d/);
+  assert.match(kept, /step 19 b+\n- LATEST$/);
+  assert.ok(kept.length < 9_200);
 });
 
 test('after compression the model knows what it did', () => {
@@ -282,6 +288,18 @@ test('refuses skills from anywhere but GitHub, and unknown ones', async () => {
   const removed = await fetch(`${base}/api/skills/${encodeURIComponent('../chats')}`, { method: 'DELETE', headers });
   assert.ok(removed.status >= 400);
   assert.ok(existsSync(path.join(dir, 'chats')));
+});
+
+test('a pinned chat stays pinned, and pinning does not count as a change', async () => {
+  const chat = (await (await post('/api/chats', { folder })).json()) as { id: string; updatedAt: number };
+  const pin = async (isPinned: boolean) => {
+    await fetch(`${base}/api/chats/${chat.id}`, { method: 'PATCH', headers, body: JSON.stringify({ isPinned }) });
+    const list = (await (await fetch(`${base}/api/chats`, { headers })).json()) as { id: string; updatedAt: number; isPinned?: true }[];
+    return list.find((c) => c.id === chat.id);
+  };
+  const pinned = await pin(true);
+  assert.deepEqual([pinned?.isPinned, pinned?.updatedAt], [true, chat.updatedAt]);
+  assert.equal((await pin(false))?.isPinned, undefined);
 });
 
 test('agents go to a folder at once, prove it and ask for the next request, without loading a model', async () => {
