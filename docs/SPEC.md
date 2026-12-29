@@ -344,7 +344,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 287. A model that the user no longer wants because it fails at coding goes to the recycle bin after a question, never by itself.
 288. When a model starts again in the middle of some work, it keeps the conversation and does not read all of it again.
 289. The second look knows that the app ran the tests itself, and how often they passed.
-290. A model that only just fits on the graphics card works in smaller packages, so that a quarter of the card stays free.
+290. A model that only just fits on the graphics card works in smaller packages and stays on the card as a whole, because every layer outside costs far more speed than a larger reserve is worth.
 291. A round that ended before the agent has read its task does not count and starts again.
 292. Agents get a context of at least 64K on a computer with a graphics card, also if the model writes slower with it, because with less they forget what they have just read. The chat keeps the size that is quickest. A size that the user chose counts for both.
 293. A model keeps a large job as long as it gets on with it. Another one takes over after ten minutes without a written or changed file, and at the latest after an hour of work.
