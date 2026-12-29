@@ -21,6 +21,8 @@ export interface AgentSettings {
   yeses?: Partial<Record<AgentAction, number>>;
   /** The user has chosen the permissions once. */
   isSetUp: boolean;
+  /** Goals that the end of the app interrupted go on by themselves at the next start. */
+  goesOn: boolean;
 }
 
 /** So many times yes means yes for good. Critical actions ask anyway. */
@@ -30,6 +32,7 @@ export const DEFAULT_AGENTS: AgentSettings = {
   permissions: { read: 'ask', files: 'ask', commands: 'ask', web: 'ask', browser: 'ask', media: 'ask' },
   maxRounds: 50,
   isSetUp: false,
+  goesOn: true,
 };
 
 const STRONG_GPU_GB = 8;
@@ -205,6 +208,12 @@ export interface Mission {
   attached?: Attachment[];
   /** Part of the test of a model. Nobody watches it, it is not kept, and no other model takes over. */
   isTest?: true;
+  /** What starts the work when its turn comes. Only counts while it waits. */
+  waitsWith?: string;
+  /** When it was last worked on or put in the line. Older work does not go on by itself after the app was closed. */
+  aliveAt?: number;
+  /** When it last went on by itself after the app was closed in the middle of it. */
+  resumedAt?: number;
   /** How long the agents have worked on it, without the time in between. */
   workedMs?: number;
 }
