@@ -61,8 +61,8 @@ export interface Settings {
   /** Links to search on Google, Bing and Yandex. The first search asks whether the user wants them. */
   browserLinks: 'ask' | 'on' | 'off';
   /** Hide pictures and videos with mature content until they are clicked. Asked once, and then remembered. */
-  /** Tokens per second that the user wants at least, or 0 for no wish. */
-  speedWish: 0 | 50 | 80 | 100 | 150;
+  /** The app keeps a part of the graphics card, the processor and the RAM free, and agents rest in between. Off means full power. */
+  limitsPower: boolean;
   /** Moving light behind the mouse, and a cursor of its own. */
   cursorEffects: boolean;
   /** Phones on the same Wi-Fi may open the app. Only the computer itself can change this. */
@@ -282,6 +282,10 @@ export interface SuggestedModel extends FoundModel {
   note?: string;
   /** For weak computers. Easily overwhelmed by large projects. */
   isSmall?: boolean;
+  /** The name that the model has once it is installed. */
+  modelId?: string;
+  /** How often it was right here and in the tests of the app. */
+  reliability?: Reliability;
 }
 
 export interface Skill {
@@ -517,7 +521,10 @@ export type RunEvent =
   | { type: 'progress'; text: string; share?: number }
   /** Loading, checking and so on. What follows from other events is worked out by the app. */
   | { type: 'phase'; phase: Phase }
-  | { type: 'usage'; contextUsed: number }
+  /** `step` says what the model read anew, what it still knew from before, and what it wrote. */
+  | { type: 'usage'; contextUsed: number; step?: { id: string; read: number; reused: number; written: number } }
+  /** Older messages were summarised. Not kept in the chat, only in the analytics. */
+  | { type: 'compressed'; before: number; after: number; seconds: number }
   | { type: 'error'; message: string }
   | { type: 'done' };
 
