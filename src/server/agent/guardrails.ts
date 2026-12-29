@@ -188,7 +188,7 @@ export async function isOrdinaryOutside(folder: string, target: string, app: str
 
 const SCRIPT_FILE = /[^\s"';&|=]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)\b|"[^"]+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)"|'[^']+\.(?:[cm]?[jt]s|py|sh|ps1|bat|cmd)'/gi;
 const HARMFUL_CODE =
-  /\b(unlink|rm|rmdir|rmtree|removedirs|rimraf|truncate)(Sync)?\s*\(|\bos\.remove\s*\(|\bremove-item\b|\brm\s+-|\b(del|rd|rmdir|erase)\s+["'/\w.*]|\bshutdown\b|\btaskkill\b|\breg\s+(delete|add)\b|\bformat\s+[a-z]:/i;
+  /\b(unlink|rm|rmdir|rmtree|removedirs|rimraf|truncate)(Sync)?\s*\(|\bos\.remove\s*\(|\bremove-item\b|\brm\s+-|\b(del|rd|rmdir|erase)\s+["'/\w.*]|["'`]shutdown\b|\bshutdown(?:\.exe)?\s+(?:[/-]|now\b|\d)|\btaskkill\b|\breg\s+(delete|add)\b|\bformat\s+[a-z]:/i;
 
 /** Commands that show, delete or move a script, but do not run it. Deleting and moving have warnings of their own. */
 const DOES_NOT_RUN = /^\s*(?:rm|del|erase|mv|move|cp|copy|cat|head|tail|less|more|type|grep|rg|wc|ls|dir|file|stat|diff|sed\s+-n)\s/i;
