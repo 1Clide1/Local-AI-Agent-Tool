@@ -91,7 +91,7 @@ const DEFAULTS: Settings = {
   modelDrives: [],
   modelFolders: [],
   browserLinks: 'ask',
-  speedWish: 0,
+  limitsPower: true,
   cursorEffects: true,
   wifi: false,
   phoneAsked: false,
