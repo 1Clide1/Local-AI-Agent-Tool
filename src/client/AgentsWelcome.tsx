@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState, type SyntheticEvent } from 'react';
 import { DEFAULT_AGENTS, LOW_SPEC_REASONS, MAX_HELPERS, NO_BROWSER, agentModel, betterModel, helperLimit, mostHelpers, type AgentSettings } from '../shared/agents.js';
-import { freeLimit } from '../shared/load.js';
+import { ramToLeave } from '../shared/load.js';
 import { isLowSpec } from '../shared/lowSpec.js';
 import type { Attachment, Settings, Status } from '../shared/types.js';
 import { FINANCE_RISK } from '../shared/finance.js';
@@ -183,7 +183,7 @@ export function AgentsWelcome({ status, onStarted, onSpoken, onOpenSettings, onS
           <Select value={helpers} disabled={most === 0 || !!status.mission} onChange={(e) => onAgents({ ...settings.agents, helpers: Number(e.target.value) })}>
             {Array.from({ length: most + 1 }, (_, n) => <option key={n} value={n}>{n === 0 ? '0, only the main agent' : n}</option>)}
           </Select>
-          <span className="small muted">They share one model. Fewer work at once if less than {freeLimit(settings.computer?.ramGb ?? status.ram.totalGb)} GB of RAM are free.</span>
+          <span className="small muted">They share one model. Fewer work at once if less than {ramToLeave(settings.computer?.ramGb ?? status.ram.totalGb, settings.limitsPower)} GB of RAM are free.</span>
         </label>}
         <AttachedFiles files={files} onChange={setFiles} />
         <div className="start-row">
