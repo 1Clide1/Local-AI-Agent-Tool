@@ -93,16 +93,25 @@ async function freeAt(dir: string): Promise<number> {
   }
 }
 
+/** One folder can be written in several ways, such as through a link or with the short names of Windows. The last parts may not exist yet. */
+async function realPlace(place: string): Promise<string> {
+  const real = await realpath(place).catch(() => undefined);
+  const above = path.dirname(place);
+  return real ?? (above === place ? place : path.join(await realPlace(above), path.basename(place)));
+}
+
 /** Works out where the files of a model go: to a drive, or into any folder that the user names. Only makes the folder. */
 export async function planMove(model: StoredModel, place: string): Promise<FileMove[]> {
   if (!/^[a-z]:$/i.test(place) && !path.isAbsolute(place)) throw new Error('Give a drive such as D:\\ or the whole path of a folder');
   const target = modelsDirAt(place);
   if (BELONGS_TO_SYSTEM.test(target) || target.startsWith('\\\\')) throw new Error('Models cannot go into a folder of the system or on another computer');
   const dir = path.join(target, model.folder);
+  const isSame = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+  const [realTarget, realDir] = await Promise.all([realPlace(target), realPlace(dir)]);
   const moves = await Promise.all(model.files.map(async (file): Promise<FileMove> => {
     const from = await realpath(file);
     const to = path.join(dir, path.basename(file));
-    if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase() || path.dirname(from).toLowerCase() === target.toLowerCase()) throw new Error(`The model is already in ${target}`);
+    if (isSame(from, path.join(realDir, path.basename(file))) || isSame(path.dirname(from), realTarget)) throw new Error(`The model is already in ${target}`);
     return { from, to, bytes: (await stat(from)).size };
   }));
   const neededGb = moves.reduce((sum, m) => sum + m.bytes, 0) / GB + RESERVE_GB;
