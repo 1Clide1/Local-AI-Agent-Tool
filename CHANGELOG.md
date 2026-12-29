@@ -3,6 +3,24 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.4.0 - 2026-12-29
+
+### New
+- New section **Analytics** in Settings, with interactive graphs about models, answer times, tokens, compressed conversations and the load of the computer.
+- **Best for this computer** in Settings → Models recommends models by accuracy and speed. It replaces the setting for a wished speed.
+- New switch **Limit power usage** in Settings → Models. Off, the app may use nearly the whole computer, and still leaves 3 GB of RAM for a browser.
+- Qwen 4 keeps more of its most used parts on the graphics card, and may use 80% of it instead of 75%. With 25 GB of RAM free, it writes code with about 48 tokens per second, and 56 at full power.
+
+### Changed
+- The setting for a wished speed is gone. The recommendation takes its place.
+- The app itself can never be stopped by a command of an agent, and a no counts for the action, not for its words.
+
+### Fixed
+- A web server that agents build could start on the port of the app, because it got the app's settings.
+- On Linux and macOS, agents went to a folder that was named with its whole path, but forgot the rest of the request.
+- Sub-agents that wait for RAM now start in the order in which they were asked for.
+- The app notices that a model is already in a folder, also if the folder is written in another way, such as through a link.
+
 ## 1.3.0 - 2026-12-25
 
 ### New
@@ -56,19 +74,11 @@ need action from you the first one.
 - The page check of the app also finds names that are cut off, and the second look reads what a visitor sees, such as a falling stock in a list of rising ones.
 - No engine gets more than three quarters of the processor any more, also on weak computers with two or four threads.
 - Agents correct the cause of a wrong value and do not hide it. If a second look finds something new after the last finding is solved, they go on by themselves.
-- Qwen 4 keeps more of its most used parts on the graphics card, and may use 80% of it instead of 75%.
-- New section **Analytics** in Settings, with interactive graphs about models, answer times, tokens, compressed conversations and the load of the computer.
-- **Best for this computer** in Settings → Models recommends models by accuracy and speed. It replaces the setting for a wished speed.
-- New switch **Limit power usage** in Settings → Models. Off, the app may use nearly the whole computer, and still leaves 3 GB of RAM for a browser.
 - **Continue** in the chat: after a stop, an error or a closed app, the answer goes on where it ended. Answers are saved while they are written, so a crash of the computer no longer costs them.
 - After a crash or a closed app, the start pages of Chat and Agents offer to continue what was interrupted.
 - "Test" in the list of models gives a model eight small jobs in Chat and Agents and shows how many it got right, so you know what to trust it with.
 - Keys and passwords in your messages stay out of the chat and are never saved. The model only knows a name such as `$KEY_1`, and every command that needs the key asks you first.
 - Agents stop their own test server without asking. Any other program still always asks, and the app itself can never be stopped by a command.
-- Fixed: a web server that agents build could start on the port of the app, because it got the app's settings.
-- Fixed on Linux and macOS: agents went to a folder that was named with its whole path, but forgot the rest of the request.
-- Fixed: sub-agents that wait for RAM now start in the order in which they were asked for.
-- Fixed: the app notices that a model is already in a folder, also if the folder is written in another way, such as through a link.
 - A model that takes over knows which files are finished already.
 - Models on the graphics card keep less in RAM when other programs need it.
 - Model statistics in the settings: how often agents reached their goals with each model on this computer, coding on its own, and how long it took. They are kept in a small database and stay when you delete a model.
