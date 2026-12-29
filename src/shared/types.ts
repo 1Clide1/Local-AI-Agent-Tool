@@ -439,6 +439,8 @@ export interface ChatSummary {
   title: string;
   folder: string;
   updatedAt: number;
+  /** Kept at the top of the list by the user. */
+  isPinned?: true;
   /** Set for work of agents mode, which is listed on its own page. */
   missionState?: MissionState;
   /** The app was closed, or the computer crashed, in the middle of the work. */
