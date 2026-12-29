@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import type { AnalyticsReport } from '../../shared/analytics.js';
 import { errorText } from '../../shared/errors.js';
 import { isInside } from '../agent/guardrails.js';
 import type { Chat, ChatMessage, MemoryInfo } from '../../shared/types.js';
@@ -42,6 +43,13 @@ export class Memory {
     } catch {
       this.saved = { notes: [], chats: [] }; // nothing yet
     }
+  }
+
+  /** How much is remembered, for the analytics. */
+  counts(): Omit<AnalyticsReport['memory'], 'isOn'> {
+    const { notes, chats } = this.saved;
+    const rules = notes.filter(({ kind }) => kind === 'rule').length, agents = chats.filter(({ isMission }) => isMission).length;
+    return { rules, notes: notes.length - rules, agents, chats: chats.length - agents, kilobytes: Math.round(Buffer.byteLength(JSON.stringify(this.saved)) / 1024) };
   }
 
   info(): MemoryInfo {
