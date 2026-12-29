@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatMessage } from '../../shared/types.js';
@@ -21,27 +22,49 @@ export async function hasOwnTests(folder: string, messages: ChatMessage[]): Prom
   }
 }
 
+const WANTS_NO_TESTS = /\b(?:no|without|skip|don't write|do not write)\s+(?:any\s+|the\s+)?(?:unit\s+)?tests?\b/i;
+/** A Node.js project whose tests are missing or were never run. Without them, nobody can see that it works. */
+export const lacksTests = async (goal: string, folder: string, messages: ChatMessage[]): Promise<boolean> =>
+  !WANTS_NO_TESTS.test(goal) && existsSync(path.join(folder, 'package.json')) && !(await hasOwnTests(folder, messages));
+
+export const writeTests = 'Nothing proves yet that this project works: "npm test" is missing in package.json, has no tests, or was never run. Write unit tests that "npm test" runs. Go through the goal sentence by sentence, and test every rule in it with its examples and with wrong input. For a server, start it in the test on a free port and with data of its own in a temporary folder, and ask every address. Run them, correct the program until all pass, and report again.';
+
 /** Tests that fail now and then look fine to somebody who runs them once. */
 export const TIMES = 3;
 const SLOW_MS = 60_000;
+
+interface Tested {
+  failed: number;
+  of: number;
+  output: string;
+  /** Names of the tests that passed. */
+  passed: string[];
+}
+const PASSED = /^\s*(?:✔|✓|√|ok \d+ -)\s*(.{3,100})/gmu;
+const MOST_NAMES = 40;
+const testNames = (output: string): string[] => [...output.matchAll(PASSED)].slice(-MOST_NAMES).map(([, name = '']) => name.trim());
 
 /**
  * Runs the tests of the project several times, because an agent only sees them pass once and believes it. Slow ones run twice. `run` does
  * it once.
  */
-export async function tryTests(run: () => Promise<{ isGood: boolean; output: string }>, times = TIMES, now: () => number = Date.now): Promise<{ failed: number; of: number; output: string }> {
+export async function tryTests(run: () => Promise<{ isGood: boolean; output: string }>, times = TIMES, now: () => number = Date.now): Promise<Tested> {
   let failed = 0;
   let output = '';
   let of = 0;
+  let passed: string[] = [];
   const startedAt = now();
   while (of < times && !(of >= 2 && now() - startedAt > SLOW_MS)) {
     const result = await run();
     of++;
-    if (result.isGood) continue;
+    if (result.isGood) {
+      passed = testNames(result.output);
+      continue;
+    }
     failed++;
     output = result.output;
   }
-  return { failed, of, output };
+  return { failed, of, output, passed };
 }
 
 /** What came out, for the user. */
@@ -52,8 +75,8 @@ export function testedText({ failed, of }: { failed: number; of: number }): stri
 }
 
 /** For the second look. It once took the messages of tests that try a failed request for tests that fail, and sent finished work back. */
-export const testedProof = ({ of }: { of: number }): string =>
-  `\n\nThe app itself ran "npm test" ${of === 1 ? 'once' : `${of} times`} just now, after all changes, and every test passed. This is proof. Error messages in the output of tests come from tests that try failures on purpose.`;
+export const testedProof = ({ of, passed }: Pick<Tested, 'of' | 'passed'>): string =>
+  `\n\nThe app itself ran "npm test" ${of === 1 ? 'once' : `${of} times`} just now, after all changes, and every test passed. This is proof. Error messages in the output of tests come from tests that try failures on purpose.${passed.length > 0 ? ` What the tests prove, by their names:\n${passed.map((name) => `- ${name}`).join('\n')}` : ''}`;
 
 export const fixTests = ({ failed, of, output }: { failed: number; of: number; output: string }): string =>
   failed === of
