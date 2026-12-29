@@ -1,3 +1,4 @@
+import type { AnalyticsReport, Section } from '../shared/analytics.js';
 import type { ModelStatistics } from '../shared/reliability.js';
 import type { Weather } from '../shared/weather.js';
 import type { EngineId, FoundMedia, MediaChoice, MediaKind } from '../shared/media.js';
@@ -114,11 +115,14 @@ export const api = {
   renameChat: (id: string, title: string) => json<Chat>('PATCH', `/api/chats/${id}`, { title }),
   status: () => json<Status>('GET', '/api/status'),
   setup: () => json<SetupInfo>('GET', '/api/setup'),
+  analytics: ({ days, section, model }: { days: number; section: Section | ''; model: string }) =>
+    json<AnalyticsReport>('GET', `/api/analytics?${new URLSearchParams({ days: String(days), ...(section ? { section } : {}), ...(model ? { model } : {}) })}`),
+  clearAnalytics: () => request('DELETE', '/api/analytics'),
   modelStatistics: () => json<ModelStatistics[]>('GET', '/api/models/statistics'),
   testModel: (id: string) => request('POST', `/api/models/${encodeURIComponent(id)}/test`),
   stopModelTest: () => request('DELETE', '/api/models/test'),
   recommendedModels: () => json<SuggestedModel[]>('GET', '/api/setup/models'),
-  searchModels: (description: string, atLeast = 0, kind: 'any' | 'chat' | MediaKind = 'chat') => json<{ models: SuggestedModel[]; media?: FoundMedia[]; others?: OtherModel[]; reason?: string; largestGb?: number }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&atLeast=${atLeast}&kind=${kind}`),
+  searchModels: (description: string, kind: 'any' | 'chat' | MediaKind = 'chat') => json<{ models: SuggestedModel[]; media?: FoundMedia[]; others?: OtherModel[]; reason?: string; largestGb?: number }>('GET', `/api/models/search?q=${encodeURIComponent(description)}&kind=${kind}`),
   downloadMedia: (repo: string) => request('POST', '/api/models/download-media', { repo }),
   downloadModel: (repo: string, file: string) => request('POST', '/api/models/download', { repo, file }),
   install: (packs: PackId[], model?: Pick<SuggestedModel, 'repo' | 'file'>) => request('POST', '/api/setup', { packs, model }),
