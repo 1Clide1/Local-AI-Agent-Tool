@@ -61,8 +61,17 @@ body { background: var(--bg); color: var(--text); }
 .row { display: flex; border-radius: 8px; }
 .row:hover { background: var(--line); }
 .row > button:first-child { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .remove { opacity: 0; }
-.row:hover .remove, .row .remove:focus-visible { opacity: 1; }
+.recents h3 { position: sticky; top: 0; z-index: 1; margin: 0; background: var(--side); }
+.recents h3 button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 8px 4px; font-size: 12px; font-weight: 600; text-align: left; color: var(--muted); }
+.recents h3 .icon { width: 13px; height: 13px; }
+.recents h3 .muted { font-weight: 400; }
+.row > button:first-child > time { display: block; font-size: 11px; font-weight: 400; }
+/* The buttons stand next to the time, so that the name keeps the whole width. */
+.row { position: relative; }
+.row-buttons { position: absolute; right: 4px; bottom: 2px; display: flex; opacity: 0; }
+.row:is(:hover, :focus-within) .row-buttons { opacity: 1; }
+.row-buttons button { padding: 3px 5px; min-height: 0; font-size: 13px; }
+.last-updated { margin: 18px 0 6px; text-align: center; }
 .download { display: grid; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 .download b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .download-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -383,9 +392,11 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .menu-button, .shade { display: none; }
 html, body, #root { height: 100dvh; }
 body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-/* A finger has no hover, so everything that only shows on hover is always there. */
+/* A finger has no hover, so the open chat always shows its buttons. */
 @media (hover: none) {
-  .row .remove, .recycle .size { opacity: 0.7; }
+  .recycle .size { opacity: 0.7; }
+  .row.on .row-buttons { opacity: 1; }
+  .row:not(.on) .row-buttons { visibility: hidden; }
   button { touch-action: manipulation; }
 }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 480px) {
@@ -514,7 +525,7 @@ details.step { border: 0; margin: 6px 0; }
 .neo:not(.terminal) .switch { padding: 0; gap: 0; border: 2px solid var(--ink); border-radius: var(--control); overflow: hidden; }
 .neo:not(.terminal) .switch button { padding: 5px 12px; border-radius: 0; font-weight: 600; }
 .neo:not(.terminal) .side :is(button.on, .row.on) { background: var(--accent); color: var(--on-accent); }
-.neo:not(.terminal) .row.on :is(button, .note), .neo:not(.terminal) .side button.on .size { color: inherit; }
+.neo:not(.terminal) .row.on :is(button, .note, time), .neo:not(.terminal) .side button.on .size { color: inherit; }
 .neo:not(.terminal) .row.on button:hover { background: rgb(0 0 0 / 12%); }
 .neo:not(.terminal) :is(.ideas button, .settings-tabs button, .model-menu .options) { border: 2px solid var(--ink); }
 .neo:not(.terminal) .model-menu .options { border-radius: var(--control); }
@@ -846,7 +857,7 @@ dialog.offer.news { width: min(560px, 100vw - 48px); max-width: none; }
 .y2k:not(.terminal) .mission-note.needs-you { border-left-color: var(--warm); }
 .y2k:not(.terminal) .msg.user .bubble { border: 1px solid var(--ink); border-radius: 20px 20px 6px 20px; background: var(--gel); color: var(--on-accent); font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), 0 4px 14px rgb(30 10 90 / 28%); }
 .y2k:not(.terminal) .side :is(button.on, .row.on) { color: var(--on-accent); }
-.y2k:not(.terminal) .row.on :is(button, .note), .y2k:not(.terminal) .side button.on .size { color: inherit; }
+.y2k:not(.terminal) .row.on :is(button, .note, time), .y2k:not(.terminal) .side button.on .size { color: inherit; }
 .y2k:not(.terminal) .row.on button:hover { background: rgb(0 0 0 / 10%); }
 /* The shine of the gel. It stays under the mouse and only gets brighter. */
 .y2k:not(.terminal) :is(button.primary, .switch button[aria-pressed='true'], .settings-tabs button[aria-selected='true'], .side > button.on, .side .row.on) { background-image: var(--gel); background-size: 100% 100%; }
