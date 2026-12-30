@@ -78,6 +78,7 @@ export const MODELS_DIR = process.env.MODELS_DIR ?? path.join(ROOT, 'models');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULTS: Settings = {
   theme: 'dark',
+  colorScheme: 'squeeze',
   terminalStyle: false,
   design: 'neo',
   desktopAsked: false,
@@ -120,6 +121,7 @@ export function loadSettings(): Settings {
     settings.speaker = { ...DEFAULTS.speaker, ...settings.speaker };
     // A voice that the app no longer has.
     if (!(settings.speaker.voice in VOICE_NAMES)) settings.speaker = { ...settings.speaker, voice: 'female' };
+    if (!['squeeze', 'blush', 'tide', 'grove', 'ember', 'dusk'].includes(settings.colorScheme)) settings.colorScheme = 'squeeze';
     return settings;
   } catch {
     return { ...DEFAULTS };
