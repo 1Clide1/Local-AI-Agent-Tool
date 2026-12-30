@@ -42,9 +42,9 @@ export class ModelTest {
   }
 
   /** Works through all jobs. Without agents on this computer, only those of the chat. */
-  async start(modelId: string, hasAgents: boolean): Promise<void> {
+  async start(modelId: string, hasAgents: boolean, jobs = this.jobs): Promise<void> {
     if (this.isRunning) throw new Error('A model is being tested already');
-    const jobs = this.jobs.filter(({ section }) => section === 'chat' || hasAgents);
+    jobs = jobs.filter(({ section }) => section === 'chat' || hasAgents);
     const stopping = new AbortController();
     const { signal } = stopping;
     this.stopping = stopping;
