@@ -33,6 +33,8 @@ export type Feature = 'web' | 'files' | 'commands';
 
 export interface Settings {
   theme: 'dark' | 'light';
+  /** Named colours for the whole app. Main Squeeze is the original purple. */
+  colorScheme: 'squeeze' | 'blush' | 'tide' | 'grove' | 'ember' | 'dusk';
   /** Shows the chat as plain lines, like a classic terminal. */
   terminalStyle: boolean;
   /** The look on computers. Phones have the look of their system. */
