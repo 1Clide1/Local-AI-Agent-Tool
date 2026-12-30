@@ -59,14 +59,15 @@ import type { Engines } from './engines.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { measuredSpeed } from './llama/speeds.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
-import { familyOf, isInstalled, kindOf, mediaChoices, pictureModels } from './media/mediaModels.js';
+import { familyOf, filmModels, isInstalled, kindOf, mediaChoices, pictureModels } from './media/mediaModels.js';
 import type { Wifi } from './access/wifi.js';
 import { describeModel } from './llama/describe.js';
 import { mediaGuide } from './agent/skills.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
 import { decideKind } from './media/route.js';
-import { Interpreter, eyesOf, readerModel } from './media/interpret.js';
+import { Interpreter, readerModel } from './media/interpret.js';
+import { eyesOf } from '../shared/eyes.js';
 import { servePages } from './pages.js';
 import { HttpError } from './httpError.js';
 import { PhoneKey } from './access/phoneKey.js';
@@ -139,6 +140,7 @@ const settingsSchema = z.object({
   limitsPower: z.boolean(),
   cursorEffects: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
+  eyes: z.string().max(200).optional(),
   pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), askModels: z.boolean().default(true) }),
   media: z.object({
     image: z.object({ shape: z.enum(['square', 'wide', 'tall']) }),
@@ -173,7 +175,14 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   /** The GPU serves one answer at a time. */
   let active: { chat: Chat; run: Run } | undefined;
   let switching = false;
-  const interpreter = helperLlama && new Interpreter(helperLlama, readerModel, async () => eyesOf(await findModels()), likedBefore);
+  /** The model that looks at photos for those that cannot see. */
+  const findEyes = async (): Promise<Model | undefined> => {
+    const settings = loadSettings();
+    const all = await findModels();
+    const eyes = eyesOf(all.map((m) => describeModel(m, settings)), settings.eyes);
+    return all.find((m) => m.id === eyes?.id);
+  };
+  const interpreter = helperLlama && new Interpreter(helperLlama, readerModel, findEyes, likedBefore);
   const speaker = new Speaker();
   const push = new Push(pushFile);
   const bell = new Bell(() => push.wake());
@@ -187,7 +196,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   llama.onSpeed = (tokensPerSecond) => recorder.hearSpeed(tokensPerSecond);
   /** Says what is on pictures and videos. If the model that runs cannot see, one that can takes its place for a moment. */
   const lookAt = async (files: Attachment[], run: Run): Promise<string | undefined> => {
-    const eyes = eyesOf(await findModels());
+    const eyes = await findEyes();
     if (!eyes || !interpreter) return undefined;
     run.emit({ type: 'progress', text: 'Looking at what you attached' });
     const pictures = await readHelp(files.map((file) => file.path), 'image', run.abort.signal);
@@ -880,7 +889,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           ...(engines.picked && kindOf(familyOf(engines.picked)) === order.kind ? { picked: engines.picked } : {}),
           guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,
-          ...(loadSettings().pictures.askModels ? { models: pictureModels() } : {}),
+          ...(loadSettings().pictures.askModels ? { models: pictureModels(), films: filmModels() } : {}),
           stopAsking: () => saveSettings({ ...loadSettings(), pictures: { ...loadSettings().pictures, askReference: false } }),
         });
       });
