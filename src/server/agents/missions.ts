@@ -183,7 +183,14 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
       prompt = nextRound(mission, `the last round ended early: ${error}. Do not try the same again. Use another tool or another way, in smaller steps.`);
       continue;
     }
-    if (report?.status === 'needs_user') return end('needs-you', report.summary);
+    if (report?.status === 'needs_user') {
+      // In a test nobody is there to answer. The agent has to go on with the folder it was given.
+      if (mission.isTest) {
+        prompt = nextRound(mission, 'Nobody is here to answer. This folder is the right one, and it may start empty. Do not ask where files are. Write the code yourself, install packages in this folder if you need them, and report reached only when the goal is done.');
+        continue;
+      }
+      return end('needs-you', report.summary);
+    }
     if (report) {
       const verdict = await verify(report.summary, finding);
       const late = takeNews();
