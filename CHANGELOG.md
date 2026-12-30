@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.7.0 - 2026-12-30
+
+### New
+- The only looks are neobrutalism, Y2K and the terminal, on every device. Soft purple, glass and the Galaxy look are gone.
+- Colour schemes paint every part of the app, including the terminal. The Y2K gel and chrome follow the scheme.
+
 ## 1.6.0 - 2026-12-30
 
 ### New
