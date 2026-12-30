@@ -415,10 +415,16 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     if (isRunning) return;
     if (!wanted) throw new HttpError(409, 'Start a chat model first, at the top');
     engines.isForAgents = true;
-    await changeEngine(() => engines.startChat(wanted));
-    while (engines.status().state === 'starting') await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
-    const { state, detail } = engines.status();
-    if (state !== 'ready') throw new HttpError(500, `The model of the agents could not start: ${detail ?? state}`);
+    llama.holdForMessage();
+    try {
+      await changeEngine(() => engines.startChat(wanted));
+      while (engines.status().state === 'starting') await new Promise((resolve) => setTimeout(resolve, LOAD_LOOK_MS));
+      const { state, detail } = engines.status();
+      if (state !== 'ready') throw new HttpError(500, `The model of the agents could not start: ${detail ?? state}`);
+    } catch (error) {
+      llama.clearHold();
+      throw error;
+    }
   };
 
   const startModel = async (id: string) => {
@@ -845,7 +851,15 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           engines.isForAgents = false;
           if (engines.active !== 'chat' || engines.status().state !== 'ready') run.emit({ type: 'phase', phase: 'loading' });
         }
-        if (!order) await engines.readyForChat((progress) => run.emit({ type: 'progress', text: progress }), run.abort.signal);
+        if (!order) {
+          if (engines.active !== 'chat' || engines.status().state !== 'ready') llama.holdForMessage();
+          try {
+            await engines.readyForChat((progress) => run.emit({ type: 'progress', text: progress }), run.abort.signal);
+          } catch (error) {
+            llama.clearHold();
+            throw error;
+          }
+        }
         // Only with a photo or video in this chat. Without one, the model stays as small as it is.
         if (!order && llama.model?.vision && !llama.hasEyes && chat.messages.some((m) => m.attachments?.some((a) => isHelp(a.name)))) {
           run.emit({ type: 'progress', text: 'Getting ready to look at your photo' });
