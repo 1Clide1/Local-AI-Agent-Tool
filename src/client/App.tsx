@@ -23,6 +23,7 @@ import { PhoneOffer } from './PhoneOffer.js';
 import { ModelMenu } from './ModelMenu.js';
 import { agentGroups, chatEntry, chatGroups, mediaOf, modelOfAgents } from './agentModels.js';
 import { SilentHint } from './SilentHint.js';
+import { playShutter } from './notifications.js';
 import { ModeScene, modeAloud, type Mode } from './ModeScene.js';
 import { TurnLine } from './TurnLine.js';
 import { SpeedChip } from './SpeedChip.js';
@@ -359,6 +360,7 @@ export function App() {
 
   /** Who listens instead of reading also has to hear that the chat makes something else now. */
   const tellMode = (mode: Mode) => {
+    if (mode === 'image') playShutter();
     if (!hasSpoken || !status?.settings.speaker.isOn) return;
     chooseVoice(status.settings.speaker.voice);
     speakAside(modeAloud(mode), report);
@@ -608,8 +610,8 @@ export function App() {
         {...sideCalls}
       />
 
-      <main className="main" data-mode={view === 'chat' ? media : undefined}>
-        {view === 'chat' && status && <ModeScene mode={media ?? 'text'} onChange={tellMode} />}
+      <main className="main" data-mode={view === 'chat' ? status?.pickedMedia : undefined}>
+        {view === 'chat' && status && <ModeScene mode={status.pickedMedia ?? 'text'} onChange={tellMode} />}
         {status && <AppWindowHint onError={report} />}
         <header className="top">
           <Button className="menu-button" aria-label="Menu" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}><Icon name="menu" /></Button>
