@@ -65,7 +65,7 @@ import { describeModel } from './llama/describe.js';
 import { mediaGuide } from './agent/skills.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
-import { decideKind } from './media/route.js';
+import { decideKind, lastMadeOf } from './media/route.js';
 import { Interpreter, readerModel } from './media/interpret.js';
 import { eyesOf } from '../shared/eyes.js';
 import { servePages } from './pages.js';
@@ -141,7 +141,7 @@ const settingsSchema = z.object({
   cursorEffects: z.boolean(),
   blurMature: z.enum(['ask', 'on', 'off']),
   eyes: z.string().max(200).optional(),
-  pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), askModels: z.boolean().default(true) }),
+  pictures: z.object({ interpret: z.boolean(), askReference: z.boolean(), askModels: z.boolean().default(true), continueFromLast: z.boolean().default(true) }),
   media: z.object({
     image: z.object({ shape: z.enum(['square', 'wide', 'tall']) }),
     video: z.object({ shape: z.enum(['wide', 'tall']), seconds: z.number().refine((s) => VIDEO_SECONDS.includes(s)) }),
@@ -881,12 +881,15 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         }
         // The chat model writes full descriptions itself, and leaves no room on the graphics card for another one.
         const isDirect = route.kind !== 'chat';
+        // The next words-only picture can start from the last one in this chat, on every picture model.
+        const keepLast = order?.kind === 'image' && loadSettings().pictures.continueFromLast && given.length === 0;
+        const thread = keepLast ? lastMadeOf(chat) : undefined;
         if (order) await createMedia(engines, order, chat.id, run, { saved: loadSettings().blurMature, save: (blurMature) => saveSettings({ ...loadSettings(), blurMature }) }, {
           ...(isDirect && loadSettings().pictures.interpret && interpreter ? { interpreter } : {}),
           attached: (again?.attachments ?? given).map((a) => a.path),
           said: wish,
           shape: loadSettings().media.video.shape,
-          ...('last' in route && route.last ? { last: route.last } : {}),
+          ...(thread ? { last: thread.picture, lastPrompt: thread.prompt } : keepLast && 'last' in route && route.last ? { last: route.last } : {}),
           ...(engines.picked && kindOf(familyOf(engines.picked)) === order.kind ? { picked: engines.picked } : {}),
           guideFor: (kind, wish) => mediaGuide(loadSettings().skills, kind, wish),
           asksReference: loadSettings().pictures.askReference,
