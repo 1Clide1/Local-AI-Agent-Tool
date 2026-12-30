@@ -4,7 +4,7 @@ import { MicrophoneField } from './MicrophoneField.js';
 import { api } from './api.js';
 import { isLowSpec } from '../shared/lowSpec.js';
 import { isMissing, packOf } from './voicePack.js';
-import { speakSample, stopSpeaking } from './voicePlayer.js';
+import { speakSample, stopSpeaking, useIsPreparing } from './voicePlayer.js';
 
 interface Props {
   status: Status;
@@ -16,6 +16,7 @@ interface Props {
 /** Speaking to the model, and hearing its answers. */
 export function VoiceFields({ status, settings, onChange, onError }: Props) {
   const { speaker } = settings;
+  const isPreparing = useIsPreparing();
   const isLoading = status.download?.state === 'running';
   const change = (next: Partial<Settings['speaker']>) => onChange({ speaker: { ...speaker, isAsked: true, ...next } });
   const turnOn = (isOn: boolean) => {
@@ -81,7 +82,7 @@ export function VoiceFields({ status, settings, onChange, onError }: Props) {
             </Select>
             {needsModel
               ? <Button variant="outline" disabled={isLoading} onClick={() => void api.install([packOf(speaker.model)]).catch(onError)}>Download</Button>
-              : <Button variant="outline" onClick={tryIt}>Try it</Button>}
+              : <Button variant="outline" disabled={isPreparing} onClick={tryIt}>{isPreparing ? 'Loading…' : 'Try it'}</Button>}
           </span>
         </div>
       )}
