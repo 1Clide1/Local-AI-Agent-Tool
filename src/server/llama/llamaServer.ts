@@ -98,7 +98,7 @@ export class LlamaServer {
   private current?: Launch;
   private readonly liveSpeed = new LiveSpeed(async () => {
     const response = await fetch(`${this.url}/slots`, { headers: { authorization: `Bearer ${this.apiKey}` }, signal: AbortSignal.timeout(1_000) });
-    return response.json();
+    return response.json() as Promise<unknown>;
   });
   private reservedGb = 0;
   /** Side questions take turns, so that none is mistaken for the open conversation. */
