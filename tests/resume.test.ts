@@ -27,6 +27,7 @@ test('goals that the end of the app interrupted go on, but not twice within 10 m
     await add({ aliveAt: undefined }, said);
     await add({ aliveAt: start - 90_000_000 }, said);
     for (const state of ['paused', 'done', 'needs-you'] as const) await add({ state }, said);
+    await add({ isTest: true }, said);
     assert.deepEqual(await takeInterrupted(chats, start), [{ id: working, text: AFTER_CLOSE }, { id: waiting, text: 'Use blue' }, { id: fresh, text: 'Build it' }]);
     assert.equal((await chats.get(working))?.mission?.state, 'waiting');
     // The computer crashed again right away.
