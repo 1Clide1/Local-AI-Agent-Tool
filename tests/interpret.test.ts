@@ -85,13 +85,13 @@ test('a description that turns into something forbidden is not drawn', async () 
   assert.equal(judgePrompt('a red hat', true).kind, 'normal');
 });
 
-test('reference pictures are asked for first, and only files of this chat are read', { skip: !isModelInstalled('reference') }, async () => {
+test('reference pictures are asked for first, and only files of this chat are read', async () => {
   const folder = path.join(UPLOADS_DIR, 'interpret-test');
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, 'a.png'), 'picture');
   try {
     const picked = await order('red hat', { asksReference: true }, () => ['add', path.join(folder, 'a.png'), path.join(folder, '..', '..', 'login.json'), 'C:/Windows/win.ini']);
-    assert.deepEqual([picked.asked, picked.made, picked.references], [['Do you have a reference picture?'], ['reference: red hat'], 1]);
+    assert.deepEqual([picked.asked, picked.made, picked.references], [['Do you have a reference picture?'], [`${isModelInstalled('reference') ? 'reference' : 'image'}: red hat`], 1]);
     let hasStopped = false;
     const never = await order('red hat', { asksReference: true, stopAsking: () => (hasStopped = true) }, () => ['never']);
     assert.deepEqual([never.made, hasStopped], [['image: red hat'], true]);
@@ -149,6 +149,10 @@ test('asks which models make a picture, before the description is read', async (
   const mixed = await order('a crane in the snow', { models: PICTURE_MODELS }, pick(['hub:pony.gguf', 'image']), true);
   await rm(path.join(PREVIEWS_DIR, 'interpret-test'), { recursive: true, force: true });
   assert.equal(mixed.made.length, 2);
+  // Sexual words may also go through more than one model, in the order of the ticks, when the wish is words alone.
+  const sexual = await order('a naked woman', { models: PICTURE_MODELS }, pick(['hub:pony.gguf', 'image']), true);
+  await rm(path.join(PREVIEWS_DIR, 'interpret-test'), { recursive: true, force: true });
+  assert.deepEqual(sexual.made, ['hub:pony.gguf: a naked woman', 'image: a naked woman']);
 });
 
 test('every video model can be chosen, also those that the user added', async () => {
@@ -163,8 +167,22 @@ test('every video model can be chosen, also those that the user added', async ()
 
 test('the question says why a model is missing next to a photo', () => {
   assert.equal(leftOut(PICTURE_MODELS, 0), '');
-  assert.match(leftOut(PICTURE_MODELS, 1), /Not offered here: Pony\. It was made for 18\+ pictures, and such a model never gets a photo/);
-  assert.equal(leftOut(PICTURE_MODELS.slice(0, 2), 1), '');
+  assert.equal(leftOut(PICTURE_MODELS, 1), '');
+  assert.match(leftOut(PICTURE_MODELS, 1, true), /Not offered here: Pony\. It was made for 18\+ pictures, and such a model never gets a photo together with sexual words/);
+  assert.equal(leftOut(PICTURE_MODELS.slice(0, 2), 1, true), '');
+});
+
+test('a sexual model goes on from the picture this chat already made', async () => {
+  const folder = path.join(PREVIEWS_DIR, 'interpret-test');
+  await mkdir(folder, { recursive: true });
+  const last = path.join(folder, 'last.png');
+  await writeFile(last, 'picture');
+  try {
+    const next = await order('keep the same woman and make her look back', { last, models: PICTURE_MODELS }, (_title, options) => [options.find((id) => id === 'hub:pony.gguf') ?? options[0] ?? ''], true);
+    assert.deepEqual([next.asked, next.made, next.references], [['Which models should make this picture?'], ['hub:pony.gguf: keep the same woman and make her look back'], 1]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test('with one picture model, or without the setting, nothing is asked', async () => {
