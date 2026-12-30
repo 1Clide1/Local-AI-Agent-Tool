@@ -14,6 +14,7 @@ import { startArguments } from '../src/server/openWith.js';
 import { afterSummary, userMessages, workDone } from '../src/server/agent/recall.js';
 import { textPart } from '../src/server/agent/tools.js';
 import { CREATIONS_DIR, loadSettings } from '../src/server/config.js';
+import { isLowSpec } from '../src/shared/lowSpec.js';
 import { Engines } from '../src/server/engines.js';
 import { addPreview } from '../src/server/media/creations.js';
 import { listAllModels } from '../src/server/modelList.js';
@@ -246,7 +247,9 @@ test('saves a picture only when the user agrees, and remembers the answer', asyn
 test('lists models with their size and drive', async () => {
   const file = path.join(folder, 'model.gguf');
   await writeFile(file, Buffer.alloc(1024));
-  const { models, drives } = await listAllModels([{ id: 'model', parts: [file], isShared: false }]);
+  const { models, drives } = await listAllModels([{ id: 'model', parts: [file], isShared: false, canUseTools: false }, { id: 'with-tools', parts: [file], isShared: false, canUseTools: true }]);
+  // Agents work with tools, and weak computers have no agents.
+  assert.equal(models.find((m) => m.name === 'with-tools')?.use, isLowSpec(loadSettings()) ? 'Chat' : 'Chat and Agents');
   const listed = must(models.find((m) => m.name === 'model'), 'model');
   assert.deepEqual(listed, { id: 'chat:model', name: 'model', use: 'Chat', kind: 'chat', isShared: false, sizeGb: 1024 / 1024 ** 3, drive: path.parse(folder).root, folder: await realpath(folder) });
   assert.ok(must(drives.find((d) => d.root === listed.drive), 'drive').freeGb > 0);
