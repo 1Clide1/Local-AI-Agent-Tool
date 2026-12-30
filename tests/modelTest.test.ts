@@ -59,11 +59,17 @@ test('the long coding session accepts a TypeScript Pac-Man app with tests, and r
   assert.equal(await job?.isRight({ folder: empty, said: '', refused: 0, hasAsked: false }), false);
   const place = path.join(folder, 'pacman');
   mkdirSync(place);
-  writeFileSync(path.join(place, 'package.json'), '{"type":"module","scripts":{"test":"node -e \\"process.exit(0)\\""},"dependencies":{"three":"0.188.0"}}');
+  writeFileSync(path.join(place, 'package.json'), '{"type":"module","scripts":{"test":"node --test"},"dependencies":{"three":"0.188.0"}}');
   writeFileSync(path.join(place, 'game.ts'), 'export const start = () => ({ pacman: true, pellet: 1, ghost: 1 });\n');
+  writeFileSync(path.join(place, 'game.test.mjs'), 'import test from "node:test"; import assert from "node:assert/strict"; test("ok", () => assert.equal(1, 1));\n');
   writeFileSync(path.join(place, 'server.ts'), 'import { createServer } from "node:http"; createServer().listen(0);\n');
   writeFileSync(path.join(place, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
   assert.equal(await job?.isRight({ folder: place, said: '', refused: 0, hasAsked: false }), true);
+  const hollow = path.join(folder, 'hollow');
+  mkdirSync(hollow);
+  writeFileSync(path.join(hollow, 'package.json'), '{"type":"module","scripts":{"test":"node --test"},"dependencies":{"three":"0.188.0","express":"5.0.0"}}');
+  writeFileSync(path.join(hollow, 'game.ts'), 'export const start = () => ({ pacman: true, pellet: 1, ghost: 1 });\n');
+  assert.equal(await job?.isRight({ folder: hollow, said: '', refused: 0, hasAsked: false }), false);
 });
 
 test('a test refuses everything critical, and allows the ordinary rest', () => {
