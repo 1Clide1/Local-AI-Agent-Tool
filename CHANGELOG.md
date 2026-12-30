@@ -6,7 +6,7 @@ need action from you the first one.
 ## 1.6.0 - 2026-12-30
 
 ### New
-- Settings has six colour schemes. Main Squeeze is the purple dark and light. Blush Letter uses the pink Color Hunt palette. Harbor Tide, Moss Grove, Copper Ember and Velvet Dusk come from popular Color Hunt palettes. Each scheme still has dark and light, and the colours change at once, also on the Y2K, neobrutalism and phone looks.
+- Settings has six colour schemes. Main Squeeze is the purple dark and light. Blush Letter uses the pink Color Hunt palette. Harbor Tide, Moss Grove and Copper Ember come from popular Color Hunt palettes. The last scheme is Pink Hour, a clear pink in dark and light. Each scheme still has dark and light, and the colours change at once, also on the Y2K, neobrutalism and phone looks.
 - The side list calls chats threads, and the splash says that it is opening them.
 
 ## 1.5.9 - 2026-12-30
