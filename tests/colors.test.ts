@@ -32,10 +32,11 @@ const THEMES: Record<string, Record<string, string>> = {
   dark: colors(':root'),
   light: colors(':root', "[data-theme='light']"),
   terminal: colors(':root', '.terminal'),
-  'light terminal': colors(':root', "[data-theme='light']", '.terminal', "[data-theme='light'].terminal"),
+  'light terminal': colors(':root', "[data-theme='light']", '.terminal'),
   ...Object.fromEntries(SCHEMES.flatMap((scheme) => [
-    [scheme, colors(':root', '.y2k', `[data-scheme='${scheme}']`, `:root[data-scheme='${scheme}']:not(.terminal)`)],
-    [`${scheme} light`, colors(':root', "[data-theme='light']", '.y2k', `.y2k[data-theme='light']`, `[data-scheme='${scheme}']`, `[data-scheme='${scheme}'][data-theme='light']`, `:root[data-scheme='${scheme}']:not(.terminal)`, `:root[data-scheme='${scheme}'][data-theme='light']:not(.terminal)`)],
+    [scheme, colors(':root', '.y2k', `[data-scheme='${scheme}']`, `:root[data-scheme='${scheme}']`)],
+    [`${scheme} light`, colors(':root', "[data-theme='light']", '.y2k', `[data-scheme='${scheme}']`, `[data-scheme='${scheme}'][data-theme='light']`, `:root[data-scheme='${scheme}']`, `:root[data-scheme='${scheme}'][data-theme='light']`)],
+    [`${scheme} terminal`, colors(':root', '.terminal', `[data-scheme='${scheme}']`, `:root[data-scheme='${scheme}']`)],
   ])),
 };
 
@@ -44,6 +45,8 @@ test('a colour scheme keeps its own hex colours on the Y2K look, in dark and lig
   assert.equal(THEMES['blush light']?.bg, '#fcf5ee');
   assert.equal(THEMES.tide?.accent, '#83d7ea');
   assert.equal(THEMES['tide light']?.bg, '#f0efe0');
+  assert.equal(THEMES['blush terminal']?.bg, '#2a1c22');
+  assert.equal(THEMES['pink terminal']?.accent, '#ff7eb3');
 });
 
 test('every text can be read in every theme', () => {
