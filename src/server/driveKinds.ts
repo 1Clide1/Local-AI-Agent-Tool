@@ -36,7 +36,8 @@ export function driveKinds(): Promise<Record<string, DriveKind>> {
     .then(({ stdout }) => (latest = readKinds(stdout)))
     .catch(() => {
       known = undefined; // the next look at the list tries again
-      return (latest ??= {});
+      // A failed look must not count as "every drive is an SSD".
+      return latest ?? {};
     });
   known = { at: Date.now(), kinds };
   return kinds;
