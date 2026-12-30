@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 
 /** Bytes per GGUF value type; strings (8) and arrays (9) vary in length. */
 const FIXED_SIZE: Record<number, number> = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
@@ -30,12 +30,21 @@ function bytesPerToken(shape: Record<string, number>): number | undefined {
 }
 const SHAPE = /\.(?:attention\.)?(block_count|head_count|head_count_kv|embedding_length|key_length|value_length|full_attention_interval)$/;
 
+/** Facts of a file that did not change, so the status poll does not read every model header again. */
+const known = new Map<string, { mark: string; facts: ModelFacts }>();
+
 /** Reads facts that sit near the start of a model file. */
 export async function readModelFacts(file: string): Promise<ModelFacts> {
+  const info = await stat(file);
+  const mark = `${info.mtimeMs} ${info.size}`;
+  const cached = known.get(file);
+  if (cached?.mark === mark) return cached.facts;
   const handle = await open(file);
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
-    return parseFacts(buffer.subarray(0, bytesRead));
+    const facts = parseFacts(buffer.subarray(0, bytesRead));
+    known.set(file, { mark, facts });
+    return facts;
   } finally {
     await handle.close();
   }
