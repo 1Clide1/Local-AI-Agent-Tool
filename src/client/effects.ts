@@ -10,13 +10,13 @@ export const isStill = (): boolean => effects.isResting || matchMedia('(prefers-
 export const isBackgroundStill = (): boolean => effects.isPaused || !document.hasFocus();
 
 const DRAW_MS = 80;
-const LIGHT_DRAW_MS = 160;
+const LIGHT_DRAW_MS = 240;
 /** Time between two pictures of an answer that is being written. Drawing it for every word would take work away from the model. */
 export const drawMs = (): number => (effects.isLight ? LIGHT_DRAW_MS : DRAW_MS);
 
 /** Part of the dots, signs and pictures that weak computers draw. */
-const LIGHT_SHARE = 0.5;
-const LIGHT_FPS = 30;
+const LIGHT_SHARE = 0.35;
+const LIGHT_FPS = 20;
 
 export const pieces = (count: number): number => (effects.isLight ? Math.ceil(count * LIGHT_SHARE) : count);
 
