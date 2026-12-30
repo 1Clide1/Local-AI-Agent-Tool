@@ -220,8 +220,7 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .field { padding: 16px 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 24px; align-items: center; }
 .field.stack { display: grid; gap: 10px; justify-content: stretch; }
 .field .heading { display: flex; justify-content: space-between; align-items: center; }
-.model-table td:first-child { overflow-wrap: anywhere; }
-.model-table td:nth-child(n + 3), .statistics td:nth-child(2) { white-space: nowrap; }
+.statistics td:nth-child(2) { white-space: nowrap; }
 .path { font: 13px/1.5 Consolas, monospace; background: var(--raised); border-radius: 6px; padding: 6px 10px; overflow-wrap: anywhere; user-select: all; }
 .field ul { margin: 0; padding-left: 18px; }
 .field p { margin: 2px 0 0; }
@@ -280,8 +279,6 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .context-meter p { margin: 2px 0 0; }
 
 /* Model list */
-.model-table .actions { text-align: right; }
-.model-table .actions button + button { margin-left: 6px; }
 .move-to { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Setup on a new computer */
@@ -424,7 +421,6 @@ body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adju
   .goal > .primary, .agents-start > .primary { width: 100%; min-height: 46px; }
   .found { grid-template-columns: 1fr; }
   .found-models li { flex-wrap: wrap; }
-  .model-table { display: block; overflow-x: auto; }
   .unavailable > .reason { max-width: 200px; }
 }
 @media (max-width: 380px) { .ideas { grid-template-columns: 1fr; } }
@@ -1081,3 +1077,23 @@ body:has(.voices[open]) .voice-notice.popup { display: none; }
 @keyframes voice-notice { from { opacity: 0; } }
 @keyframes spin { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
+
+/* Every model on this computer: what it is, its size and drive, and the two buttons, which never leave the page. */
+.field .stored-models { list-style: none; margin: 0; padding: 0; }
+.stored-models li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto auto; gap: 4px 16px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.stored-models b { overflow-wrap: anywhere; }
+.stored-models .place { display: grid; grid-template-columns: 62px 62px; gap: 8px; text-align: right; white-space: nowrap; }
+.stored-models .actions { display: flex; gap: 8px; }
+.stored-models .moving { grid-column: 1 / -1; }
+@media (max-width: 1000px) {
+  .stored-models li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .stored-models .use { grid-area: 2 / 1; }
+  .stored-models :is(.place, .actions) { grid-row: 1 / 3; }
+}
+@media (max-width: 760px) {
+  .stored-models li { grid-template-columns: minmax(0, 1fr) auto; }
+  .stored-models b { grid-column: 1 / -1; }
+  .stored-models .use { grid-column: 1 / -1; }
+  .stored-models .place { grid-row: 3; justify-content: start; grid-template-columns: auto auto; }
+  .stored-models .actions { grid-row: 3; }
+}
