@@ -19,9 +19,7 @@ export const system = createSystem(defaultBaseConfig, defineConfig({
   },
 }));
 
-/** On computers the user chooses the look. Apple has glass, and Android One UI. The terminal theme wins over all of them. */
-export const COMPUTER = ':is(.neo, .y2k, .classic):not(.terminal) &';
+/** The user chooses neobrutalism or Y2K. The terminal theme wins over both. */
+export const COMPUTER = ':is(.neo, .y2k):not(.terminal) &';
 export const NEO = '.neo:not(.terminal) &';
-export const GLASS = '.glass:not(.terminal) &';
 export const Y2K = '.y2k:not(.terminal) &';
-export const GALAXY = '.galaxy:not(.terminal) &';
