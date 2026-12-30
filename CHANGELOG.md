@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.0 - 2026-12-30
+
+### New
+- Analytics can download a PDF with bars for requests, tokens, model loads and the long coding session.
+- The long coding session names the files of the Pac-Man app and hands the rules, the server and the page to sub-agents when the model can lead them.
+
 ## 1.9.3 - 2026-12-30
 
 ### Fixed
