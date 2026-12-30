@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { readModelFacts } from '../src/server/llama/gguf.js';
 import { defaultContext, findModels, markUsed } from '../src/server/llama/models.js';
 import { deleteFiles } from '../src/server/modelList.js';
 import { must } from '../src/shared/must.js';
@@ -30,6 +31,21 @@ function gguf(context: number): Buffer {
     text('demo.nextn_predict_layers'), u32(4), u32(1),
   ]);
 }
+
+test('reads the facts of a model once while the file stays the same', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'facts-'));
+  const file = path.join(dir, 'demo.gguf');
+  try {
+    await writeFile(file, gguf(49152));
+    const first = await readModelFacts(file);
+    assert.equal(first.trainedContext, 49152);
+    assert.equal(await readModelFacts(file), first);
+    await writeFile(file, gguf(65536));
+    assert.equal((await readModelFacts(file)).trainedContext, 65536);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
 
 test('finds models, joins split files and pairs the vision file', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'models-'));
