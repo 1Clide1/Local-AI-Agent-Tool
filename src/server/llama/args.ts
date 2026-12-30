@@ -44,6 +44,8 @@ export interface LaunchOptions {
   template?: string;
   /** Off if the user lets the app use the full power of the computer. */
   limitsPower?: boolean;
+  /** A weak computer keeps less on disk and fewer points of return. */
+  lowSpec?: boolean;
 }
 
 /** The engine is careful: about this much more stays free than it is told. Measured with Qwen 4: 1,600 MB for 1,238, and 930 for 512. */
@@ -86,7 +88,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, isOnHardDisk = false, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, isOnHardDisk = false, reservedGb = 0, template, lean, limitsPower = true, lowSpec = false }: LaunchOptions): string[] {
   const stored = cacheTypeOf(model, fitsGpu, hasGpu);
   return [
     '--model', model,
@@ -129,13 +131,13 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     '--cache-ram', lean ? '256' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb, limitsPower),
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
-    '--cache-disk-max-size', '2048',
+    '--cache-disk-max-size', lowSpec ? '512' : '2048',
     '--slot-save-path', savedState,
     // Closer reuse points let new chats share the instructions that every chat starts with.
     '--checkpoint-min-step', '1024',
     // Each point of return takes about 70 MB of RAM. The usual 32 would slowly take 2 GB that other programs need.
     // Warm-up keeps a point at the end of the shared instructions. With only 2, lean mode drops that point and a new chat reads them again.
-    ...(isShared(fitsGpu, hasGpu) ? [] : ['--ctx-checkpoints', lean ? '3' : '8']),
+    ...(isShared(fitsGpu, hasGpu) ? [] : ['--ctx-checkpoints', lean || lowSpec ? '3' : '8']),
     '--jinja',
     ...(template ? ['--chat-template-file', template] : []),
     '--no-ui',
