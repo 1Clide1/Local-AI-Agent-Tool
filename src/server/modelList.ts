@@ -8,6 +8,7 @@ import type { MediaFamily } from '../shared/media.js';
 import { RECIPES, addedModels } from './media/addedModels.js';
 import { MODEL_NAMES, kindOf, modelFiles } from './media/mediaModels.js';
 import { loadSettings } from './config.js';
+import { isLowSpec } from '../shared/lowSpec.js';
 import { modelDirs, modelsDirAt } from './modelFolders.js';
 import { sourceOf } from './modelSources.js';
 import { recycle, type Recycled } from './recycle.js';
@@ -24,7 +25,7 @@ const MEDIA: Record<MediaFamily, { use: string; kind: ModelKind }> = {
   soundVideo: { use: 'Video with sound', kind: 'video' },
 };
 
-type ChatModel = Pick<Model, 'id' | 'parts' | 'vision' | 'isShared'>;
+type ChatModel = Pick<Model, 'id' | 'parts' | 'vision' | 'isShared' | 'canUseTools'>;
 
 /** A model with its files, as the app finds them. */
 export interface StoredModel extends Pick<ListedModel, 'id' | 'name' | 'use' | 'kind' | 'isShared'> {
@@ -36,9 +37,11 @@ export interface StoredModel extends Pick<ListedModel, 'id' | 'name' | 'use' | '
 /** Every model of every kind with its files. */
 export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   const speech = findSpeechModel();
+  // Agents work with tools, and weak computers have no agents.
+  const hasAgents = !isLowSpec(loadSettings());
   return [
     ...chatModels.map((m): StoredModel => ({
-      id: `chat:${m.id}`, name: m.id, use: 'Chat', kind: 'chat', isShared: m.isShared, folder: m.id, files: m.vision ? [...m.parts, m.vision] : m.parts,
+      id: `chat:${m.id}`, name: m.id, use: m.canUseTools && hasAgents ? 'Chat and Agents' : 'Chat', kind: 'chat', isShared: m.isShared, folder: m.id, files: m.vision ? [...m.parts, m.vision] : m.parts,
     })),
     ...(Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
       id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
