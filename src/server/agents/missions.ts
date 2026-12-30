@@ -52,6 +52,7 @@ import { keyRing } from '../keys.js';
 import { Patience } from './patience.js';
 import { askInstead, withQuestion } from './questions.js';
 import { fixTests, hasOwnTests, lacksTests, QUIET_MS, strengthenTests, testedProof, testedText, TIMES, tryTests, weakTests, writeTests } from './ownTests.js';
+import { numbersNote } from '../../shared/shortNumbers.js';
 import { fixInstall, wrongWithInstall } from './installCheck.js';
 import { stopHangingTests } from './ownPrograms.js';
 import { firstRound, mainPrompt, nextRound } from './prompts.js';
@@ -328,7 +329,7 @@ export class Missions {
       this.moveTo(chat, folder, text);
       return;
     }
-    current.board.order(LEAD, text);
+    current.board.order(LEAD, `${text}${numbersNote(text)}`);
     if (heard === 'answered-and-more') return;
     // The agents wait for the user right now, so nothing would happen until the question is answered.
     if (run.openPrompt()) {
@@ -498,7 +499,7 @@ export class Missions {
         if (hasHiddenKey(message ?? mission.goal)) run.emit({ type: 'notice', text: KEY_NOTE });
         const know = isStart || message === mission.goal ? knowHowFor(mission.goal) : { titles: [], text: '' };
         if (know.titles.length > 0) run.emit({ type: 'notice', text: `I use what I know about: ${know.titles.join(', ')}.`, details: know.text.trim() });
-        const attached = attachedText(files, seen);
+        const attached = `${attachedText(files, seen)}${numbersNote(message ?? mission.goal)}`;
         // The user hears first what the agent understood, and where it works.
         const facts = { goal: `${mission.goal}${attached}`, folder: chat.folder, messages: chat.messages };
         const isNew = isStart || message === mission.goal;
