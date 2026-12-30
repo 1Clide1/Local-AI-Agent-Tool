@@ -128,7 +128,7 @@ const settingsSchema = z.object({
   theme: z.enum(['dark', 'light']),
   colorScheme: z.enum(['squeeze', 'blush', 'tide', 'grove', 'ember', 'pink']),
   terminalStyle: z.boolean(),
-  design: z.enum(['neo', 'y2k', 'classic']),
+  design: z.enum(['neo', 'y2k']),
   desktopAsked: z.boolean(),
   seenVersion: z.string().max(20),
   holidayAnimations: z.boolean(),
