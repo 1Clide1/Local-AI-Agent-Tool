@@ -2,12 +2,15 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { isBackgroundStill, pieces, sceneFps } from './effects.js';
 import { limiter, refreshRate, slownessCheck } from './frameRate.js';
-import { COLUMN, Snow, type Ball, type Hand, type Pile, type Surface } from './snow.js';
+import { COLUMN, Snow, type Ball, type Block, type Hand, type Pile, type Surface } from './snow.js';
 
 const FLAKES = 130;
 /** What snow stays on: the box for messages and goals, and the buttons with ideas. */
 const EDGES = '.composer .box, form.goal textarea, .welcome .ideas button, .welcome .examples button';
+/** Model cards on the start screen. Snow that comes close to them breaks and leaves. */
+const CARDS = '.models button';
 const MOST_EDGES = 8;
+const MOST_CARDS = 24;
 /** Quick enough that the snow never lies in the wrong place for long when the page changes. */
 const LOOK_MS = 90;
 /** Drawn finer on sharp screens, but not finer than anyone can see. */
@@ -63,7 +66,7 @@ function drawBall(pen: CanvasRenderingContext2D, { x, y, r, angle }: Ball, shade
 }
 
 /**
- * Snow that falls behind the text, stays on the message box, and can be rolled into balls or thrown with the mouse. It is drawn in two
+ * Snow that falls behind the text, stays on the message box, breaks on the model cards, and can be rolled into balls or thrown with the mouse. It is drawn in two
  * flat layers inside the main area, so the graphics card has next to nothing to do, and nothing of it can reach the sidebar.
  */
 export default function SnowScene({ fps, onSlow }: Props) {
@@ -96,6 +99,11 @@ export default function SnowScene({ fps, onSlow }: Props) {
         return { left: left - place.left + 6, top: top - place.top, width: width - 12 };
       });
       snow.setSurfaces(edges.filter(({ width }) => width > 30));
+      const cards = [...main.querySelectorAll<HTMLElement>(CARDS)].slice(0, MOST_CARDS).map((element): Block => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return { left: left - place.left, top: top - place.top, width, height };
+      });
+      snow.setBlocks(cards.filter(({ width, height }) => width > 30 && height > 20));
     };
     look();
     const timer = setInterval(look, LOOK_MS);
