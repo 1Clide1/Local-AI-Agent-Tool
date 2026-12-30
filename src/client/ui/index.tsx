@@ -1,7 +1,7 @@
 import { chakra } from '@chakra-ui/react';
 import { useState, type ComponentProps, type CSSProperties } from 'react';
 import { randomCorners } from './corners.js';
-import { COMPUTER, GALAXY, GLASS, NEO, Y2K } from './system.js';
+import { COMPUTER, NEO, Y2K } from './system.js';
 
 /** Solid buttons lift off the page and go down when they are pressed. */
 const LIFTED = {
@@ -12,9 +12,7 @@ const LIFTED = {
 };
 /** Shiny and round, like made of gel. The colours of the shine are in styles.css, together with the light under the mouse. */
 const GEL = { border: '1px solid var(--ink)', padding: '7px 14px', fontWeight: 700, boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 75%), inset 0 -3px 7px rgb(20 10 80 / 22%), 0 3px 9px rgb(30 10 90 / 28%)' };
-const PRESSED = { '&:active:not(:disabled)': { transform: 'scale(0.96)' } };
-
-/** Buttons and menus on computers are square, with corners of their own. They keep them for as long as they are shown. */
+/** Buttons and menus are square, with corners of their own. They keep them for as long as they are shown. */
 const SQUARE = { borderRadius: 'var(--corners)' };
 const useCorners = (style: CSSProperties | undefined): CSSProperties => {
   const [corners] = useState(() => randomCorners());
@@ -25,13 +23,13 @@ const StyledButton = chakra('button', {
   base: {
     font: 'inherit', color: 'inherit', background: 'none', border: '0', borderRadius: 'control', padding: '6px 10px', cursor: 'pointer',
     '&:hover:not(:disabled)': { background: 'line' }, '&:disabled': { opacity: 0.45, cursor: 'default' },
-    [GLASS]: PRESSED, [GALAXY]: PRESSED, [COMPUTER]: SQUARE,
+    [COMPUTER]: SQUARE,
   },
   variants: {
     variant: {
       ghost: {},
-      primary: { background: 'accent', color: 'on-accent', '&:hover:not(:disabled)': { background: 'accent', filter: 'brightness(1.08)' }, [NEO]: LIFTED, [Y2K]: GEL, [GALAXY]: { fontWeight: 600 } },
-      outline: { border: 'soft', [NEO]: { ...LIFTED, background: 'raised' }, [Y2K]: GEL, [GLASS]: { background: 'pane', borderColor: 'edge' }, [GALAXY]: { background: 'pane', borderColor: 'transparent' } },
+      primary: { background: 'accent', color: 'on-accent', '&:hover:not(:disabled)': { background: 'accent', filter: 'brightness(1.08)' }, [NEO]: LIFTED, [Y2K]: GEL },
+      outline: { border: 'soft', [NEO]: { ...LIFTED, background: 'raised' }, [Y2K]: GEL },
       link: { padding: '0', color: 'accent', textDecoration: 'underline', '&:hover:not(:disabled)': { background: 'none' } },
     },
   },
@@ -49,8 +47,6 @@ const FIELD = {
   font: 'inherit', color: 'inherit', background: 'raised', border: 'soft', borderRadius: 'control', padding: '7px 10px',
   [NEO]: { border: 'strong', '&:focus-visible': { outline: 'none', boxShadow: 'drop' } },
   [Y2K]: { border: '1px solid var(--ink)', boxShadow: 'inset 0 2px 5px rgb(20 10 80 / 28%)', '&:focus-visible': { outline: 'none', boxShadow: '0 0 0 3px var(--glow), 0 0 14px var(--soft)' } },
-  [GLASS]: { background: 'pane', borderColor: 'edge' },
-  [GALAXY]: { background: 'pane', borderColor: 'transparent', padding: '9px 14px' },
 };
 const StyledInput = chakra('input', { base: FIELD });
 const StyledTextArea = chakra('textarea', { base: FIELD });
@@ -68,7 +64,6 @@ const StyledCheck = chakra('input', {
     '&:disabled': { opacity: 0.45, cursor: 'default' },
     [NEO]: { border: 'strong', borderRadius: '3px' },
     [Y2K]: { borderRadius: '50%', borderColor: 'ink', boxShadow: 'inset 0 2px 3px rgb(255 255 255 / 55%), inset 0 -2px 4px rgb(20 10 80 / 25%)' },
-    [GALAXY]: { borderRadius: '50%' },
   },
 });
 /** For everything that is on or off. The handle slides to the right, and the track takes the accent color of the look, in light and dark. */
@@ -108,10 +103,10 @@ const StyledProgress = chakra('progress', {
     [NEO]: { borderRadius: '2px', '&::-webkit-progress-value': { borderRadius: '0' } },
   },
 });
-const StyledDetails = chakra('details', { base: { border: 'soft', borderRadius: 'control', margin: '8px 0', [GLASS]: { background: 'pane', borderColor: 'edge', borderRadius: '18px' } } });
+const StyledDetails = chakra('details', { base: { border: 'soft', borderRadius: 'control', margin: '8px 0' } });
 const StyledSummary = chakra('summary', { base: { padding: '8px 12px', cursor: 'pointer', fontSize: '13px', color: 'muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '& b': { color: 'text', fontWeight: 600 }, '&:hover': { color: 'text' } } });
 const StyledTable = chakra('table', { base: { width: '100%', borderCollapse: 'collapse', '& th': { textAlign: 'left', fontWeight: 600, color: 'muted' }, '& th, & td': { padding: '6px 8px 6px 0' }, '& tbody tr': { borderTop: 'soft' } } });
-const StyledFieldset = chakra('fieldset', { base: { display: 'grid', gap: '10px', margin: '0', padding: '6px 14px 12px', border: 'soft', borderRadius: 'card', [NEO]: { border: 'strong', boxShadow: 'drop' }, [GLASS]: { background: 'pane', borderColor: 'edge' }, [GALAXY]: { background: 'raised', borderColor: 'transparent' } } });
+const StyledFieldset = chakra('fieldset', { base: { display: 'grid', gap: '10px', margin: '0', padding: '6px 14px 12px', border: 'soft', borderRadius: 'card', [NEO]: { border: 'strong', boxShadow: 'drop' } } });
 
 export const Input = (props: ComponentProps<'input'>) => <StyledInput {...props} />;
 export const TextArea = (props: ComponentProps<'textarea'>) => <StyledTextArea {...props} />;
