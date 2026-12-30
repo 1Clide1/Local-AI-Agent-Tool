@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isInstalled } from './device.js';
 
 /** Chrome and Edge send this when the app can be installed. It is not in TypeScript's own types. */
 interface InstallPrompt extends Event {
@@ -8,7 +9,7 @@ interface InstallPrompt extends Event {
 export type InstallState = 'installed' | 'ready' | 'unavailable';
 
 let waiting: InstallPrompt | undefined;
-let state: InstallState = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'unavailable';
+let state: InstallState = isInstalled() ? 'installed' : 'unavailable';
 const listeners = new Set<() => void>();
 
 function change(next: InstallState): void {
@@ -20,6 +21,8 @@ function change(next: InstallState): void {
 export function watchInstall(): void {
   addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
+    // Some browsers also offer it inside of the app's own window, where there is nothing left to install.
+    if (state === 'installed') return;
     waiting = event as InstallPrompt;
     change('ready');
   });
