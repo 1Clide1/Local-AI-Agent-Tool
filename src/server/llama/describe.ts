@@ -16,13 +16,18 @@ export function describeModel({ id, sizeGb, fitsGpu, maxContext, defaultContext,
   return { id, sizeGb, ...(vision ? { canSee: true } : {}), fitsGpu, maxContext, defaultContext, isShared, canUseTools, tokensPerSecond, isMeasured: measured !== undefined, reliability: reliabilityOf(id), speed: speedFor(tokensPerSecond) };
 }
 
+/** Models a weak computer can run. If none of them is small enough, the large ones stay, so the user can still chat. */
+export function shownModels<T extends { sizeGb: number }>(all: T[], settings: Machine): T[] {
+  if (!isLowSpec(settings)) return all;
+  const small = all.filter((m) => isSmallEnough(m, settings));
+  return small.length > 0 ? small : all;
+}
+
 /** The model for a new message: the one that the user used last, or else the best default for this computer. */
 export function modelToUse(all: Model[], settings: Machine & Pick<Settings, 'lastModel'>): Model | undefined {
-  const last = all.find((m) => m.id === settings.lastModel);
+  const models = shownModels(all, settings);
+  const last = models.find((m) => m.id === settings.lastModel);
   if (last) return last;
-  const small = all.filter((m) => isSmallEnough(m, settings));
-  // If there is nothing small, the user decides about the large ones.
-  const models = small.length > 0 ? small : all;
   const tested = isLowSpec(settings) ? undefined : bestInTest(models, settings.computer ?? { gpuGb: 0, ramGb: 0 });
   if (tested) return tested;
   const best = defaultModel(models.map((m) => ({ ...describeModel(m, settings), context: m.defaultContext })));
