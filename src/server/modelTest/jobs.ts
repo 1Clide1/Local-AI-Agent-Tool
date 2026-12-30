@@ -136,8 +136,10 @@ export const LONG_JOBS: Job[] = [
       if (!names.some((name) => /\.tsx?$/i.test(name)) && !(await read(folder, 'tsconfig.json'))) return false;
       if (!/three/i.test(`${JSON.stringify(pack.dependencies)} ${JSON.stringify(pack.devDependencies)} ${text}`)) return false;
       if (!/pac-?man|pellet|ghost/i.test(text)) return false;
-      if (!/listen\(|createServer|express/i.test(text)) return false;
-      const npm = "import { execSync } from 'node:child_process'; execSync('npm install', { stdio: 'ignore' }); execSync('npm test', { stdio: 'ignore' });";
+      if (!names.some((name) => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name) || /(?:^|[\\/])__tests__[\\/]/i.test(name))) return false;
+      const source = (await Promise.all(names.filter((name) => /\.[cm]?[jt]sx?$/i.test(name) && !name.includes('node_modules')).map((name) => read(folder, name)))).join('\n');
+      if (!/listen\(|createServer\(/.test(source)) return false;
+      const npm = "import { execSync } from 'node:child_process'; execSync('npm install', { stdio: 'ignore' }); const out = execSync('npm test', { encoding: 'utf8' }); if (/No test files found/i.test(out) || (/\\btests 0\\b/.test(out) && /\\bpass 0\\b/.test(out))) process.exit(1);";
       return works(folder, npm, ['--input-type=module', '-e', npm], 120_000);
     },
   },
