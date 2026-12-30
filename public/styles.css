@@ -793,7 +793,7 @@ label:hover + .hint-bubble > [role="tooltip"], .hint-bubble:hover > [role="toolt
 .model-menu > button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 10px; font-weight: 600; background: var(--bg); }
 .model-menu > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-menu > button svg { flex: none; }
-.model-menu .options { position: absolute; z-index: 40; left: 0; top: calc(100% + 6px); width: min(440px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; margin: 0; padding: 6px; list-style: none; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / .3); font-weight: 400; }
+.model-menu .options { position: absolute; z-index: 40; left: 0; top: calc(100% + 6px); width: min(500px, calc(100vw - 24px)); max-height: min(76vh, 680px); display: flex; flex-direction: column; margin: 0; padding: 6px; list-style: none; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / .3); font-weight: 400; }
 .model-menu .options .more-models { flex: none; display: block; border-top: 1px solid var(--line); font-weight: 600; }
 .source, .where { display: block; overflow-wrap: anywhere; }
 .source { color: var(--good); }
@@ -924,6 +924,11 @@ dialog.offer.news { width: min(560px, 100vw - 48px); max-width: none; }
 .rating:is(.poor, .slow) { color: var(--bad); }
 .rating.unknown { color: var(--muted); }
 .model-menu .options .info { margin: 4px 12px 10px; }
+/* The menu is read, not only clicked: its titles and descriptions are as large as the text of a chat. */
+.model-menu .options :is(.small, p) { font-size: 15.5px; line-height: 1.45; }
+.model-menu .options p > b { display: block; font-size: 18px; }
+.model-menu .options button > b { font-size: 16.5px; }
+.model-menu .options .ratings { font-size: 14.5px; }
 
 /* Photo and video mode: a colour, a quiet drawing in the background, and a short transition. */
 .main { position: relative; isolation: isolate; }
