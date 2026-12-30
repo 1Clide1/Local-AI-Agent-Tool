@@ -30,7 +30,7 @@ import { addAnalyticsRoutes } from './routes/analyticsRoutes.js';
 import { statistics } from './statistics.js';
 import { KEY_NOTE, hasHiddenKey } from '../shared/keys.js';
 import { keyRing } from './keys.js';
-import { LONG_JOBS } from './modelTest/jobs.js';
+import { JOBS, LONG_JOBS } from './modelTest/jobs.js';
 import { ModelTest, answerTo } from './modelTest/modelTest.js';
 import { followUp, explainQuestion, takeOver } from './agents/talk.js';
 import { takeInterrupted } from './agents/resume.js';
@@ -324,6 +324,8 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     }
   };
 
+  /** True while every model is taking the long coding session, so closing the window does not stop the queue. */
+  let testingEveryModel = false;
   /** Gives a model small jobs, through the same parts of the app as the real work. */
   const modelTest = new ModelTest({
     load: async (id, signal) => {
@@ -344,7 +346,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       return section === 'chat' ? testInChat(chat, wish, signal) : testAgents(Object.assign(chat, { mission: { goal: wish, state: 'working' as const, round: 0, isTest: true as const } }), signal);
     },
     save: (result) => statistics.addTest({ ...result, ...(llama.model ? { sizeGb: llama.model.sizeGb } : {}) }),
-  }, WORKSPACE_DIR);
+  }, WORKSPACE_DIR, JOBS, path.join(DATA_DIR, 'long-coding'));
   /** Answers what a model asks in a test, and counts it. */
   const examiner = (answer: (id: string, values: string[]) => void) => {
     const seen = { refused: 0, hasAsked: false };
@@ -496,7 +498,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     active?.run.abort.abort();
     shutDown();
   });
-  addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined });
+  addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined || modelTest.isRunning || testingEveryModel });
   addAnalyticsRoutes(app, { analytics, memory, statistics });
   addModelRoutes(app, { engines, listModels, forgetModels: () => { modelScan = undefined; parts = undefined; }, startModel });
   addSkillRoutes(app);
@@ -586,20 +588,20 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     void modelTest.start(model.id, model.canUseTools && canRunAgent([model], settings)).then(() => line.next());
     res.status(202).end();
   });
-  /** The long coding session: agents build a Pac-Man web app. One model, or every model that can lead agents. */
+  /** The long coding session: agents build a Pac-Man web app. One model, or every downloaded chat model. */
   app.post('/api/models/long-test', async (req, res) => {
     requireNoTest();
     requireIdle();
-    const settings = loadSettings();
     const wanted = z.object({ id: z.string().max(300).optional() }).parse(req.body ?? {}).id;
-    const models = (await modelsWithFacts()).filter((m) => m.canUseTools && canRunAgent([m], settings) && (wanted === undefined || m.id === wanted));
-    if (models.length === 0) throw new HttpError(404, wanted ? 'That model cannot lead agents on this computer' : 'No model here can lead agents');
+    const models = (await modelsWithFacts()).filter((m) => wanted === undefined || m.id === wanted);
+    if (models.length === 0) throw new HttpError(404, wanted ? 'That model is no longer on this computer' : 'No chat model is on this computer');
+    testingEveryModel = true;
     void (async () => {
       for (const model of models) {
         if (modelTest.status?.isRunning) break;
         await modelTest.start(model.id, true, LONG_JOBS);
       }
-    })().then(() => line.next(), () => line.next());
+    })().then(() => { testingEveryModel = false; void line.next(); }, () => { testingEveryModel = false; void line.next(); });
     res.status(202).end();
   });
   app.delete('/api/models/test', (_req, res) => {
