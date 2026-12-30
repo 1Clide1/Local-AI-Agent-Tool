@@ -1,6 +1,14 @@
 # Local AI Agent
 
-## New in version 1.9.0
+## New in version 1.9.2
+
+- **Long coding session:** every downloaded chat model is tested. In a test, agents may install packages and go on when they ask for the user.
+
+## Earlier, in version 1.9.1
+
+- Closing the app window no longer stops a model test or the long coding session.
+
+## Earlier, in version 1.9.0
 
 - **Long coding session:** Analytics can test every model that can lead agents on one long job: a Pac-Man web app in TypeScript. A PDF of the results can be downloaded.
 
@@ -427,7 +435,7 @@ or paste a name or link. You can also ask in Chat or Agents: "Find me a small mo
 - **Delete** puts a model into the recycle bin of your computer. If the bin is too small for it, the app asks before it is gone for good.
 - **Test** gives a model eight small jobs, such as finding a bug or accepting a no, and a program checks the results. It takes 5 to 20 minutes. **Model tests and statistics** shows them next to
   the goals that your agents reached, also for models that you deleted.
-- **Long coding session:** in **Settings > Analytics**, **Test every model** lets each model that can lead agents build a Pac-Man web app. **Download PDF** saves the results. The app cannot send email.
+- **Long coding session:** in **Settings > Analytics**, **Test every model** lets each downloaded chat model build a Pac-Man web app. **Download PDF** saves the results. The app cannot send email.
 
 ### Low-spec mode
 
