@@ -21,6 +21,7 @@ import { AnalyticsPage } from './AnalyticsPage.js';
 import { ModelStatistics } from './ModelStatistics.js';
 import { NotificationField } from './NotificationField.js';
 import { RecentModels } from './RecentModels.js';
+import { EyesField } from './EyesField.js';
 import { PowerField } from './PowerField.js';
 import { SetupField } from './Setup.js';
 import { SkillsField } from './SkillsField.js';
@@ -301,6 +302,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
         {section === 'models' && (
           <>
             <RecommendField status={status} onError={onError} />
+            <EyesField status={status} onChange={(eyes) => save({ eyes })} />
             <PowerField status={status} isLimited={settings.limitsPower} onChange={(limitsPower) => save({ limitsPower })} />
             <SetupField status={status} onError={onError} />
             <ModelSearchField status={status} onError={onError} />
