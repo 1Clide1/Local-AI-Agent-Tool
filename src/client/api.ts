@@ -120,6 +120,8 @@ export const api = {
   analytics: ({ days, section, model }: { days: number; section: Section | ''; model: string }) =>
     json<AnalyticsReport>('GET', `/api/analytics?${new URLSearchParams({ days: String(days), ...(section ? { section } : {}), ...(model ? { model } : {}) })}`),
   clearAnalytics: () => request('DELETE', '/api/analytics'),
+  longCodingPdf: () => request('GET', '/api/analytics/long-coding.pdf'),
+  longTest: (id?: string) => request('POST', '/api/models/long-test', id ? { id } : {}),
   modelStatistics: () => json<ModelStatistics[]>('GET', '/api/models/statistics'),
   testModel: (id: string) => request('POST', `/api/models/${encodeURIComponent(id)}/test`),
   stopModelTest: () => request('DELETE', '/api/models/test'),
