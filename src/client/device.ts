@@ -9,9 +9,6 @@ export function deviceName(userAgent = navigator.userAgent, touchPoints = naviga
   return undefined;
 }
 
-/** The look belongs to the device: glass only on Apple, One UI as on a Galaxy phone on Android, and neobrutalism on every computer. */
-export const lookOf = (device: string | undefined): 'glass' | 'galaxy' | 'neo' => (device === undefined ? 'neo' : device.startsWith('Android') ? 'galaxy' : 'glass');
-
 /** The ways in which a browser shows an app in a window of its own. "fullscreen" is not one of them, because a tab can be that too. */
 const OWN_WINDOW = ['standalone', 'minimal-ui', 'window-controls-overlay'];
 
