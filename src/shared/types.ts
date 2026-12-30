@@ -79,6 +79,8 @@ export interface Settings {
     askReference: boolean;
     /** Ask before every picture which of the installed models make it, one after the other. */
     askModels: boolean;
+    /** The next words-only picture in a chat starts from the last one. */
+    continueFromLast: boolean;
   };
   /** Shape and length of pictures and videos. */
   media: MediaSettings;
