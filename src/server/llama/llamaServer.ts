@@ -138,7 +138,7 @@ export class LlamaServer {
   start(model: Model, contextTokens: number, reservedGb = 0, hasEyes = false): void {
     if (this.state === 'ready' || this.state === 'starting') return;
     this.model = model;
-    this.hasEyes = hasEyes && model.vision !== undefined;
+    this.hasEyes = hasEyes && model.vision !== undefined && !isLowSpec(loadSettings());
     this.contextTokens = contextTokens;
     this.reservedGb = reservedGb;
     this.launch(model, contextTokens, 0);
@@ -266,6 +266,7 @@ export class LlamaServer {
       processors: os.cpus().length,
       ramGb: readRam().totalGb,
       freeGb,
+      lowSpec: isLowSpec(loadSettings()),
       predictsAhead: model.predictsAhead,
       alias: MODEL_ALIAS,
       port: this.port,
