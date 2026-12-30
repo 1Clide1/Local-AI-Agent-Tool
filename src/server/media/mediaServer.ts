@@ -1,19 +1,23 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { MediaSettings } from '../../shared/media.js';
 import type { ModelState } from '../../shared/types.js';
-import { DATA_DIR, MEDIA_PORT, mediaServerPath } from '../config.js';
+import { DATA_DIR, MEDIA_PORT, loadSettings, mediaServerPath } from '../config.js';
+import { hardDiskOf } from '../driveKinds.js';
+import { whyNotFromHardDisk } from '../hardDisk.js';
 import { withoutSecrets } from '../env.js';
 import { rememberEngine } from '../oldEngines.js';
 import { giveWay } from '../giveWay.js';
 import { fitInto } from './video.js';
-import { familyOf, kindOf, mediaRequest, modelArgs, type MediaModel } from './mediaModels.js';
+import { familyOf, kindOf, mediaRequest, modelArgs, nameOf, partsOf, type MediaModel } from './mediaModels.js';
 
 const START_TIMEOUT_MS = 5 * 60_000;
 const POLL_MS = 500;
+const GB = 1024 ** 3;
 
 const jobSchema = z.object({
   status: z.enum(['queued', 'generating', 'completed', 'failed', 'cancelled']),
@@ -61,6 +65,27 @@ export class MediaServer {
     this.model = model;
     this.state = 'starting';
     this.detail = undefined;
+    const look = (this.lookingFor = Symbol('look'));
+    const files = partsOf(model);
+    void hardDiskOf(files).then((hardDisk) => {
+      if (this.lookingFor !== look) return;
+      this.lookingFor = undefined;
+      const problem = hardDisk && this.whyNot(model, files, hardDisk);
+      if (problem) this.fail(problem);
+      else this.launch(model, hardDisk !== undefined);
+    });
+  }
+
+  /** Changes when a start is given up while the app still looks where the model is. */
+  private lookingFor?: symbol;
+
+  /** All parts wait in the RAM until it is their turn on the graphics card, so all of them have to fit there. */
+  private whyNot(model: MediaModel, files: string[], drive: string): string | undefined {
+    const sizeGb = files.reduce((sum, file) => sum + (statSync(file, { throwIfNoEntry: false })?.size ?? 0), 0) / GB;
+    return whyNotFromHardDisk({ name: nameOf(model), drive, sizeGb, gpuGb: loadSettings().computer?.gpuGb ?? 0, hasExperts: true, freeGb: os.freemem() / GB, totalGb: os.totalmem() / GB, limitsPower: loadSettings().limitsPower });
+  }
+
+  private launch(model: MediaModel, isOnHardDisk: boolean): void {
     const outputs = path.join(DATA_DIR, 'media-output');
     mkdirSync(outputs, { recursive: true });
     // In a file, because other programs can see command lines.
@@ -70,7 +95,7 @@ export class MediaServer {
     const child = spawn(
       executable,
       [
-        ...modelArgs(model),
+        ...modelArgs(model, isOnHardDisk),
         '--listen-port', String(MEDIA_PORT),
         '--api-key-file', keyFile,
         '--output-dir', outputs,
@@ -112,6 +137,7 @@ export class MediaServer {
   async stop(): Promise<void> {
     const { child, closed } = this;
     this.child = undefined;
+    this.lookingFor = undefined;
     this.state = 'stopped';
     this.detail = undefined;
     child?.kill();
