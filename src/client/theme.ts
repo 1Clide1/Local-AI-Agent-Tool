@@ -1,5 +1,4 @@
 import type { Settings } from '../shared/types.js';
-import { deviceName } from './device.js';
 import { LOOKS, lookNow } from './designs.js';
 import { isScheme } from './schemes.js';
 
@@ -27,7 +26,7 @@ export function applyTheme(theme: Settings['theme']): void {
   colorBar();
 }
 
-/** Named colours for the whole app. Terminal style still wins over these. */
+/** Named colours for the whole app, including the terminal. */
 export function applyScheme(scheme: Settings['colorScheme']): void {
   document.documentElement.dataset.scheme = scheme;
   localStorage.setItem(SCHEME, scheme);
@@ -41,18 +40,18 @@ export function applyTerminal(isOn: boolean): void {
   colorBar();
 }
 
-/** The look for computers. On phones and tablets, the one of their system stays. */
+/** The look of the app: neobrutalism or Y2K. Terminal is a setting of its own. */
 export function applyDesign(design: Settings['design']): void {
   const { classList } = document.documentElement;
-  classList.remove(...LOOKS);
-  classList.add(lookNow(design, deviceName()));
+  classList.remove(...LOOKS, 'classic', 'glass', 'galaxy');
+  classList.add(lookNow(design));
   localStorage.setItem(DESIGN, design);
   colorBar();
 }
 
 export function applySavedTheme(): void {
   const design = localStorage.getItem(DESIGN);
-  applyDesign(design === 'y2k' || design === 'classic' ? design : 'neo');
+  applyDesign(design === 'y2k' ? 'y2k' : 'neo');
   applyTerminal(localStorage.getItem(TERMINAL) === 'on');
   applyTheme(localStorage.getItem(KEY) === 'light' ? 'light' : 'dark');
   const scheme = localStorage.getItem(SCHEME);
