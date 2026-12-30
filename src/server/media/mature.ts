@@ -25,8 +25,9 @@ export const isSexualPrompt = (prompt: string): boolean => SEXUAL.test(prompt) |
  * every prompt counts as sexual. A word list misses things, so this is a help and not a guarantee.
  */
 export function judgePrompt(prompt: string, hasPhotos = false, isMature = false): Verdict {
+  // A photo can show a real person, so sexual words never go with a picture the user adds.
+  if (hasPhotos && isSexualPrompt(prompt)) return { kind: 'refused', reason: 'This app does not make sexual content from pictures that you add, because they can show real people.' };
   if (isMature || SEXUAL.test(prompt) || SLANG.test(prompt)) {
-    if (hasPhotos) return { kind: 'refused', reason: 'This app does not make sexual content from pictures that you add, because they can show real people.' };
     if (MINOR.test(prompt)) return { kind: 'refused', reason: 'This app never makes sexual content with anyone who is or may be under 18.' };
     if (REAL_PERSON.test(prompt)) return { kind: 'refused', reason: 'This app does not make sexual content with real people.' };
     return { kind: 'mature' };
