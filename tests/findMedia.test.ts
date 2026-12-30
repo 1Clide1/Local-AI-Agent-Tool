@@ -26,6 +26,11 @@ test('takes the best file that fits on the graphics card', () => {
   // Everything of this type in one quantized file. A smaller one is only a part.
   assert.equal(bestFile('sdxl', [file('pony-Q4_K_S.gguf', 2.8), file('pony-Q8_0.gguf', 4.18)], 8)?.path, 'pony-Q8_0.gguf');
   assert.equal(bestFile('sdxl', [file('unet-Q8_0.gguf', 2.7)], 8), undefined);
+  // The quantized file is the smaller download. Among several checkpoints, the latest that fits the name.
+  assert.equal(bestFile('sdxl', [file('model.safetensors', 6.94), file('model-Q8_0.gguf', 4.18)], 8)?.path, 'model-Q8_0.gguf');
+  const several = [file('photo_ponyV04.safetensors', 6.94), file('photo_v03.safetensors', 6.94), file('photo_v04.safetensors', 6.94), file('photo_Illustrious_v4.safetensors', 6.94)];
+  assert.equal(bestFile('sdxl', several, 8, 'someone/photo-realistic-sdxl-and-pony')?.path, 'photo_v04.safetensors');
+  assert.equal(bestFile('sdxl', several, 8, 'someone/photo-pony')?.path, 'photo_ponyV04.safetensors');
 });
 
 test('hears that a model for pictures or videos is wanted', () => {
