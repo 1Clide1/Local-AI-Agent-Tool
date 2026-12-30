@@ -121,7 +121,8 @@ export function loadSettings(): Settings {
     settings.speaker = { ...DEFAULTS.speaker, ...settings.speaker };
     // A voice that the app no longer has.
     if (!(settings.speaker.voice in VOICE_NAMES)) settings.speaker = { ...settings.speaker, voice: 'female' };
-    if (!['squeeze', 'blush', 'tide', 'grove', 'ember', 'dusk'].includes(settings.colorScheme)) settings.colorScheme = 'squeeze';
+    if ((saved.colorScheme as string | undefined) === 'dusk') settings.colorScheme = 'pink';
+    if (!['squeeze', 'blush', 'tide', 'grove', 'ember', 'pink'].includes(settings.colorScheme)) settings.colorScheme = 'squeeze';
     return settings;
   } catch {
     return { ...DEFAULTS };
