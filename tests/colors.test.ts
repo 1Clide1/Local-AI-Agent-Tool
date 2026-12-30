@@ -27,11 +27,16 @@ const contrast = (a: string, b: string) => {
   return (high + 0.05) / (low + 0.05);
 };
 
+const SCHEMES = ['blush', 'tide', 'grove', 'ember', 'dusk'] as const;
 const THEMES = {
   dark: colors(':root'),
   light: colors(':root', "[data-theme='light']"),
   terminal: colors(':root', '.terminal'),
   'light terminal': colors(':root', "[data-theme='light']", '.terminal', "[data-theme='light'].terminal"),
+  ...Object.fromEntries(SCHEMES.flatMap((scheme) => [
+    [scheme, colors(':root', `[data-scheme='${scheme}']`)],
+    [`${scheme} light`, colors(':root', "[data-theme='light']", `[data-scheme='${scheme}']`, `[data-scheme='${scheme}'][data-theme='light']`)],
+  ])),
 };
 
 test('every text can be read in every theme', () => {
