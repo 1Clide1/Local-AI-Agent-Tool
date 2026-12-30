@@ -74,6 +74,10 @@ const cacheMb = (isRamFree: boolean, ramGb: number, freeGb: number, limitsPower:
  */
 const COMPACT = /Qwen4-35B-A3B/i;
 
+/** How the conversation is stored. A saved state from the other format cannot be restored. */
+export const cacheTypeOf = (model: string, fitsGpu: boolean, hasGpu: boolean): 'q4_0' | 'q8_0' =>
+  hasGpu && !fitsGpu && COMPACT.test(path.basename(model)) ? 'q4_0' : 'q8_0';
+
 const MAX_THREADS = 6;
 const SMALL_RAM_GB = 12;
 
@@ -83,7 +87,7 @@ const SMALL_RAM_GB = 12;
  * mixture-of-experts weights in system RAM.
  */
 export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, isOnHardDisk = false, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
-  const stored = hasGpu && !fitsGpu && COMPACT.test(path.basename(model)) ? 'q4_0' : 'q8_0';
+  const stored = cacheTypeOf(model, fitsGpu, hasGpu);
   return [
     '--model', model,
     '--alias', alias,
@@ -120,8 +124,9 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     ...(!isOnHardDisk && !fitsGpu && memory === 'fast' && pin ? ['--load-mode', 'dio'] : []),
     // The 11.5 GB n-gram table stays on the SSD and is read on demand. A hard disk is too slow for that.
     '--lazy-mode', isOnHardDisk ? 'off' : 'on',
-    // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
-    '--cache-ram', lean ? '0' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb, limitsPower),
+    // Keeps processed prompts in RAM, so switching chats skips most reprocessing. Lean used to pass 0, and the engine then ignored
+    // the disk cache as well. 256 MB is still too small for a Qwen 4 chat, so the app also saves each chat's slot.
+    '--cache-ram', lean ? '256' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb, limitsPower),
     // Prompts pushed out of RAM go to disk, where they survive a restart.
     '--cache-disk', promptCache,
     '--cache-disk-max-size', '2048',
@@ -129,7 +134,8 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     // Closer reuse points let new chats share the instructions that every chat starts with.
     '--checkpoint-min-step', '1024',
     // Each point of return takes about 70 MB of RAM. The usual 32 would slowly take 2 GB that other programs need.
-    ...(isShared(fitsGpu, hasGpu) ? [] : ['--ctx-checkpoints', lean ? '2' : '8']),
+    // Warm-up keeps a point at the end of the shared instructions. With only 2, lean mode drops that point and a new chat reads them again.
+    ...(isShared(fitsGpu, hasGpu) ? [] : ['--ctx-checkpoints', lean ? '3' : '8']),
     '--jinja',
     ...(template ? ['--chat-template-file', template] : []),
     '--no-ui',
