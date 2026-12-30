@@ -95,6 +95,9 @@ export const pictureModels = (): PictureModel[] => (isLowSpec(loadSettings()) ? 
   ...mediaChoices().filter(({ kind }) => kind === 'image').map(({ id, name, detail }) => ({ id: id, name, detail: id === 'image' ? 'Follows the words closely, in about 15 seconds.' : detail, isMature: isMature(id) })),
 ]);
 
+/** Video models that the user added. The two of the app itself are asked for by their sound. */
+export const filmModels = (): PictureModel[] => mediaChoices().filter(({ id, kind }) => kind === 'video' && id.startsWith('hub:')).map(({ id, name, detail }) => ({ id, name, detail, isMature: isMature(id) }));
+
 /** The files of a model that are on this computer and go with it when it is moved or deleted. What another model needs too stays. */
 export function modelFiles(model: MediaModel): string[] {
   const added = addedOf(model);
