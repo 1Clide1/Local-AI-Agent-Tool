@@ -92,7 +92,7 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
       <label className="field">
         <span>
           Cursor and trail
-          <p className="small muted">A cursor of its own with a trail behind the mouse, different in every theme. It rests while the mouse does.</p>
+          <p className="small muted">A cursor of its own with a trail behind the mouse. Neobrutalism, Y2K and the terminal each have their own, painted in the colour scheme. It rests while the mouse does.</p>
         </span>
         <Switch checked={settings.cursorEffects} onChange={(e) => save({ cursorEffects: e.target.checked })} />
       </label>
