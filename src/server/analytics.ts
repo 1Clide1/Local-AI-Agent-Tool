@@ -126,7 +126,7 @@ export class Analytics {
     }, undefined);
   }
 
-  report({ days, section: place, modelId = '' }: Filter): Omit<AnalyticsReport, 'memory'> {
+  report({ days, section: place, modelId = '' }: Filter): Omit<AnalyticsReport, 'memory' | 'longCoding'> {
     const since = new Date(this.now().getTime() - days * DAY_MS).toISOString();
     const chosen = { since, section: place ?? '', modelId };
     return this.safely(() => {
