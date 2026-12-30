@@ -386,3 +386,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 329. Nothing in the TypeScript files has the type `any`, neither written nor worked out. A test checks it.
 330. Settings does not offer to install the app while it is open in its own window or from the home screen. In a browser tab, the offer stays.
 331. When the user tries a voice, a notice says what takes time until it can be heard: loading the voice model or making the sentence. The voice model loads in the background, so the app never stands still meanwhile.
+332. The model list in Settings shows for each model its name, its use, its size and its drive, without the folder. The buttons to move and to delete it are visible at every size of the window.
