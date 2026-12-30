@@ -25,7 +25,7 @@ let stops = 0;
 before(async () => {
   server = createServer((req, res) => {
     let body = '';
-    req.on('data', (chunk) => (body += String(chunk))).on('end', () => {
+    req.on('data', (chunk: Buffer) => (body += String(chunk))).on('end', () => {
       wishes.push((JSON.parse(body) as { messages: { content: string }[] }).messages.at(-1)?.content ?? '');
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(replies.shift()) } }] }));
     });
