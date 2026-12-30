@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.1 - 2026-12-30
+
+### Fixed
+- A model test that the end of the app interrupted does not go on by itself, and does not keep a chat.
+
 ## 1.10.0 - 2026-12-30
 
 ### New
