@@ -49,7 +49,8 @@ test('a model made for sexual content never gets a request with minors, real peo
   assert.equal(isMatureModel('stabilityai/stable-diffusion-xl-base-1.0', 'unisex-fashion'), false);
   assert.equal(judgePrompt('a girl on a beach', false, true).kind, 'refused');
   assert.equal(judgePrompt('a famous person', false, true).kind, 'refused');
-  assert.equal(judgePrompt('a woman', true, true).kind, 'refused');
+  assert.equal(judgePrompt('a naked woman', true, true).kind, 'refused');
+  assert.equal(judgePrompt('a woman in a red coat', true, true).kind, 'mature');
   assert.equal(judgePrompt('a house', false, true).kind, 'mature');
   assert.equal(judgePrompt('a girl on a beach').kind, 'normal');
 });
