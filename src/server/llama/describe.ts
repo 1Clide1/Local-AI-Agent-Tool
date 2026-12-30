@@ -9,11 +9,11 @@ import { measuredSpeed } from './speeds.js';
 type Machine = Pick<Settings, 'computer' | 'lowSpec'>;
 
 /** A model for the page, with its speed on this computer. */
-export function describeModel({ id, sizeGb, fitsGpu, maxContext, defaultContext, isShared, canUseTools, architecture }: Model, settings: Machine): ModelInfo {
+export function describeModel({ id, sizeGb, fitsGpu, maxContext, defaultContext, isShared, canUseTools, architecture, vision }: Model, settings: Machine): ModelInfo {
   const measured = measuredSpeed(id);
   const computer = settings.computer ?? { gpuGb: 0, ramGb: 0 };
   const tokensPerSecond = measured ?? estimateTokens({ id, parameters: 0, ...(architecture ? { architecture } : {}) }, sizeGb * 1024 ** 3, { ...computer, isLowSpec: isLowSpec(settings) });
-  return { id, sizeGb, fitsGpu, maxContext, defaultContext, isShared, canUseTools, tokensPerSecond, isMeasured: measured !== undefined, reliability: reliabilityOf(id), speed: speedFor(tokensPerSecond) };
+  return { id, sizeGb, ...(vision ? { canSee: true } : {}), fitsGpu, maxContext, defaultContext, isShared, canUseTools, tokensPerSecond, isMeasured: measured !== undefined, reliability: reliabilityOf(id), speed: speedFor(tokensPerSecond) };
 }
 
 /** The model for a new message: the one that the user used last, or else the best default for this computer. */
