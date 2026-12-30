@@ -1,3 +1,4 @@
+import type { DriveKind } from '../shared/drives.js';
 import type { AnalyticsReport, Section } from '../shared/analytics.js';
 import type { ModelStatistics } from '../shared/reliability.js';
 import type { Weather } from '../shared/weather.js';
@@ -135,6 +136,7 @@ export const api = {
   likeCreation: (chatId: string, name: string, isGood: boolean) => request('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}/good`, { isGood }),
   copyWithoutSound: (chatId: string, name: string) =>
     json<MessagePart>('POST', `/api/chats/${chatId}/creations/${encodeURIComponent(name)}/without-sound`),
+  driveKinds: () => json<Record<string, DriveKind>>('GET', '/api/drives'),
   allModels: () => json<ModelList>('GET', '/api/models'),
   skills: () => json<SkillSource[]>('GET', '/api/skills'),
   findSkills: (link: string) => json<Skill[]>('POST', '/api/skills/find', { link }),
