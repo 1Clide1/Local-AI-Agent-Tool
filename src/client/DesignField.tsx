@@ -85,7 +85,7 @@ export function DesignField({ settings, save }: Props) {
     <section className="field stack designs" aria-roledescription="carousel" aria-label="Design of the app">
       <span>
         Design
-        <p className="small muted">Click the arrows, or use the arrow keys on your keyboard. The app changes at once. Phones keep the look of their own system.</p>
+        <p className="small muted">Click the arrows, or use the arrow keys on your keyboard. The app changes at once. The colour scheme paints every look.</p>
       </span>
       <div className="stage">
         <RetroArrow side="left" isPressed={pressed === -1} aria-label="Previous design" onClick={() => go(-1)} />
