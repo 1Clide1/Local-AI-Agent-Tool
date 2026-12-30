@@ -1,8 +1,10 @@
 import type { Settings } from '../shared/types.js';
 import { deviceName } from './device.js';
 import { LOOKS, lookNow } from './designs.js';
+import { isScheme } from './schemes.js';
 
 const KEY = 'theme';
+const SCHEME = 'color-scheme';
 const DESIGN = 'design';
 const TERMINAL = 'terminal-theme';
 
@@ -22,6 +24,13 @@ function colorBar(): void {
 export function applyTheme(theme: Settings['theme']): void {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(KEY, theme);
+  colorBar();
+}
+
+/** Named colours for the whole app. Terminal style still wins over these. */
+export function applyScheme(scheme: Settings['colorScheme']): void {
+  document.documentElement.dataset.scheme = scheme;
+  localStorage.setItem(SCHEME, scheme);
   colorBar();
 }
 
@@ -46,4 +55,6 @@ export function applySavedTheme(): void {
   applyDesign(design === 'y2k' || design === 'classic' ? design : 'neo');
   applyTerminal(localStorage.getItem(TERMINAL) === 'on');
   applyTheme(localStorage.getItem(KEY) === 'light' ? 'light' : 'dark');
+  const scheme = localStorage.getItem(SCHEME);
+  applyScheme(isScheme(scheme) ? scheme : 'squeeze');
 }
