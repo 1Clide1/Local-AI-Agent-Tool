@@ -399,3 +399,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 342. A long coding session is right only when the project has TypeScript, Three.js, a server that listens, unit tests that actually run, and those tests pass. In a test, go_to_folder cannot leave the folder of the test.
 343. The analytics PDF and the long coding PDF show bars, so the numbers can be compared by eye.
 344. The long coding session names the files of the Pac-Man app. When the model can lead sub-agents, the rules, the server and the page go to different sub-agents at the same time.
+345. A model test that the end of the app interrupted does not go on by itself.
