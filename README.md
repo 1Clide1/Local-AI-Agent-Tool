@@ -1,6 +1,11 @@
 # Local AI Agent
 
-## New in version 1.9.3
+## New in version 1.10.0
+
+- **Analytics PDF:** Settings > Analytics has **Download PDF**. The file shows bars for the numbers, including the long coding session.
+- **Long coding session:** the job names the files. A model that can lead sub-agents gives the rules, the server and the page to different sub-agents at the same time.
+
+## Earlier, in version 1.9.3
 
 - **Long coding session:** a result is right only with a server and unit tests that run and pass. A test agent stays in the folder of the test.
 
@@ -439,7 +444,7 @@ or paste a name or link. You can also ask in Chat or Agents: "Find me a small mo
 - **Delete** puts a model into the recycle bin of your computer. If the bin is too small for it, the app asks before it is gone for good.
 - **Test** gives a model eight small jobs, such as finding a bug or accepting a no, and a program checks the results. It takes 5 to 20 minutes. **Model tests and statistics** shows them next to
   the goals that your agents reached, also for models that you deleted.
-- **Long coding session:** in **Settings > Analytics**, **Test every model** lets each downloaded chat model build a Pac-Man web app. **Download PDF** saves the results. The app cannot send email.
+- **Long coding session:** in **Settings > Analytics**, **Test every model** lets each downloaded chat model build a Pac-Man web app. **Download PDF** saves the analytics and the long coding results, with bars. The app cannot send email.
 
 ### Low-spec mode
 
