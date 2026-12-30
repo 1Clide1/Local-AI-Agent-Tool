@@ -36,8 +36,8 @@ export function hideKeys(text: string, before: ReadonlyMap<string, string> = new
     return `[${HIDDEN}: $${name}]`;
   };
   const hidden = text
-    .replace(WITH_NAME, (whole, name: string, _quote, value: string) => (SECRET_NAME.test(name) && isMixed(value) ? `${name}=${hide(value, name)}` : whole))
+    .replace(WITH_NAME, (whole, name: string, _quote: string, value: string) => (SECRET_NAME.test(name) && isMixed(value) ? `${name}=${hide(value, name)}` : whole))
     .replace(KNOWN, (value) => (isMixed(value) ? hide(value) : value))
-    .replace(SAID, (whole, what: string, between: string, _quote, value: string) => (isMixed(value) ? `${what}${between}${hide(value)}` : whole));
+    .replace(SAID, (whole, what: string, between: string, _quote: string, value: string) => (isMixed(value) ? `${what}${between}${hide(value)}` : whole));
   return { text: hidden, keys };
 }
