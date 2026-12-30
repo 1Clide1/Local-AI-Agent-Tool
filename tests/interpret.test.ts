@@ -12,7 +12,7 @@ import { judgePrompt } from '../src/server/media/mature.js';
 import { isModelInstalled } from '../src/server/media/mediaModels.js';
 import type { Model } from '../src/server/llama/models.js';
 import type { ModelState, RunEvent } from '../src/shared/types.js';
-import { isReadOn, kindInWords } from '../src/server/media/route.js';
+import { isReadOn, kindInWords, settle } from '../src/server/media/route.js';
 
 const MODEL = { id: 'reader' } as Model;
 let server: Server;
@@ -117,6 +117,16 @@ test('plain words for a video or a picture count more than the model that was us
   for (const text of ['Draw a picture of a lighthouse', 'make me a logo for a bakery']) assert.equal(kindInWords(text), 'image', text);
   // Both, or neither: then the model that is chosen decides.
   for (const text of ['Make a video from this picture', 'a red bicycle in front of a bakery', 'What is a video codec?']) assert.equal(kindInWords(text), undefined, text);
+});
+
+test('a picture model that the user picked gets every description, also if the reader takes it for a wish for words', () => {
+  for (const text of ['An old lighthouse on a cliff at dusk, showing its warm light', 'a woman with red hair in a green coat', 'Show me something nice']) {
+    for (const read of ['text', 'picture', 'video', 'unclear'] as const) assert.equal(settle('image', read, text), 'image', `${read}: ${text}`);
+  }
+  // Plain questions still get an answer.
+  for (const text of ['What is a lighthouse?', 'Explain how a camera works', 'please write a poem about the sea', 'Can you tell me who built it?']) assert.equal(settle('image', 'text', text), 'text', text);
+  // Without a picked model, the reader decides.
+  assert.deepEqual([settle(undefined, 'text', 'a red coat'), settle(undefined, 'unclear', 'a red coat')], ['text', 'unclear']);
 });
 
 test('asks which models make a picture, before the description is read', async () => {
