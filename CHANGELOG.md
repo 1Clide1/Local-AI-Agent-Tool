@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.3 - 2026-12-29
+
+### Changed
+- The titles and descriptions in the menu of the models are larger and easier to read, on computers and phones.
+
 ## 1.5.2 - 2026-12-29
 
 ### New
