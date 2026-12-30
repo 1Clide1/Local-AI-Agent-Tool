@@ -69,7 +69,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
     engines, shows a loading animation, and says when the model is ready.
 51. Videos are 3 to 5 seconds long. For every video the app asks whether to add sound. It can also save the same video
     with and without sound.
-52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour. Pink Hour is pink, not purple. Each scheme still has dark and light. The scheme paints every part of the app, in neobrutalism, Y2K and the terminal.
+52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour. Pink Hour is pink, not purple. Each scheme still has dark and light. The scheme paints every part of the app, in neobrutalism, Y2K and the terminal, including the cursor and the trail.
 53. If Unsloth has a quantized version of a model, that version comes first in searches, suggestions and downloads.
 54. A search asks DuckDuckGo, Wikipedia and Reddit (through DuckDuckGo) at the same time, compares the top 3 of each, and
     shows the pages it found as cards with the engine's logo. Google, Bing and Yandex do not allow
@@ -391,3 +391,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 334. A model on a hard disk only works with the graphics card, the RAM and the processor. All of it is loaded at the start, and nothing is read from the drive while it works. If it does not fit into the memory, it does not start, and the app says how much is needed and to move it to an SSD. On an SSD, the order is: graphics card, RAM with the processor, and the SSD for the rest.
 335. A model for pictures or videos that the user picked in the menu gets every message, also without words such as "make a picture". Only a plain question or a clear wish for words goes to a text model.
 336. The next picture in a chat starts from the one before, on every picture model, so that the same person or scene can stay. Settings can turn that off. Off makes each picture from the words alone.
+337. Neobrutalism, Y2K and the terminal each have their own cursor and trail. The colour scheme paints them, in dark and light. Settings can turn the cursor effects off.
