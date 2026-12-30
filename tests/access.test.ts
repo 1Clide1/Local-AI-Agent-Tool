@@ -32,7 +32,7 @@ async function call(method: string, url: string, options: { body?: unknown; head
     request({ port, host: '127.0.0.1', method, path: url, headers }, resolve).on('error', reject).end(options.body === undefined ? undefined : JSON.stringify(options.body));
   });
   let text = '';
-  for await (const chunk of response) text += String(chunk);
+  for await (const chunk of response as AsyncIterable<Buffer>) text += String(chunk);
   return { status: response.statusCode, cookie: response.headers['set-cookie']?.[0], text };
 }
 
