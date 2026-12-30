@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { effects } from './effects.js';
 import { limiter } from './frameRate.js';
-import { TRAILS, drawRing, keepVisible, type Ring, type Spot, type TrailKind } from './trails.js';
+import { TRAILS, drawRing, keepVisible, trailKind, type Ring, type Spot, type TrailKind } from './trails.js';
 
 const FPS = 60;
 /** Sharper would cost four times the work on some screens, and nobody sees it on something that moves. */
@@ -9,14 +9,13 @@ const MOST_PIXELS = 1.5;
 const MOST_SPOTS = 90;
 
 function kindNow(): TrailKind {
-  const { classList, dataset } = document.documentElement;
-  return classList.contains('terminal') ? 'terminal' : dataset.theme === 'light' ? 'light' : 'dark';
+  return trailKind(document.documentElement.classList);
 }
 
-/** The colors of the current theme, so that the trail always fits. */
+/** The colors of the current scheme, so that the trail always fits. */
 function colorsNow(): string[] {
   const style = getComputedStyle(document.documentElement);
-  return ['--accent', '--trail', '--soft'].map((name) => style.getPropertyValue(name).trim());
+  return ['--accent', '--soft', '--shine', '--text'].map((name) => style.getPropertyValue(name).trim());
 }
 
 /**
@@ -86,7 +85,7 @@ export function CursorTrail({ isOn }: { isOn: boolean }) {
       kind = kindNow();
       colors = colorsNow();
     });
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-scheme'] });
     fit();
     addEventListener('resize', fit);
     addEventListener('pointermove', onMove, { passive: true });
