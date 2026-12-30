@@ -3,6 +3,19 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.1 - 2026-12-29
+
+### New
+- FLUX.2 klein can be picked in the menu of the chat, next to the other models for pictures.
+- Photo mode has the sound of a camera shutter. It is quiet if you turned sounds off in Settings.
+
+### Changed
+- The orange flash when photo mode starts is gone. The mode only shows when you pick a picture or video model yourself.
+- Short numbers such as 10k or $2.5m reach every model with their full value, in Chat and in Agents.
+
+### Fixed
+- On iPhones and iPads, the menu with the models lay behind the page and shone through it.
+
 ## 1.5.0 - 2026-12-29
 
 ### New
