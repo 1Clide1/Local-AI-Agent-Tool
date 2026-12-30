@@ -30,7 +30,8 @@ import { api } from './api.js';
 import { DesignField } from './DesignField.js';
 import { deviceName, isOnThisComputer } from './device.js';
 import { useRefreshRate } from './frameRate.js';
-import { applyTerminal, applyTheme } from './theme.js';
+import { SCHEMES } from './schemes.js';
+import { applyScheme, applyTerminal, applyTheme } from './theme.js';
 
 const SECTIONS = [
   { id: 'general', label: 'General' },
@@ -73,6 +74,19 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
         }}>
           <option value="dark">Dark</option>
           <option value="light">Light</option>
+        </Select>
+      </label>
+      <label className="field">
+        <span>
+          Color scheme
+          <p className="small muted">Six named palettes. Main Squeeze keeps the purple dark and light. Each one still has dark and light.</p>
+        </span>
+        <Select value={settings.colorScheme} onChange={(e) => {
+          const colorScheme = e.target.value as Settings['colorScheme'];
+          applyScheme(colorScheme);
+          save({ colorScheme });
+        }}>
+          {SCHEMES.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </Select>
       </label>
       {deviceName() !== undefined && (
