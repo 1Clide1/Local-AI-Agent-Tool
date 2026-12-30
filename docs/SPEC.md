@@ -392,3 +392,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 335. A model for pictures or videos that the user picked in the menu gets every message, also without words such as "make a picture". Only a plain question or a clear wish for words goes to a text model.
 336. The next picture in a chat starts from the one before, on every picture model, so that the same person or scene can stay. Settings can turn that off. Off makes each picture from the words alone.
 337. Neobrutalism, Y2K and the terminal each have their own cursor and trail. The colour scheme paints them, in dark and light. Settings can turn the cursor effects off.
+338. In low-spec mode, a model that is too large is not shown if a smaller one is installed. Pictures, videos, looking at photos, and their models stay hidden. The engine keeps a smaller disk cache and fewer restore points.
