@@ -393,4 +393,6 @@ What the owner asked for, in the order it was asked. Later items override earlie
 336. The next picture in a chat starts from the one before, on every picture model, so that the same person or scene can stay. Settings can turn that off. Off makes each picture from the words alone.
 337. Neobrutalism, Y2K and the terminal each have their own cursor and trail. The colour scheme paints them, in dark and light. Settings can turn the cursor effects off.
 338. In low-spec mode, a model that is too large is not shown if a smaller one is installed. Pictures, videos, looking at photos, and their models stay hidden. The engine keeps a smaller disk cache and fewer restore points.
-339. Analytics has a long coding session. Every model that can lead agents builds a Pac-Man web app in TypeScript with Three.js, a server and unit tests. A program checks the result. The analytics show every model, and a PDF of them can be downloaded. The app cannot send email.
+339. Analytics has a long coding session. Every downloaded chat model builds a Pac-Man web app in TypeScript with Three.js, a server and unit tests. A program checks the result. The analytics show every model, and a PDF of them can be downloaded. The app cannot send email.
+340. Closing the app window does not stop a model test, or the long coding session while every model is still waiting its turn.
+341. In a test, an agent that asks for the user is sent back to work. It may install packages in the folder of the test. The files of a long coding session stay so that the result can be checked.
