@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fillsCard } from '../src/shared/load.js';
-import { launchArgs } from '../src/server/llama/args.js';
+import { cacheTypeOf, launchArgs } from '../src/server/llama/args.js';
 import { threadsFor } from '../src/server/llama/hardware.js';
 
 test('only models too big for the graphics card use the expert cache', () => {
@@ -44,6 +44,12 @@ test('a large model uses the graphics card up to the limit of 75%, with what the
   assert.equal(args[args.indexOf('--fit-target') + 1], '724');
 });
 
+test('only Qwen 4 that shares the RAM stores its conversation in half the space', () => {
+  assert.equal(cacheTypeOf('C:/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf', false, true), 'q4_0');
+  assert.equal(cacheTypeOf('C:/models/Qwen3.5-9B-Q4_K_M.gguf', true, true), 'q8_0');
+  assert.equal(cacheTypeOf('C:/models/Qwen4-35B-A3B-UD-IQ4_XS.gguf', false, false), 'q8_0');
+});
+
 test('only Qwen 4 stores its conversation in half the space, and models that share the RAM keep few points of return', () => {
   const args = (model: string, fitsGpu: boolean) => launchArgs({ model, memory: 'fast', hasGpu: true, fitsGpu, cores: 6, ramGb: 32, predictsAhead: true, alias: 'a', port: 1, contextTokens: 114688, promptCache: 'p', savedState: 's' });
   const valueOf = (list: string[], name: string) => list[list.indexOf(name) + 1];
@@ -57,8 +63,8 @@ test('with little RAM, some layers stay on the graphics card and nothing extra i
   const valueOf = (list: string[], name: string) => (list.includes(name) ? list[list.indexOf(name) + 1] : undefined);
   const of = (list: string[]) => ['--n-cpu-moe', '--ctx-checkpoints', '--cache-ram', '--fit-target', '--load-mode'].map((name) => valueOf(list, name));
   assert.deepEqual(of(args()), [undefined, '8', '256', '724', 'dio']);
-  assert.deepEqual(of(args({})), [undefined, '2', '0', '724', 'dio']);
-  assert.deepEqual(of(args({ layersInRam: 39 })), ['39', '2', '0', '976', 'dio']);
+  assert.deepEqual(of(args({})), [undefined, '3', '256', '724', 'dio']);
+  assert.deepEqual(of(args({ layersInRam: 39 })), ['39', '3', '256', '976', 'dio']);
 });
 
 test('with full power, a model that shares the RAM may fill the graphics card, and one processor stays free', () => {
