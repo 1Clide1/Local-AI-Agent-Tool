@@ -40,7 +40,7 @@ export function agentGroups({ models, settings, mediaModels }: Status): ModelGro
 /** Marks the models for pictures and videos in the menu of the chat. */
 const MEDIA = 'media:';
 export const mediaOf = ({ mediaModels }: Status, entry: string): MediaChoice | undefined => mediaModels.find(({ id }) => entry === MEDIA + id);
-const mediaEntry = ({ id, name, detail }: MediaChoice): MenuEntry => ({ id: MEDIA + id, name, text: detail });
+const mediaEntry = ({ id, name, detail, isMature }: MediaChoice): MenuEntry => ({ id: MEDIA + id, name, text: detail, ...(isMature ? { mark: 'Possible NSFW' } : {}) });
 
 /** The models for the chat. Text comes first, because the chat is made for it. */
 export function chatGroups({ models, settings, mediaModels }: Status): ModelGroup[] {
