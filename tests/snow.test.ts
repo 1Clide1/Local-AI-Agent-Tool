@@ -44,3 +44,27 @@ test('the snow stays on the box when it moves or gets wider', () => {
   assert.ok(pile.topAt(300) < 197);
   assert.equal(pile.isAbove(40), false);
 });
+
+const card = { left: 220, top: 140, width: 280, height: 72 };
+
+test('snow that comes close to a model card breaks into pieces', () => {
+  const snow = new Snow(800, 500, 40, random());
+  snow.setBlocks([card]);
+  for (const flake of snow.flakes) Object.assign(flake, { x: 360, y: 128, speed: 80 });
+  snow.step(1 / 30);
+  assert.ok(snow.crumbs.length > 0, 'the flakes broke');
+  assert.ok(snow.flakes.every((flake) => flake.y < 0 || flake.x < card.left - 12 || flake.x > card.left + card.width + 12 || flake.y > card.top + card.height + 12));
+});
+
+test('broken snow does not stay on the model card, and it leaves the screen', () => {
+  const snow = new Snow(800, 500, 40, random());
+  snow.setSurfaces([box]);
+  snow.setBlocks([card]);
+  for (const flake of snow.flakes) Object.assign(flake, { x: 360, y: 150, speed: 40 });
+  snow.step(1 / 30);
+  const pieces = snow.crumbs.length;
+  assert.ok(pieces > 0);
+  fall(snow, 4);
+  assert.equal(snow.crumbs.length, 0, 'the pieces faded or left');
+  assert.equal(snow.piles.length, 1, 'the card did not keep a pile of its own');
+});
