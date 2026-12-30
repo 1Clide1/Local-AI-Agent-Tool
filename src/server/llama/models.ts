@@ -12,6 +12,7 @@ import { readGraphics } from './hardware.js';
 /** A model with everything that its files say. Its speed depends on the computer and is added for the page. */
 export interface Model extends Omit<ModelInfo, 'tokensPerSecond' | 'isMeasured' | 'reliability' | 'speed'> {
   architecture?: string;
+  hasExperts?: boolean;
   path: string;
   /** All files of a split model. */
   parts: string[];
@@ -118,6 +119,7 @@ export async function findModels(gpuGb: number, dirs = [...modelDirs(), HUGGING_
         predictsAhead: facts.predictsAhead,
         canUseTools: await knowsTools(file),
         ...(facts.architecture ? { architecture: facts.architecture } : {}),
+        ...(facts.hasExperts ? { hasExperts: true } : {}),
         hasGpu: gpuGb > 0,
         vision: findVision(file),
         sizeGb,
