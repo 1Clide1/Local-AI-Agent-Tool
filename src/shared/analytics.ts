@@ -57,6 +57,8 @@ export interface AnalyticsReport {
   compressions: Compression[];
   samples: LoadSample[];
   memory: { isOn: boolean; notes: number; rules: number; chats: number; agents: number; kilobytes: number };
+  /** The newest long coding session of each model, from the Agents section. */
+  longCoding: { modelId: string; isRight: boolean; seconds: number; at: string }[];
 }
 
 export const PERIODS = [7, 30, 365] as const;
