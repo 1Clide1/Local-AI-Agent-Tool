@@ -4,6 +4,7 @@ import { Button, Dialog, Switch } from './ui/index.js';
 import { api } from './api.js';
 import { packOf } from './voicePack.js';
 import { speakSample, stopSpeaking, unlockVoice } from './voicePlayer.js';
+import { VoiceNotice } from './VoiceNotice.js';
 
 /** Takes a message that is only about the voice of the app. Returns true if it did, so that nobody else has to read it. */
 export const VoiceWishes = createContext<(text: string) => boolean>(() => false);
@@ -45,6 +46,7 @@ export function VoicePicker({ status, onChange, onClose, onError }: Props) {
       </div>
       <label className="heading"><span>Spoken answers</span><Switch checked={speaker.isOn} onChange={(e) => change({ isOn: e.target.checked })} /></label>
       {isMissing && <p className="small muted" role="status">This voice is being downloaded, {VOICE_MODELS[speaker.model].download}. It speaks as soon as it is there.</p>}
+      <VoiceNotice status={status} />
       <div><Button variant="outline" onClick={() => dialog.current?.close()}>Done</Button></div>
     </Dialog>
   );
