@@ -38,6 +38,8 @@ export interface LaunchOptions {
   lean?: { layersInRam?: number };
   /** Graphics memory that a second model uses. Windows does not tell the engine about it. */
   reservedGb?: number;
+  /** The model is on a hard disk: all of it is loaded at the start, and nothing is read from the drive later. */
+  isOnHardDisk?: boolean;
   /** File that replaces the model's own template for messages. */
   template?: string;
   /** Off if the user lets the app use the full power of the computer. */
@@ -80,7 +82,7 @@ const SMALL_RAM_GB = 12;
  * `--fit` puts as many layers on the GPU as fit and leaves the remaining
  * mixture-of-experts weights in system RAM.
  */
-export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
+export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, hasGpu, cores, processors = cores * 2, ramGb, freeGb = ramGb - USUAL_RAM_GB, predictsAhead, alias, port, contextTokens, promptCache, savedState, pin, isOnHardDisk = false, reservedGb = 0, template, lean, limitsPower = true }: LaunchOptions): string[] {
   const stored = hasGpu && !fitsGpu && COMPACT.test(path.basename(model)) ? 'q4_0' : 'q8_0';
   return [
     '--model', model,
@@ -113,10 +115,11 @@ export function launchArgs({ model, vision, memory, fitsGpu, isTight = false, ha
     ...(lean?.layersInRam === undefined ? [] : ['--n-cpu-moe', String(lean.layersInRam)]),
     // Light mode leaves the model in Windows' file cache instead: about 36 instead of 47 tokens per second, but it
     // needs 18 GB less of the memory that Windows can promise to programs.
-    ...(!fitsGpu && memory === 'light' ? ['--load-mode', 'auto'] : []),
-    ...(!fitsGpu && memory === 'fast' && pin ? ['--load-mode', 'dio'] : []),
-    // The 11.5 GB n-gram table stays on the SSD and is read on demand.
-    '--lazy-mode', 'on',
+    ...(isOnHardDisk ? ['--load-mode', 'none'] : []),
+    ...(!isOnHardDisk && !fitsGpu && memory === 'light' ? ['--load-mode', 'auto'] : []),
+    ...(!isOnHardDisk && !fitsGpu && memory === 'fast' && pin ? ['--load-mode', 'dio'] : []),
+    // The 11.5 GB n-gram table stays on the SSD and is read on demand. A hard disk is too slow for that.
+    '--lazy-mode', isOnHardDisk ? 'off' : 'on',
     // Keeps processed prompts in RAM, so switching chats skips most reprocessing.
     '--cache-ram', lean ? '0' : cacheMb(fitsGpu && hasGpu, ramGb, freeGb, limitsPower),
     // Prompts pushed out of RAM go to disk, where they survive a restart.
