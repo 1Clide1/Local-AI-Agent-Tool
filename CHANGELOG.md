@@ -3,6 +3,15 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.6 - 2026-12-30
+
+### Changed
+- The model list in Settings only shows each model, what it is used for, its size and its drive. The folders that the app reads are now under "Models folder".
+- Models that can use tools are listed for "Chat and Agents", because both use the same models.
+
+### Fixed
+- The buttons "Move" and "Delete" in the model list were pushed out of view by long folder names. They are always visible again, on computers and phones.
+
 ## 1.5.5 - 2026-12-30
 
 ### New
