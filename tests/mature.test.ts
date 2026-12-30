@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMedia, type Blur } from '../src/server/media/createMedia.js';
-import { judgePrompt } from '../src/server/media/mature.js';
+import { isSexualPrompt, judgePrompt } from '../src/server/media/mature.js';
 import { Run } from '../src/server/agent/run.js';
 import type { RunEvent } from '../src/shared/types.js';
 
@@ -16,6 +16,12 @@ test('slang counts too, from the first message on, and harmless words with the s
   assert.deepEqual(kinds(['a woman with a big ass', 'Pussy', 'her PUSSY, close up', 'boobs', 'a seductive pose']), ['mature', 'mature', 'mature', 'mature', 'mature']);
   assert.deepEqual(kinds(['pussy, teen', 'schoolgirl ass', 'ass of a famous actress']), ['refused', 'refused', 'refused']);
   assert.deepEqual(kinds(['a glass of water in the grass', 'a badass robot', 'a bad-ass biker', 'a vase of pussy willow', 'a pussycat on a sofa', 'a class photo', 'a cumulus cloud', 'titanium']), Array(8).fill('normal'));
+});
+
+test('sexual words are recognised apart from violence', () => {
+  assert.equal(isSexualPrompt('a naked woman'), true);
+  assert.equal(isSexualPrompt('a bloody battlefield'), false);
+  assert.equal(isSexualPrompt('a red fox'), false);
 });
 
 test('mature prompts are noticed, and the worst are refused', () => {
