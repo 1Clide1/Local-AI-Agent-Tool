@@ -57,9 +57,26 @@ test('SAM speaks without a model', () => {
 });
 
 test('the voice model speaks, if it is installed here', { skip: installedVoices().length === 0 && 'the voice is not installed' }, async () => {
-  const wav = await new Speaker().speak('Hello, how are you?', 'female', installedVoices()[0] ?? 'kitten');
+  const speaker = new Speaker();
+  const model = installedVoices()[0] ?? 'kitten';
+  assert.equal(speaker.isLoaded(model), false);
+  const wav = await speaker.speak('Hello, how are you?', 'female', model);
+  assert.equal(speaker.isLoaded(model), true);
   const seconds = wavSeconds(wav.byteLength, 24_000);
   assert.ok(seconds > 0.7 && seconds < 5, `${seconds} s`);
+});
+
+test('a voice model that could not be loaded is tried again the next time', { skip: installedVoices().length === 0 && 'the voice is not installed' }, async () => {
+  let tries = 0;
+  const speaker = new Speaker(() => {
+    tries++;
+    return tries === 1 ? Promise.reject(new Error('out of memory')) : Promise.resolve({ generateAsync: () => Promise.resolve({ samples: new Float32Array(2400).fill(0.5), sampleRate: 24_000 }) });
+  });
+  const model = installedVoices()[0] ?? 'kitten';
+  await assert.rejects(speaker.speak('Hello', 'female', model), /out of memory/);
+  assert.equal(speaker.isLoaded(model), false);
+  assert.ok((await speaker.speak('Hello', 'female', model)).byteLength > 0);
+  assert.equal(tries, 2);
 });
 
 test('very short sentences are said together with the next one, so that the voice never waits', () => {
