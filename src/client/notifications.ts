@@ -50,6 +50,27 @@ export function playSound(): void {
   }
 }
 
+/** The click of a camera: the shutter opens with a short, bright noise and closes with a darker one. */
+export function playShutter(): void {
+  if (audio?.state !== 'running' || !notifyChoice().hasSound) return;
+  const { currentTime: now, destination, sampleRate } = audio;
+  for (const [after, seconds, pitch, loudness] of [[0, 0.03, 3_800, 0.16], [0.075, 0.05, 2_100, 0.13]] as const) {
+    const noise = audio.createBuffer(1, Math.ceil(sampleRate * seconds), sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
+    const click = audio.createBufferSource();
+    const tone = audio.createBiquadFilter();
+    const volume = audio.createGain();
+    click.buffer = noise;
+    tone.type = 'bandpass';
+    tone.frequency.value = pitch;
+    tone.Q.value = 0.8;
+    volume.gain.value = loudness;
+    click.connect(tone).connect(volume).connect(destination);
+    click.start(now + after);
+  }
+}
+
 const toBytes = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 /** Asks the browser for permission. Must run right after a click. */
