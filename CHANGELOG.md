@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.8 - 2026-12-30
+
+### Changed
+- Models on a hard disk only use the graphics card, the RAM and the processor. The app loads them completely at the start and reads nothing from the drive while they work. If a model does not fit into the memory, it does not start, and the app says why. This also counts for pictures and videos.
+- Models on an SSD work as before: the graphics card first, then the RAM with the processor, and only the rest stays on the SSD.
+
 ## 1.5.7 - 2026-12-30
 
 ### New
