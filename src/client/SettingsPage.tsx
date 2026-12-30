@@ -121,7 +121,7 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
         <label className="field">
           <span>
             Which animation
-            <p className="small muted">The new snow stays on the message box. Move the mouse through it to roll snowballs or to throw it off.</p>
+            <p className="small muted">The new snow stays on the message box. On the start screen it breaks on the model cards and the pieces leave. Move the mouse through it to roll snowballs or to throw it off.</p>
           </span>
           <Select value={settings.welcomeScene} onChange={(e) => save({ welcomeScene: e.target.value as Settings['welcomeScene'] })}>
             <option value="auto">Automatic: holidays, then the weather</option>
