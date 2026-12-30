@@ -1,11 +1,9 @@
 import type { Settings } from '../shared/types.js';
-import { lookOf } from './device.js';
 
-/** The looks to choose from on a computer, in the order of the menu. The terminal is a setting of its own, because phones have it too. */
+/** The looks to choose from, in the order of the menu. The terminal is a setting of its own. */
 export const DESIGNS = [
   { id: 'neo', name: 'Neobrutalism', words: 'Thick edges, hard shadows and flat colours.' },
   { id: 'y2k', name: 'Y2K', words: 'Chrome, shiny gel buttons and stars, like around the year 2000.' },
-  { id: 'classic', name: 'Soft purple', words: 'Calm, with thin lines and rounded corners.' },
   { id: 'terminal', name: 'Terminal', words: 'Plain lines like in a classic terminal, with animations made of signs.' },
 ] as const;
 export type DesignId = (typeof DESIGNS)[number]['id'];
@@ -22,6 +20,6 @@ export function placeOf(index: number, middle: number, count: number): number {
   return steps > count / 2 ? steps - count : steps;
 }
 
-export const LOOKS = ['neo', 'y2k', 'classic', 'glass', 'galaxy'] as const;
-/** Phones and tablets have the look of their system, whatever is chosen for the computer. */
-export const lookNow = (design: Settings['design'], device: string | undefined): (typeof LOOKS)[number] => (device === undefined ? design : lookOf(device));
+export const LOOKS = ['neo', 'y2k'] as const;
+/** Every device uses the chosen look. Terminal is a setting of its own. */
+export const lookNow = (design: Settings['design']): (typeof LOOKS)[number] => (design === 'y2k' ? 'y2k' : 'neo');
