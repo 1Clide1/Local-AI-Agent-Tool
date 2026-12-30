@@ -160,6 +160,21 @@ export class Statistics {
     return this.sums.get(id) ?? { right: 0, of: 0 };
   }
 
+  /** The newest result of one job, for every model that has done it. */
+  latestOf(job: string): { modelId: string; isRight: boolean; seconds: number; at: string }[] {
+    if (!this.opened && !existsSync(path.join(this.folder, 'statistics.db'))) return [];
+    try {
+      return this.db.prepare('SELECT model_id AS modelId, is_right AS isRight, seconds, at FROM tests WHERE job = ? AND id IN (SELECT max(id) FROM tests WHERE job = ? GROUP BY model_id) ORDER BY model_id').all(job, job)
+        .map((row) => {
+          const { modelId, isRight, seconds, at } = row as { modelId: string; isRight: number; seconds: number; at: string };
+          return { modelId, isRight: isRight === 1, seconds, at };
+        });
+    } catch (error) {
+      console.warn('Could not read the long coding tests:', error);
+      return [];
+    }
+  }
+
   /** All results of tests, also older ones of the same job. */
   private tested = new Map<string, Reliability>();
 
