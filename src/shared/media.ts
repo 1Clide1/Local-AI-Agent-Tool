@@ -25,7 +25,7 @@ export interface FoundMedia {
 export const MATURE_WARNING = 'This model was made for sexual content (18+). It can show it even if you do not ask for it. The app never makes sexual content with anyone who may be under 18, with real people, or from photos that you add.';
 /** A model for pictures or videos in the menu of the chat. */
 export interface MediaChoice {
-  id: Exclude<MediaModelId, 'reference'>;
+  id: MediaModelId;
   kind: MediaKind;
   name: string;
   /** What it is good for, and how long it takes. */
