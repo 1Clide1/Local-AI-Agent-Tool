@@ -1,7 +1,9 @@
 /** Falling snow that piles up on the message box. All of it is worked out here, without a page, so that it can be tested. */
 export interface Surface { left: number; top: number; width: number }
+/** A card that snow hits, such as a model choice on the start screen. */
+export interface Block { left: number; top: number; width: number; height: number }
 interface Flake { x: number; y: number; size: number; speed: number; sway: number; turn: number }
-interface Crumb { x: number; y: number; vx: number; vy: number; size: number; left: number }
+interface Crumb { x: number; y: number; vx: number; vy: number; size: number; left: number; fades?: boolean }
 export interface Ball { x: number; y: number; vx: number; vy: number; r: number; angle: number }
 export interface Hand { x: number; y: number; vx: number; vy: number }
 
@@ -17,6 +19,8 @@ const LARGEST_BALL = 24;
 /** Smaller ones are only crumbs. */
 const SMALLEST_BALL = 5;
 const REACH = 16;
+/** How close a flake may come to a model card before it breaks. */
+const NEAR = 12;
 /** Slower than this, a hand does not disturb the snow. In pixels per second. */
 const GENTLE = 45;
 const FAST = 1_100;
@@ -105,6 +109,7 @@ export class Snow {
   crumbs: Crumb[] = [];
   balls: Ball[] = [];
   piles: Pile[] = [];
+  blocks: Block[] = [];
   /** The ball that the mouse rolls right now. */
   held?: Ball;
   private restMs = 0;
@@ -132,10 +137,24 @@ export class Snow {
     });
   }
 
-  private crumble(x: number, y: number, count: number, vx: number, vy: number): void {
+  setBlocks(blocks: Block[]): void {
+    this.blocks = blocks;
+  }
+
+  private hits(x: number, y: number): Block | undefined {
+    return this.blocks.find((block) => x >= block.left - NEAR && x <= block.left + block.width + NEAR && y >= block.top - NEAR && y <= block.top + block.height + NEAR);
+  }
+
+  private crumble(x: number, y: number, count: number, vx: number, vy: number, fades = false): void {
     for (let i = 0; i < count && this.crumbs.length < MOST_CRUMBS; i++) {
-      this.crumbs.push({ x: x + (this.chance() - 0.5) * 12, y: y - this.chance() * 6, vx: vx * (0.3 + this.chance() * 0.7) + (this.chance() - 0.5) * 90, vy: vy - this.chance() * 130, size: 1 + this.chance() * 2.4, left: 1.6 });
+      this.crumbs.push({ x: x + (this.chance() - 0.5) * 12, y: y - this.chance() * 6, vx: vx * (0.3 + this.chance() * 0.7) + (this.chance() - 0.5) * 90, vy: vy - this.chance() * 130, size: 1 + this.chance() * 2.4, left: fades ? 1.1 : 1.6, fades });
     }
+  }
+
+  /** Snow that meets a model card breaks apart and drifts off, instead of lying on the card. */
+  private shatter(x: number, y: number, block: Block): void {
+    const away = x < block.left + block.width / 2 ? -1 : 1;
+    this.crumble(x, y, 7, away * 140, -80, true);
   }
 
   private burst(ball: Ball): void {
@@ -212,7 +231,9 @@ export class Snow {
       }
       const pile = this.piles.find((p) => p.isAbove(flake.x) && flake.y >= p.topAt(flake.x) && flake.y < p.at.top + 10);
       if (pile) for (const [dx, part] of SPREAD) pile.add(flake.x + dx * COLUMN, flake.size * SETTLES * part);
-      if (pile || flake.y > this.height + 8) Object.assign(flake, this.fresh(-8));
+      const block = this.hits(flake.x, flake.y);
+      if (block) this.shatter(flake.x, flake.y, block);
+      if (pile || block || flake.y > this.height + 8) Object.assign(flake, this.fresh(-8));
     }
     if (hand) this.touch(hand, seconds);
     this.balls = this.balls.filter((ball) => {
@@ -225,12 +246,16 @@ export class Snow {
       crumb.x += crumb.vx * seconds;
       crumb.y += crumb.vy * seconds;
       crumb.left -= seconds;
+      if (crumb.fades) {
+        crumb.left -= seconds * 0.4;
+        continue;
+      }
       const pile = crumb.vy > 0 ? this.piles.find((p) => p.isAbove(crumb.x) && crumb.y >= p.topAt(crumb.x) && crumb.y < p.at.top + 10) : undefined;
       if (!pile) continue;
       pile.add(crumb.x, crumb.size * 0.4);
       crumb.left = 0;
     }
-    this.crumbs = this.crumbs.filter(({ left, y }) => left > 0 && y < this.height + 10);
+    this.crumbs = this.crumbs.filter(({ left, y, x }) => left > 0 && y < this.height + 10 && x > -40 && x < this.width + 40);
     for (const pile of this.piles) {
       const { left, right } = pile.slide();
       if (left > 0.6) this.crumble(pile.at.left - 2, pile.at.top, 1, -30, 0);
