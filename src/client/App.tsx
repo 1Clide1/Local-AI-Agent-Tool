@@ -19,6 +19,7 @@ import { BrowserLinks } from './browserLinks.js';
 import { Composer } from './Composer.js';
 import { DesktopOffer } from './DesktopOffer.js';
 import { AppWindowHint } from './AppWindowHint.js';
+import { VoiceNotice } from './VoiceNotice.js';
 import { PhoneOffer } from './PhoneOffer.js';
 import { ModelMenu } from './ModelMenu.js';
 import { agentGroups, chatEntry, chatGroups, mediaOf, modelOfAgents } from './agentModels.js';
@@ -594,6 +595,7 @@ export function App() {
     <Splash key={introReplays} isReplay={introReplays > 0} isSetUp={status && status.chatInstalled && status.models.length > 0} />
     {status && status.chatInstalled && status.settings.seenVersion !== status.version && <WhatsNew version={status.version} onClose={() => changeSettings({ seenVersion: status.version })} onError={report} />}
     {hasSpoken && status && !status.settings.speaker.isAsked && <VoiceOffer status={status} onAnswered={changeSettings} onError={report} />}
+    {status && <VoiceNotice status={status} isPopup />}
     {canOffer && status && !(hasSpoken && !status.settings.speaker.isAsked) && !busyChat && !hasDraft && (deviceName() ? <PhoneOffer /> : isOnThisComputer() && !status.settings.desktopAsked && <DesktopOffer onAnswered={changeSettings} onError={report} />)}
     {canOffer && isOnThisComputer() && status?.settings.desktopAsked && !status.settings.phoneAsked && !busyChat && !hasDraft && !(hasSpoken && !status.settings.speaker.isAsked) && (
       <Suspense fallback={null}><PhoneDialog onError={report} onClose={() => changeSettings({ phoneAsked: true })} /></Suspense>
