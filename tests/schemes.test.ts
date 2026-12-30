@@ -11,6 +11,7 @@ test('there are six named colour schemes, and Main Squeeze is first', () => {
 
 test('only the six scheme names are accepted', () => {
   assert.equal(isScheme('blush'), true);
+  assert.equal(SCHEMES.at(-1)?.name, 'Pink Hour');
   assert.equal(isScheme('purple'), false);
   assert.equal(isScheme(null), false);
 });
