@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { DESIGNS, designOf, lookNow, placeOf, settingsFor, turn } from '../src/client/designs.js';
 
 test('the menu goes around in a circle, in both directions', () => {
-  assert.deepEqual([turn(0, 1, 4), turn(3, 1, 4), turn(0, -1, 4)], [1, 0, 3]);
-  assert.deepEqual([0, 1, 2, 3].map((i) => placeOf(i, 0, 4)), [0, 1, 2, -1]);
-  assert.deepEqual([0, 1, 2, 3].map((i) => placeOf(i, 3, 4)), [1, 2, -1, 0]);
+  assert.deepEqual([turn(0, 1, 3), turn(2, 1, 3), turn(0, -1, 3)], [1, 0, 2]);
+  assert.deepEqual([0, 1, 2].map((i) => placeOf(i, 0, 3)), [0, 1, -1]);
+  assert.deepEqual([0, 1, 2].map((i) => placeOf(i, 2, 3)), [1, -1, 0]);
 });
 
 test('every choice is saved so that it comes back the same', () => {
@@ -15,6 +15,8 @@ test('every choice is saved so that it comes back the same', () => {
   assert.deepEqual(settingsFor('terminal'), { terminalStyle: true });
 });
 
-test('the choice is for computers, and phones keep the look of their system', () => {
-  assert.deepEqual([undefined, 'iPhone', 'iPad', 'Android phone'].map((device) => lookNow('y2k', device)), ['y2k', 'glass', 'glass', 'galaxy']);
+test('every device uses the chosen look', () => {
+  assert.equal(lookNow('neo'), 'neo');
+  assert.equal(lookNow('y2k'), 'y2k');
+  assert.deepEqual(DESIGNS.map(({ id }) => id), ['neo', 'y2k', 'terminal']);
 });
