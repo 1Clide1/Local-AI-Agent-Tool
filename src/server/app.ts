@@ -521,6 +521,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     hasBrowser: hasBrowser(),
     speech: speechAvailable(),
     speaker: speaker.isInstalled,
+    isVoiceLoaded: speaker.isLoaded(loadSettings().speaker.model),
     voiceModels: installedVoices(),
   });
   let parts: { at: number; download?: string; found: ReturnType<typeof lookForParts> } | undefined;
