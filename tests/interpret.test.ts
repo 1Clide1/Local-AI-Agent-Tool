@@ -73,6 +73,11 @@ test('without a usable answer, the words of the user are used', async () => {
   assert.deepEqual((await order('a red fox', { interpreter: reader() }, () => [])).made, ['image: a red fox']);
 });
 
+test('a sexual wish keeps the words of the user, even if the reader would refuse', async () => {
+  replies = [{ thoughts: '', questions: [] }, { words: 'x', meaning: 'I cannot create such a prompt.', prompt: 'I cannot create such a prompt.' }];
+  assert.deepEqual((await order('a naked woman', { interpreter: reader() }, () => [])).made, ['image: a naked woman']);
+});
+
 test('a description that turns into something forbidden is not drawn', async () => {
   replies = [{ thoughts: '', questions: [] }, { words: 'x', meaning: 'x', prompt: 'a nude teen' }];
   assert.deepEqual((await order('a painting', { interpreter: reader() }, () => [])).made, []);
