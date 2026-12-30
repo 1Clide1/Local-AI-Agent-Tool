@@ -396,3 +396,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 339. Analytics has a long coding session. Every downloaded chat model builds a Pac-Man web app in TypeScript with Three.js, a server and unit tests. A program checks the result. The analytics show every model, and a PDF of them can be downloaded. The app cannot send email.
 340. Closing the app window does not stop a model test, or the long coding session while every model is still waiting its turn.
 341. In a test, an agent that asks for the user is sent back to work. It may install packages in the folder of the test. The files of a long coding session stay so that the result can be checked.
+342. A long coding session is right only when the project has TypeScript, Three.js, a server that listens, unit tests that actually run, and those tests pass. In a test, go_to_folder cannot leave the folder of the test.
