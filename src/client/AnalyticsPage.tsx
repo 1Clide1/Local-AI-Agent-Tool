@@ -140,6 +140,15 @@ export function AnalyticsPage({ status, onError }: { status: Status; onError: (e
         <label><span className="small muted">Model</span><Select value={model} onChange={(e) => setModel(e.target.value)}><option value="">All models</option>{known.map((id) => <option key={id}>{id}</option>)}</Select></label>
       </div>
       {isEmpty && <p className="notice">There is nothing to show yet. The app starts to count with the next start of a model and your next message.</p>}
+      <p><Button variant="outline" className="small" onClick={() => void api.analyticsPdf({ days, section, model }).then(async (response) => {
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'analytics.pdf';
+        link.click();
+        URL.revokeObjectURL(url);
+      }, onError)}>Download PDF</Button></p>
       <ul className="tiles">
         <Tile name="Requests" value={String(all.requests)} note={`Chat ${chat.requests}, Agents ${agents.requests}`} />
         <Tile name="First words after" value={orDash(all.firstSeconds, durationText)} />
