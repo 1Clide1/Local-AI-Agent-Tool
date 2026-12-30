@@ -794,6 +794,7 @@ export class Missions {
         const names = await namesIn(folder);
         const inside = names.slice(0, 25).join(', ') || 'nothing, it is empty';
         if (path.resolve(folder) === path.resolve(chat.folder)) return ok(`You are in ${folder} already. In it: ${inside}`);
+        if (chat.mission?.isTest) return ok(`This is a test. Stay in ${chat.folder} and write the files there. Do not go to another folder.`);
         if (!isWorkplace(folder)) return ok(`${folder} belongs to the system or holds everything of the user, so agents do not work there. You may read files in it. Ask for a folder further inside.`);
         // The user named it, so there is nothing to ask. A guess of the model has to be confirmed.
         const said = chat.messages.filter(({ role }) => role === 'user').flatMap(({ parts }) => parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])));
