@@ -46,8 +46,10 @@ export interface Assistant {
   interpreter?: Interpreter;
   /** Pictures that the user attached to the message. */
   attached?: string[];
-  /** The latest picture of this chat, if the user wants to change it. */
+  /** The latest picture of this chat, if the next picture should go on from it. */
   last?: string;
+  /** The words that made that picture, so the next wish can go on from them. */
+  lastPrompt?: string;
   /** Ask for reference pictures first, and how to stop asking. */
   asksReference?: boolean;
   stopAsking?: () => void;
@@ -67,6 +69,9 @@ export interface Assistant {
 
 const DECIDE = 'You decide';
 
+/** The next picture of a thread starts with the new wish, then keeps the words that made the one before. */
+export const goesOnFrom = (before: string, wish: string): string => `${wish}. Keep the same person as before: ${before}`;
+
 /** Reads the reference pictures: attached ones, or the ones that the user picks when asked. Undefined if the user cancelled. */
 async function findReferences(kind: MediaKind, wish: string, chatId: string, run: Run, { attached = [], last, asksReference, stopAsking }: Assistant): Promise<Buffer[] | undefined> {
   let files = attached.filter(isHelp);
@@ -76,8 +81,8 @@ async function findReferences(kind: MediaKind, wish: string, chatId: string, run
     const answer = await run.ask('Use these files as help?', `${named.folder}\n\n${names}`, [{ value: 'yes', label: 'Use them' }, { value: 'no', label: 'No, only my words' }]);
     if (answer === 'yes') return readHelp(named.files, kind, run.abort.signal);
   }
-  // Every model can start from a picture. Only this one is made for it, so only then the app asks for one by itself.
-  const isForReferences = kind === 'image' && isModelInstalled('reference');
+  // Every picture model can start from a picture the user adds.
+  const isForReferences = kind === 'image';
   if (files.length === 0 && last) return [await readFile(last)];
   if (files.length === 0 && asksReference && isForReferences) {
     const { answer, files: picked } = await run.askWithPictures('Do you have a reference picture?', 'The new picture can keep a person, a thing or a style from it, or change something on it.', [
@@ -141,12 +146,12 @@ async function understand(kind: MediaKind, wish: string, references: Buffer[], r
 }
 /** Which models make a picture, in the order in which they work. Empty if there is no choice, and undefined if the user cancelled. */
 async function chooseModels(wish: string, references: number, run: Run, { models = [], picked }: Assistant): Promise<MediaModel[] | undefined> {
-  // A photo can show a real person, so no model for sexual content ever gets one. Only one model can put several photos together.
-  const possible = references > 1 ? [] : models.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults);
+  // Sexual words never go with a photo the user adds. An ordinary wish may still use one picture. Only one model can put several photos together.
+  const possible = references > 1 ? [] : models.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults || !isSexualPrompt(wish));
   if (possible.length < 2) return [];
   const usual = references > 0 ? 'reference' : picked ?? usualModel('image');
   const first = possible.find(({ id }) => id === usual) ?? possible.find(({ isMature: isForAdults }) => !isForAdults) ?? possible[0];
-  const chosen = await run.askMany('Which models should make this picture?', `${wish}\n\nTick one, or several to combine them. They work in the order in which you tick them, and each one goes on with the picture of the one before. You get a picture from every step. Each more model takes about half a minute longer.${leftOut(models, references)}`,
+  const chosen = await run.askMany('Which models should make this picture?', `${wish}\n\nTick one, or several to combine them. They work in the order in which you tick them, and each one goes on with the picture of the one before. You get a picture from every step. Each more model takes about half a minute longer.${leftOut(models, references, isSexualPrompt(wish))}`,
     possible.map(({ id, name, detail, isMature: isForAdults }) => ({ value: id, label: isForAdults ? `${name} (18+)` : name, detail })), { ...(first ? { ticked: [first.id] } : {}), isOrdered: true });
   if (!chosen || chosen.length === 0) return undefined;
   return chosen.flatMap((value) => possible.filter(({ id }) => id === value).map(({ id }) => id));
@@ -157,18 +162,18 @@ async function chooseFilm(wish: string, references: number, run: Run, { films = 
   const own = SOUND.filter(({ model }) => isModelInstalled(model));
   // The choice in the menu says it already.
   if (picked && kindOf(familyOf(picked)) === 'video') return { model: picked };
-  const added = films.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults);
+  const added = films.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults || !isSexualPrompt(wish));
   const options = [...own, ...added.map(({ id, name, detail, isMature: isForAdults }) => ({ value: id, label: isForAdults ? `${name} (18+)` : name, detail, model: id }))];
   if (options.length < 2) return options[0] ? { model: options[0].model } : {};
-  const answer = await run.ask('Which model should make this video?', `${wish}${leftOut(films, references)}`, [...options.map(({ value, label, detail }) => ({ value, label, ...(detail ? { detail } : {}) })), { value: 'cancel', label: 'Cancel' }]);
+  const answer = await run.ask('Which model should make this video?', `${wish}${leftOut(films, references, isSexualPrompt(wish))}`, [...options.map(({ value, label, detail }) => ({ value, label, ...(detail ? { detail } : {}) })), { value: 'cancel', label: 'Cancel' }]);
   const chosen = options.find(({ value }) => value === answer);
   return chosen && { value: chosen.value, model: chosen.model };
 }
 
 /** Says why a model is missing in the choice, instead of leaving it out in silence. */
-export function leftOut(models: PictureModel[], references: number): string {
-  const names = references === 0 ? [] : models.filter(({ isMature: isForAdults }) => isForAdults).map(({ name }) => name);
-  return names.length === 0 ? '' : `\n\nNot offered here: ${names.join(', ')}. ${names.length === 1 ? 'It was' : 'They were'} made for 18+ pictures, and such a model never gets a photo. Without the photo, you can choose ${names.length === 1 ? 'it' : 'them'}.`;
+export function leftOut(models: PictureModel[], references: number, sexual = false): string {
+  const names = references === 0 || !sexual ? [] : models.filter(({ isMature: isForAdults }) => isForAdults).map(({ name }) => name);
+  return names.length === 0 ? '' : `\n\nNot offered here: ${names.join(', ')}. ${names.length === 1 ? 'It was' : 'They were'} made for 18+ pictures, and such a model never gets a photo together with sexual words. Without the photo, you can choose ${names.length === 1 ? 'it' : 'them'}.`;
 }
 
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
@@ -179,8 +184,11 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     run.emit({ type: 'notice', text: 'Nothing was made.' });
     return;
   }
-  const chosen = kind === 'image' ? await chooseModels(wish, references.length, run, assistant) : [];
-  const film = kind === 'video' && chosen ? await chooseFilm(wish, references.length, run, assistant) : {};
+  // A picture this chat already made is not a photo the user added. The next words-only prompt can go on from it.
+  const fromThread = Boolean(assistant.last) && (assistant.attached ?? []).filter(isHelp).length === 0;
+  const userPhotos = fromThread ? 0 : references.length;
+  const chosen = kind === 'image' ? await chooseModels(wish, userPhotos, run, assistant) : [];
+  const film = kind === 'video' && chosen ? await chooseFilm(wish, userPhotos, run, assistant) : {};
   if (!chosen || !film) {
     run.emit({ type: 'notice', text: 'Nothing was made.' });
     return;
@@ -193,15 +201,19 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   const usual = usualModel(kind);
   // A model that the user added and picked wins. Otherwise pictures go to the one that is made for changing them.
   // The others can only start from one picture.
-  const isSpecial = references.length > 0 && (!own || references.length > 1) && isModelInstalled('reference');
+  const isSpecial = userPhotos > 0 && (!own || userPhotos > 1) && isModelInstalled('reference');
   let model: MediaModel = starts ?? (kind === 'image' && isSpecial ? 'reference' : own ?? usual ?? 'image');
   if (!starts && kind === 'image' && isSpecial && own && familyOf(own) !== 'reference') run.emit({ type: 'notice', text: `${nameOf(own)} can only start from one photo, so ${nameOf('reference')} puts these together.` });
   const { shape } = assistant;
   const isForAdults = chosen.length > 0 ? chosen.some((one) => isMature(one)) : own !== undefined && isMature(own);
-  const first = judgePrompt(wish, references.length > 0, isForAdults);
-  const { prompt: described, first: beginning } = first.kind === 'refused' ? { prompt: wish } : await understand(kind, wish, references, run, assistant);
-  const prompt = kind === 'video' ? keepAlive(described, `${wish} ${beginning ?? ''}`) : described;
-  const second = judgePrompt(`${prompt} ${beginning ?? ''}`, references.length > 0, isForAdults);
+  const first = judgePrompt(wish, userPhotos > 0, isForAdults);
+  // Later prompts in the same chat keep the user's words, so a reader cannot turn "woman" into a word that is refused.
+  const { prompt: described, first: beginning } = first.kind === 'refused' || fromThread ? { prompt: wish } : await understand(kind, wish, references, run, assistant);
+  // A thread goes on from the words that made the picture before, so a new wish still keeps that person.
+  const continuesThread = fromThread && Boolean(assistant.lastPrompt);
+  const continued = continuesThread ? goesOnFrom(assistant.lastPrompt ?? '', described) : described;
+  const prompt = kind === 'video' ? keepAlive(continued, `${wish} ${beginning ?? ''}`) : continued;
+  const second = judgePrompt(`${prompt} ${beginning ?? ''}`, userPhotos > 0, isForAdults);
   const verdict = second.kind === 'refused' || first.kind === 'normal' ? second : first;
   if (verdict.kind === 'refused') {
     run.emit({ type: 'notice', text: `${verdict.reason} Nothing was made.` });
@@ -244,6 +256,8 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     },
     run.abort.signal,
     sources,
+    undefined,
+    continuesThread ? 0.9 : undefined,
   );
   if (kind === 'video') run.emit({ type: 'progress', text: 'Writing the video file' });
   const cut = kind === 'video' && sources.length > 0 ? startSeconds(model) : 0;
@@ -252,9 +266,11 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
   const madeBy = [nameOf(model)];
   run.emit({ type: 'media', kind, name, prompt, madeBy: [...madeBy], ...blur, ...(kind === 'video' ? { hasSound: familyOf(model) === 'soundVideo' } : {}) });
   // The first model decides on the pose and the composition. Each of the others adds what it does better, such as light, skin or what the words say.
-  // What the words say counts here. An innocent picture stays one, also if a model for adults took part.
-  if (others.length > 0 && judgePrompt(prompt, references.length > 0).kind !== 'normal') {
-    run.emit({ type: 'notice', text: `For this picture, only ${nameOf(model)} was used. Models are not combined for 18+ content.` });
+  // 18+ models may work together only from words. A photo the user added never goes on to another model for that.
+  const wordsOnly = userPhotos === 0;
+  const sexual = isForAdults || judgePrompt(wish).kind === 'mature' || judgePrompt(prompt).kind === 'mature';
+  if (others.length > 0 && sexual && !wordsOnly) {
+    run.emit({ type: 'notice', text: `For this picture, only ${nameOf(model)} was used. Models for 18+ content work together only from words, without a photo.` });
   } else {
     let latest = data;
     for (const next of others) {
