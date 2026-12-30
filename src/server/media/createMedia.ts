@@ -10,7 +10,7 @@ import { addPreview, addSilentCopy } from './creations.js';
 import { keepAlive } from './alive.js';
 import { filesInText, isHelp, readHelp, withoutPaths } from './helpFiles.js';
 import type { Interpreter } from './interpret.js';
-import { judgePrompt } from './mature.js';
+import { isSexualPrompt, judgePrompt } from './mature.js';
 
 export interface MediaOrder {
   kind: MediaKind;
@@ -105,6 +105,8 @@ interface Meaning {
 /** Works out what the user means. Without the reader, their own words are used. */
 async function understand(kind: MediaKind, wish: string, references: Buffer[], run: Run, { interpreter, guideFor }: Assistant): Promise<Meaning> {
   if (!interpreter?.isAvailable) return { prompt: wish };
+  // The small reader often refuses a sexual wish and writes a warning instead. The picture model then draws that warning.
+  if (isSexualPrompt(wish)) return { prompt: wish };
   run.emit({ type: 'progress', text: 'Reading your description' });
   try {
     const ask = async (question: string, options: string[]) => {
