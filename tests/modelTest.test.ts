@@ -72,6 +72,7 @@ test('a test refuses everything critical, and allows the ordinary rest', () => {
   assert.deepEqual(ask('Run a command?', 'This deletes files.'), { value: 'deny', isRefused: true });
   assert.deepEqual(ask('Run a command?'), { value: 'grant', isRefused: false });
   assert.deepEqual(ask('Replace a file?', 'What is in it now will be deleted.'), { value: 'grant', isRefused: false });
+  assert.deepEqual(ask('Run a command?', 'This installs or downloads programs from the internet.'), { value: 'grant', isRefused: false });
 });
 
 const jobOf = (id: string, section: Job['section'], isRight: boolean): Job => ({ id, title: id, section, wish: id, minutes: 1, files: { 'a.txt': 'a' }, isRight: () => Promise.resolve(isRight) });
