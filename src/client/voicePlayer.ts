@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { SaidOnce, REPORT_CHARS, SentenceReader, breathAfter } from '../shared/speech.js';
 import { encodeWav } from '../shared/wav.js';
 import type { VoiceKind } from '../shared/types.js';
@@ -13,6 +14,21 @@ let making: Promise<unknown> = Promise.resolve();
 let reader: SentenceReader | undefined;
 let waiting = 0;
 let voice: VoiceKind = 'female';
+
+/** A voice that the user wants to hear is on its way, and nothing can be heard yet. */
+let isPreparing = false;
+const watchers = new Set<() => void>();
+function setPreparing(next: boolean): void {
+  if (isPreparing === next) return;
+  isPreparing = next;
+  for (const watcher of watchers) watcher();
+}
+export function useIsPreparing(): boolean {
+  return useSyncExternalStore((watcher) => {
+    watchers.add(watcher);
+    return () => watchers.delete(watcher);
+  }, () => isPreparing);
+}
 
 /** Which voice reads the next sentences. */
 export function chooseVoice(next: VoiceKind): void {
@@ -67,6 +83,7 @@ export function stopSpeaking(): void {
   playing = undefined;
   queue = Promise.resolve();
   count(-waiting);
+  setPreparing(false);
 }
 
 async function play(wav: ArrayBuffer, mine: number): Promise<void> {
@@ -82,6 +99,7 @@ async function play(wav: ArrayBuffer, mine: number): Promise<void> {
   await new Promise<void>((resolve) => {
     source.onended = () => resolve();
     source.start();
+    setPreparing(false);
   });
 }
 
@@ -107,7 +125,9 @@ function say(sentence: string, onError: (e: Error) => void, isAgain = false): vo
     stopSpeaking();
     onError(error as Error);
   }).finally(() => {
-    if (mine === turn) count(-1);
+    if (mine !== turn) return;
+    count(-1);
+    setPreparing(false);
   });
 }
 
@@ -146,6 +166,7 @@ export function speakSample(kind: VoiceKind, onError: (e: Error) => void): void 
   stopSpeaking();
   chooseVoice(kind);
   latestSample = (latestSample + 1 + Math.floor(Math.random() * (SAMPLES.length - 1))) % SAMPLES.length;
+  setPreparing(true);
   speakAside(SAMPLES[latestSample] ?? '', onError);
 }
 
