@@ -1069,3 +1069,15 @@ dialog.offer.news { width: min(560px, 100vw - 48px); max-width: none; }
 .analytics .stack button { flex: 0 1 auto; min-width: 3px; height: 100%; padding: 0; border: 0; background: var(--c); cursor: default; }
 .analytics .stack button:last-child { border-radius: 0 4px 4px 0; }
 .analytics .stack button:hover, .analytics .stack button:focus-visible { filter: brightness(1.2); }
+
+/* Why a voice cannot be heard yet. It waits for a moment, so that it does not flash up when the voice is quick. */
+.voice-notice p { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; text-align: left; animation: voice-notice 0.2s 0.25s both; }
+.voice-notice p > span:last-child { display: grid; gap: 2px; }
+.voice-notice.popup { position: fixed; z-index: 45; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); translate: -50% 0; pointer-events: none; }
+.voice-notice.popup p { width: max-content; max-width: min(420px, calc(100vw - 32px)); margin: 0; padding: 14px 18px; color: var(--ink); background: var(--raised); border: 2px solid var(--accent); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / .35); }
+/* The list of voices shows the same notice itself. */
+body:has(.voices[open]) .voice-notice.popup { display: none; }
+.spinner { flex: none; width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes voice-notice { from { opacity: 0; } }
+@keyframes spin { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
