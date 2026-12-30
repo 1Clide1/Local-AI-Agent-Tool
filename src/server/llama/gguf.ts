@@ -11,6 +11,8 @@ export interface ModelFacts {
   predictsAhead: boolean;
   /** The type of the model, such as "qwen35". */
   architecture?: string;
+  /** It is made of experts, of which every word only needs a few. */
+  hasExperts?: boolean;
   /** Graphics memory that every token of the conversation takes, in bytes. Missing for models that count it differently in each layer. */
   bytesPerToken?: number;
 }
@@ -73,6 +75,7 @@ function parseFacts(data: Buffer): ModelFacts {
         const size = u64();
         facts.architecture = data.toString('utf8', offset, (offset += size));
       } else if (key.endsWith('.context_length') && type === 4) facts.trainedContext = u32();
+      else if (key.endsWith('.expert_count') && type === 4) facts.hasExperts = u32() > 0;
       else if (key.endsWith('.nextn_predict_layers') && type === 4) facts.predictsAhead = u32() > 0;
       else {
         const name = SHAPE.exec(key)?.[1];
