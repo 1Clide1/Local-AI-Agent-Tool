@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.7 - 2026-12-30
+
+### New
+- The app knows on Windows which drives are SSDs. The model list shows it for every model, and a hint next to its title explains why an SSD is best. Moving a model to a hard disk warns you first.
+
 ## 1.5.6 - 2026-12-30
 
 ### Changed
