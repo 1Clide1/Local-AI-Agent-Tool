@@ -61,7 +61,7 @@ import { measuredSpeed } from './llama/speeds.js';
 import { addSilentCopy, saveCreation, silentName } from './media/creations.js';
 import { familyOf, filmModels, isInstalled, kindOf, mediaChoices, pictureModels } from './media/mediaModels.js';
 import type { Wifi } from './access/wifi.js';
-import { describeModel } from './llama/describe.js';
+import { describeModel, shownModels } from './llama/describe.js';
 import { mediaGuide } from './agent/skills.js';
 import { hasBrowser, hasScreen } from './platform.js';
 import { openFolder } from './openWith.js';
@@ -180,6 +180,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   const findEyes = async (): Promise<Model | undefined> => {
     const settings = loadSettings();
     const all = await findModels();
+    if (isLowSpec(settings)) return undefined;
     const eyes = eyesOf(all.map((m) => describeModel(m, settings)), settings.eyes);
     return all.find((m) => m.id === eyes?.id);
   };
@@ -429,8 +430,9 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   };
 
   const startModel = async (id: string) => {
-    const model = (await listModels()).find((m) => m.id === id);
-    if (!model) throw new HttpError(404, 'That model is no longer on this computer');
+    const settingsNow = loadSettings();
+    const model = shownModels(await listModels(), settingsNow).find((m) => m.id === id);
+    if (!model) throw new HttpError(404, isLowSpec(settingsNow) ? 'That model is too large for this computer' : 'That model is no longer on this computer');
     engines.isForAgents = false;
     await changeEngine(() => engines.startChat(model));
     const settings = loadSettings();
@@ -524,7 +526,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   const lookForParts = () => ({
     chatInstalled: existsSync(llamaServerPath()),
     mediaModels: mediaChoices(),
-    mediaInstalled: { image: isInstalled('image'), video: isInstalled('video') },
+    mediaInstalled: isLowSpec(loadSettings()) ? { image: false, video: false } : { image: isInstalled('image'), video: isInstalled('video') },
     hasBrowser: hasBrowser(),
     speech: speechAvailable(),
     speaker: speaker.isInstalled,
@@ -542,7 +544,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     const [gpu, models, live] = await Promise.all([readGpu(), listModels(), engines.active === 'chat' ? llama.live() : undefined]);
     const settings = loadSettings();
     const status: Status = {
-      models: models.map((model) => describeModel(model, settings)),
+      models: shownModels(models, settings).map((model) => describeModel(model, settings)),
       version: VERSION,
       modelsFolder: MODELS_DIR,
       download: modelDownloads.status,
