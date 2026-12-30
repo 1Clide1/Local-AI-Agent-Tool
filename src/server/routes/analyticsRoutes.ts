@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AnalyticsReport } from '../../shared/analytics.js';
 import type { Analytics } from '../analytics.js';
 import { loadSettings } from '../config.js';
-import { longCodingPdf } from '../longPdf.js';
+import { analyticsPdf, longCodingPdf } from '../longPdf.js';
 import type { Memory } from '../memory/memory.js';
 import type { Statistics } from '../statistics.js';
 
@@ -20,6 +20,14 @@ export function addAnalyticsRoutes(app: Express, { analytics, memory, statistics
     const pdf = longCodingPdf(statistics.latestOf('pacman'));
     res.setHeader('content-type', 'application/pdf');
     res.setHeader('content-disposition', 'attachment; filename="long-coding-session.pdf"');
+    res.send(pdf);
+  });
+  app.get('/api/analytics/report.pdf', (req, res) => {
+    const { days, section, model } = filterSchema.parse(req.query);
+    const report: AnalyticsReport = { ...analytics.report({ days, section, modelId: model }), memory: { isOn: loadSettings().memory, ...memory.counts() }, longCoding: statistics.latestOf('pacman') };
+    const pdf = analyticsPdf(report);
+    res.setHeader('content-type', 'application/pdf');
+    res.setHeader('content-disposition', 'attachment; filename="analytics.pdf"');
     res.send(pdf);
   });
   app.delete('/api/analytics', (_req, res) => {
