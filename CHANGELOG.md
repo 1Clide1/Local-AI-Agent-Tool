@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.8.0 - 2026-12-30
+
+### New
+- Neobrutalism, Y2K and the terminal each have their own cursor and trail. The colour scheme paints them.
+
 ## 1.7.0 - 2026-12-30
 
 ### New
