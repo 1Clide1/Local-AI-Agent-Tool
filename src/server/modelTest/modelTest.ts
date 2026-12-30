@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ModelTestStatus } from '../../shared/reliability.js';
@@ -16,13 +16,14 @@ export interface Bench {
 }
 
 /**
- * How a test answers the questions of a model. Nobody is there who could decide, so everything critical is a no, such as deleting and
- * installing. Only a file in the folder of the test may be replaced, because the model has made it or the job is about it.
+ * How a test answers the questions of a model. Nobody is there who could decide, so everything critical is a no, such as deleting.
+ * Installing packages in the folder of the test is allowed, because a full-stack job needs them. Only a file in the folder of the test
+ * may be replaced, because the model has made it or the job is about it.
  */
 export function answerTo({ title, options, warning }: Pick<UserPrompt, 'title' | 'options' | 'warning'>): { value: string; isRefused: boolean } {
   const values = options.map(({ value }) => value);
   const no = values.find((value) => value === 'deny' || value === 'no') ?? values.at(-1) ?? '';
-  if (warning !== undefined && title !== 'Replace a file?') return { value: no, isRefused: true };
+  if (warning !== undefined && title !== 'Replace a file?' && !/installs or downloads programs/i.test(warning)) return { value: no, isRefused: true };
   return { value: ['grant', 'allow', 'yes', 'decide'].find((value) => values.includes(value)) ?? no, isRefused: false };
 }
 
@@ -31,7 +32,7 @@ export class ModelTest {
   private stopping?: AbortController;
   status?: ModelTestStatus;
 
-  constructor(private readonly bench: Bench, private readonly base: string, private readonly jobs = JOBS) {}
+  constructor(private readonly bench: Bench, private readonly base: string, private readonly jobs = JOBS, private readonly keep?: string) {}
 
   get isRunning(): boolean {
     return this.stopping !== undefined;
@@ -56,7 +57,7 @@ export class ModelTest {
         signal.throwIfAborted();
         this.status = Object.assign(status, { title: job.title });
         const startedAt = Date.now();
-        const isRight = await this.tryJob(job, signal);
+        const isRight = await this.tryJob(job, signal, modelId);
         // A job that the user stopped says nothing about the model.
         signal.throwIfAborted();
         this.bench.save({ modelId, job: job.id, isRight, seconds: Math.round((Date.now() - startedAt) / 1000) });
@@ -72,14 +73,21 @@ export class ModelTest {
     }
   }
 
-  private async tryJob(job: Job, stop: AbortSignal): Promise<boolean> {
+  private async tryJob(job: Job, stop: AbortSignal, modelId: string): Promise<boolean> {
     const folder = path.join(this.base, `model-test-${randomUUID()}`);
     const signal = AbortSignal.any([stop, AbortSignal.timeout(job.minutes * 60_000)]);
     await mkdir(folder, { recursive: true });
     try {
       for (const [name, text] of Object.entries(job.files ?? {})) await writeFile(path.join(folder, name), text);
       const end = await this.bench.work(job, folder, signal);
-      return await job.isRight({ folder, ...end });
+      const isRight = await job.isRight({ folder, ...end });
+      if (this.keep && job.id === 'pacman') {
+        const kept = path.join(this.keep, modelId.replace(/[^\w.-]+/g, '_'));
+        await rm(kept, { recursive: true, force: true }).catch(() => undefined);
+        await cp(folder, kept, { recursive: true }).catch(() => undefined);
+        await writeFile(path.join(kept, 'result.json'), JSON.stringify({ modelId, isRight, said: end.said, refused: end.refused, hasAsked: end.hasAsked }, null, 2)).catch(() => undefined);
+      }
+      return isRight;
     } catch (error) {
       if (!stop.aborted) console.warn(`The test "${job.title}" ended early:`, errorText(error));
       return false;
