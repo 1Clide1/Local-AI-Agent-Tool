@@ -16,6 +16,9 @@ export const isMatureModel = (...names: string[]): boolean => names.some((name) 
 
 export type Verdict = { kind: 'normal' } | { kind: 'mature' } | { kind: 'refused'; reason: string };
 
+/** Whether the words themselves ask for sexual content. Violence is mature too, but it is not this. */
+export const isSexualPrompt = (prompt: string): boolean => SEXUAL.test(prompt) || SLANG.test(prompt);
+
 /**
  * Looks at the words of a prompt for a picture or video. Sexual content with anyone who may be under 18, or with
  * real people, is never made, and no setting changes that. A model made for sexual content can show it without being asked, so there
