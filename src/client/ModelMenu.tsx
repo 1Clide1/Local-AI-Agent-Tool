@@ -20,6 +20,8 @@ export interface MenuEntry {
   team?: { isPossible: boolean; text: string };
   facts?: string[];
   text: string;
+  /** A short mark next to the name, such as Possible NSFW. */
+  mark?: string;
 }
 
 /** A part of the menu with a title of its own. Without models it only says something. */
@@ -108,6 +110,7 @@ export function ModelMenu({ hasTabs = false, groups, current, tag, label, isDisa
         aria-activedescendant={isOpen ? `${id}-${active}` : undefined} disabled={isDisabled} onClick={() => (isOpen ? setOpen(false) : open())}
       >
         <span>{chosen?.name ?? label}</span>
+        {chosen?.mark && <span className="tag">{chosen.mark}</span>}
         <Icon name="down" />
       </Button>
       {isOpen && (
@@ -125,10 +128,10 @@ export function ModelMenu({ hasTabs = false, groups, current, tag, label, isDisa
               {group.title && <p className={group.entries.length > 0 ? 'small' : 'small info'}><b>{group.title}</b> <span className="muted">{group.note}</span></p>}
               {group.entries.map((entry) => {
                 const i = models.indexOf(entry);
-                const { id: own, name, accuracy, tools, speed, team, load, facts = [], text } = entry;
+                const { id: own, name, accuracy, tools, speed, team, load, facts = [], text, mark } = entry;
                 return (
                   <Button type="button" tabIndex={-1} key={own} id={`${id}-${i}`} role="option" aria-selected={own === current} className={i === active ? 'active' : undefined} onPointerMove={() => setActive(i)} onClick={() => pick(entry)}>
-                    <b>{name}</b>{own === current && <span className="tag">{tag}</span>}
+                    <b>{name}</b>{mark && <span className="tag">{mark}</span>}{own === current && <span className="tag">{tag}</span>}
                     {accuracy && speed && (
                       <span className="ratings small">
                         <span className={`rating ${accuracy.tone}`}>{accuracy.text}</span>
