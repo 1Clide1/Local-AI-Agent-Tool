@@ -27,7 +27,7 @@ const contrast = (a: string, b: string) => {
   return (high + 0.05) / (low + 0.05);
 };
 
-const SCHEMES = ['blush', 'tide', 'grove', 'ember', 'dusk'] as const;
+const SCHEMES = ['blush', 'tide', 'grove', 'ember', 'pink'] as const;
 const THEMES: Record<string, Record<string, string>> = {
   dark: colors(':root'),
   light: colors(':root', "[data-theme='light']"),
