@@ -106,15 +106,18 @@ export function modelFiles(model: MediaModel): string[] {
   return (added || isNeeded ? [files[mainOf(familyOf(model))] ?? ''] : Object.values(files)).filter(Boolean).map(locate).filter((file) => existsSync(file));
 }
 
+/** Every file that a model needs to run, also those that it shares with others. */
+export const partsOf = (model: MediaModel): string[] => Object.values(filesOf(model)).filter(Boolean).map(locate);
+
 /** Command line for a model. Keeps the graphics card free for the part that is working. */
-export function modelArgs(model: MediaModel): string[] {
+export function modelArgs(model: MediaModel, isOnHardDisk = false): string[] {
   const files = Object.entries(filesOf(model)).flatMap(([option, file]) => [option, locate(file)]);
   // Keeps the parts that are not in use in RAM. All parts together do not fit on an 8 GB card.
   const memory = ['--offload-to-cpu'];
-  // This model is so large that its text reader has to stay on the disk until it is needed.
   // Its files are not quantized, so the engine does that while it loads them.
   if (familyOf(model) === 'sdxl' && !filesOf(model)['--model']?.endsWith('.gguf')) memory.push('--type', 'q8_0');
-  if (familyOf(model) === 'soundVideo') memory.push('--params-backend', 'te=disk');
+  // This model is so large that its text reader stays on the SSD until it is needed. A hard disk is too slow for that.
+  if (familyOf(model) === 'soundVideo' && !isOnHardDisk) memory.push('--params-backend', 'te=disk');
   return [...files, ...memory];
 }
 
