@@ -59,7 +59,7 @@ function skillFolders(dir: string): string[] {
   const plugin = readJson(path.join(dir, '.claude-plugin/plugin.json'));
   const skillsDir = path.join(dir, 'skills');
   return Array.isArray(plugin.skills)
-    ? plugin.skills.filter((s) => typeof s === 'string').map((s) => path.join(dir, s))
+    ? (plugin.skills as unknown[]).filter((s) => typeof s === 'string').map((s) => path.join(dir, s))
     : existsSync(skillsDir)
       ? readdirSync(skillsDir).map((s) => path.join(skillsDir, s))
       : [];
