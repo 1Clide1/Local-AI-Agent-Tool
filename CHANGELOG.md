@@ -10,6 +10,8 @@ need action from you the first one.
 
 ### Fixed
 - If you pick a model for pictures or videos in the menu, it now gets every description. Without words such as "make a picture", the app sometimes switched to a text model by itself.
+- A picture model that is a full Stable Diffusion XL checkpoint can be found and downloaded from Hugging Face, also when it is not a Diffusers pipeline or a GGUF file. If a quantized file of it exists, that one is taken.
+- A wish with sexual words goes to the picture model as the user wrote it. The small reader sometimes refused it, and the picture was then made from that refusal.
 
 ## 1.5.8 - 2026-12-30
 
