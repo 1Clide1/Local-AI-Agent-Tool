@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.6.0 - 2026-12-30
+
+### New
+- Settings has six colour schemes. Main Squeeze is the purple dark and light. Blush Letter uses the pink Color Hunt palette. Harbor Tide, Moss Grove, Copper Ember and Velvet Dusk come from popular Color Hunt palettes. Each scheme still has dark and light.
+- The side list calls chats threads, and the splash says that it is opening them.
+
 ## 1.5.9 - 2026-12-30
 
 ### Changed
