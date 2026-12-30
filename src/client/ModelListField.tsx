@@ -37,7 +37,7 @@ function Row({ model, kinds, targets, blocked, onError, onDeleted }: RowProps) {
     }).catch(onError);
   };
   const move = (place: string) => {
-    const slow = kinds[place.slice(0, 3).toUpperCase()] === 'hdd' ? `\n\n${place.slice(0, 2).toUpperCase()} is a hard disk and not an SSD. The model will load slowly there, and the parts that it reads while it works cannot run properly.` : '';
+    const slow = kinds[place.slice(0, 3).toUpperCase()] === 'hdd' ? `\n\n${place.slice(0, 2).toUpperCase()} is a hard disk and not an SSD. From there, only the graphics memory, the RAM and the processor work with the model. It loads slowly, and if all of it does not fit into the memory, it does not start.` : '';
     if (!confirm(`Move ${name} (${gb(sizeGb)}) from ${folder} to ${place}? The original is deleted once the copy has been checked.${slow}${shared}`)) return;
     setMoving(false);
     api.moveModel(id, place).then(() => setPlace(''), onError);
@@ -67,7 +67,7 @@ function Row({ model, kinds, targets, blocked, onError, onDeleted }: RowProps) {
             <Button type="button" variant="outline" className="small" onClick={() => void api.pickFolder().then((picked) => { if (picked.folder) setPlace(picked.folder); }, onError)}><Icon name="folder" /> Choose</Button>
             <Button variant="primary" className="small" disabled={!place.trim()}>Move here</Button>
           </form>
-          <p className="small muted">Models load fastest from an SSD. From a hard disk, large models start and write much more slowly.</p>
+          <p className="small muted">Models load fastest from an SSD. On a hard disk, a model only starts if all of it fits into the memory.</p>
         </div>
       )}
     </li>
@@ -96,7 +96,7 @@ export function ModelListField({ status, onError }: { status: Status; onError: (
         <span>
           Model list{' '}
           <HintBubble label="Which drive is best for models?">
-            An SSD is best, so that models run properly. Large models read a part of themselves from the drive while they work. A hard disk is too slow for that, so this part cannot run properly there. {drivesInWords(kinds)}
+            An SSD is best. From there, a model uses the graphics card first, then the RAM with the processor, and only what is left stays on the SSD. A hard disk is too slow for that, so a model there has to fit completely into the memory, or it does not start. {drivesInWords(kinds)}
           </HintBubble>
           <p className="small muted">Every model on this computer. Deleted ones go to the recycle bin if it has room.</p>
         </span>
