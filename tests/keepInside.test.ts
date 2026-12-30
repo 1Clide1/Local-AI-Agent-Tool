@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deviceName, lookOf } from '../src/client/device.js';
+import { deviceName, isInstalled, lookOf } from '../src/client/device.js';
 import { keepInside } from '../src/client/keepInside.js';
 
 test('something that is dragged never leaves the screen', () => {
@@ -20,4 +20,11 @@ test('tells Apple and Android devices and computers apart', () => {
 
 test('glass is only for Apple, Android looks like a Galaxy phone, and computers have the main look', () => {
   assert.deepEqual(['iPhone', 'iPad', 'Android phone', 'Android tablet', undefined].map(lookOf), ['glass', 'glass', 'galaxy', 'galaxy', 'neo']);
+});
+
+test('knows when it is open in its own window, so that nothing offers to install it', () => {
+  const shownAs = (mode: string) => isInstalled((query) => query === `(display-mode: ${mode})`);
+  assert.deepEqual(['standalone', 'minimal-ui', 'window-controls-overlay'].map(shownAs), [true, true, true]);
+  // A tab can also fill the whole screen, and is still a tab.
+  assert.deepEqual(['browser', 'fullscreen'].map(shownAs), [false, false]);
 });
