@@ -31,7 +31,7 @@ import { DesignField } from './DesignField.js';
 import { deviceName, isOnThisComputer } from './device.js';
 import { useRefreshRate } from './frameRate.js';
 import { SCHEMES } from './schemes.js';
-import { applyScheme, applyTerminal, applyTheme } from './theme.js';
+import { applyScheme, applyTheme } from './theme.js';
 
 const SECTIONS = [
   { id: 'general', label: 'General' },
@@ -61,7 +61,7 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
   const monitor = useRefreshRate();
   return (
     <>
-      {deviceName() === undefined && <DesignField settings={settings} save={save} />}
+      <DesignField settings={settings} save={save} />
       <label className="field">
         <span>
           Theme
@@ -79,7 +79,7 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
       <label className="field">
         <span>
           Color scheme
-          <p className="small muted">Six named palettes. Main Squeeze keeps the purple dark and light. Each one still has dark and light.</p>
+          <p className="small muted">Six named palettes. They paint every part of the app, in neobrutalism, Y2K and the terminal. Each one still has dark and light.</p>
         </span>
         <Select value={settings.colorScheme} onChange={(e) => {
           const colorScheme = e.target.value as Settings['colorScheme'];
@@ -89,18 +89,6 @@ function GeneralFields({ status, settings, save, onPlayIntro, onError }: FieldsP
           {SCHEMES.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </Select>
       </label>
-      {deviceName() !== undefined && (
-        <label className="field">
-          <span>
-            Terminal theme
-            <p className="small muted">The whole app looks like a classic terminal, with animations made of text. Goes with dark and light.</p>
-          </span>
-          <Switch checked={settings.terminalStyle} onChange={(e) => {
-            applyTerminal(e.target.checked);
-            save({ terminalStyle: e.target.checked });
-          }} />
-        </label>
-      )}
       <label className="field">
         <span>
           Cursor and trail
