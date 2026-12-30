@@ -1,13 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModelLoad } from '../../shared/analytics.js';
 import type { ModelState, Status } from '../../shared/types.js';
 import { DATA_DIR, LLAMA_PORT, MODEL_ALIAS, llamaServerPath, loadSettings } from '../config.js';
 import { withoutSecrets } from '../env.js';
-import { launchArgs } from './args.js';
+import { cacheTypeOf, launchArgs } from './args.js';
 import { correctedTemplate } from './chatTemplate.js';
 import { fillsCard, ramToLeave } from '../../shared/load.js';
 import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
@@ -47,6 +48,9 @@ const LOOKS_ROOMY = 24;
 const LEAST_BETWEEN_MS = 10 * 60_000;
 const STATE_FILE = 'last-conversation';
 const STATE_TIMEOUT_MS = 20_000;
+const CHAT_ID = /^[0-9a-f-]{36}$/;
+/** Saved chats stay until they take this much. Older ones go first. */
+const SAVED_LIMIT = 2 * 1024 ** 3;
 
 /** One llama-server process and how it ended, if it has. */
 /** The engine explains at the start where it puts the model. */
@@ -107,10 +111,27 @@ export class LlamaServer {
   private reservedGb = 0;
   /** Side questions take turns, so that none is mistaken for the open conversation. */
   private asides: Promise<unknown> = Promise.resolve();
+  /** The next start is for a message that is already waiting, so reading the instructions twice would only delay it. */
+  private skipWarmUp = false;
 
   /** `role` tells the files of a second engine apart from those of the first. */
   constructor(private readonly port = LLAMA_PORT, private readonly role = '') {
     this.url = `http://127.0.0.1:${port}`;
+  }
+
+  /** The next start is for a message that is already waiting. */
+  holdForMessage(): void {
+    if (this.state !== 'ready') this.skipWarmUp = true;
+  }
+
+  /** The waiting message never started, so the next start still prepares the instructions. */
+  clearHold(): void {
+    this.skipWarmUp = false;
+  }
+
+  /** A model that shares the RAM has one conversation at a time, so each chat is saved and restored by name. */
+  private sharesRam(): boolean {
+    return this.model !== undefined && !(this.model.fitsGpu && this.model.hasGpu);
   }
 
   /** Starts loading the model. Progress and failures are reported through `state` and `detail`. */
@@ -372,9 +393,35 @@ export class LlamaServer {
    */
   async prepare(goesOn = false): Promise<boolean> {
     const wasRestored = await this.conversation('restore');
+    const skip = this.skipWarmUp;
     // This only makes the first answer faster, so a failure is not a reason to stop.
-    if (!goesOn || !wasRestored) await this.warmUp?.().catch(() => undefined);
+    try {
+      if ((!goesOn || !wasRestored) && !skip) {
+        const warmed = await this.warmUp?.().then(() => true).catch(() => false);
+        if (warmed !== false && this.sharesRam()) await this.conversation('save', this.namedFile('instructions'));
+      }
+    } finally {
+      // A message that arrived while the instructions were read must not skip the next start as well.
+      this.skipWarmUp = false;
+    }
     return !wasRestored;
+  }
+
+  /** Puts back this chat, or the instructions every new chat starts with. A miss only means the model reads again. */
+  async openChat(chatId: string, isNew: boolean): Promise<void> {
+    if (this.state !== 'ready' || !this.sharesRam() || !CHAT_ID.test(chatId)) return;
+    const chatFile = this.namedFile(`chat-${chatId}`);
+    if (!isNew && this.savedExists(chatFile) && (await this.conversation('restore', chatFile))) return;
+    const instructions = this.namedFile('instructions');
+    if (this.savedExists(instructions)) await this.conversation('restore', instructions);
+  }
+
+  /** Keeps this chat so the next message, or a switch back to it, does not read it again. */
+  async keepChat(chatId: string): Promise<void> {
+    if (this.state !== 'ready' || !this.sharesRam() || !CHAT_ID.test(chatId)) return;
+    const name = this.namedFile(`chat-${chatId}`);
+    await this.conversation('save', name);
+    await this.trimSaved(name);
   }
 
   /** Waits until the model is loaded, brings back the last conversation, and prepares the instructions. */
@@ -412,21 +459,62 @@ export class LlamaServer {
     }
   }
 
+  /** The saved conversation belongs to one cache format. Qwen 4 now stores it in half the space. */
+  private stateFile(): string {
+    return this.namedFile(STATE_FILE);
+  }
+
+  private namedFile(base: string): string {
+    const model = this.model;
+    if (!model?.path) return base;
+    return `${base}-${cacheTypeOf(model.path, model.fitsGpu, model.hasGpu && SYSTEM !== 'mac')}`;
+  }
+
+  private savedDir(): string | undefined {
+    return this.model ? path.join(DATA_DIR, 'saved-state', this.model.id) : undefined;
+  }
+
+  private savedExists(filename: string): boolean {
+    const dir = this.savedDir();
+    return dir !== undefined && existsSync(path.join(dir, filename));
+  }
+
   /**
    * Saves the conversation in the model's memory to disk, or puts it back. Returns false if that did not work,
    * for example because nothing was saved yet. The model then reads everything again, which is only slower.
    */
-  private async conversation(action: 'save' | 'restore'): Promise<boolean> {
-    try {
-      const response = await fetch(`${this.url}/slots/0?action=${action}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
-        body: JSON.stringify({ filename: STATE_FILE }),
-        signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
-      });
-      return response.ok;
-    } catch {
-      return false;
+  private async conversation(action: 'save' | 'restore', filename = this.stateFile()): Promise<boolean> {
+    // Older saves used one name for every format. Try the matching file first, then that older one.
+    const names = action === 'restore' && filename === this.stateFile() ? [filename, STATE_FILE] : [filename];
+    const found = action === 'restore' && filename === this.stateFile() ? names.filter((name) => this.savedExists(name)) : names;
+    for (const name of found.length > 0 ? found : names) {
+      try {
+        const response = await fetch(`${this.url}/slots/0?action=${action}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+          body: JSON.stringify({ filename: name }),
+          signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
+        });
+        if (response.ok) return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** Drops the oldest saved chats once they take more than the limit. The instructions and the last conversation stay. */
+  private async trimSaved(keep?: string): Promise<void> {
+    const dir = this.savedDir();
+    if (!dir) return;
+    const names = await readdir(dir).catch(() => []);
+    const files = await Promise.all(names.map(async (name) => ({ name, info: await stat(path.join(dir, name)).catch(() => undefined) })));
+    let total = files.reduce((sum, file) => sum + (file.info?.size ?? 0), 0);
+    const chats = files.filter((file) => file.name.startsWith('chat-') && file.name !== keep && file.info).sort((a, b) => (a.info?.mtimeMs ?? 0) - (b.info?.mtimeMs ?? 0));
+    for (const file of chats) {
+      if (total <= SAVED_LIMIT) return;
+      await rm(path.join(dir, file.name), { force: true });
+      total -= file.info?.size ?? 0;
     }
   }
 
