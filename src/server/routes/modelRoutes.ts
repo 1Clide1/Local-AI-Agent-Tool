@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isInUse, type PackId } from '../../shared/types.js';
 import { MODELS_DIR } from '../config.js';
 import type { Engines } from '../engines.js';
+import { driveKinds } from '../driveKinds.js';
 import { HttpError } from '../httpError.js';
 import { downloadModel } from '../hub/downloadModel.js';
 import { downloadMediaModel, findMedia, whyNoMedia } from '../hub/findMedia.js';
@@ -54,6 +55,7 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   };
 
   /** For Settings only, because it reads the size of many files. */
+  app.get('/api/drives', async (_req, res) => void res.json(await driveKinds()));
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
   /** How each model did here, also those that are gone. */
   app.get('/api/models/statistics', async (_req, res) => {
