@@ -69,7 +69,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
     engines, shows a loading animation, and says when the model is ready.
 51. Videos are 3 to 5 seconds long. For every video the app asks whether to add sound. It can also save the same video
     with and without sound.
-52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour. Pink Hour is pink, not purple. Each scheme still has dark and light.
+52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour. Pink Hour is pink, not purple. Each scheme still has dark and light. The scheme paints every part of the app, in neobrutalism, Y2K and the terminal.
 53. If Unsloth has a quantized version of a model, that version comes first in searches, suggestions and downloads.
 54. A search asks DuckDuckGo, Wikipedia and Reddit (through DuckDuckGo) at the same time, compares the top 3 of each, and
     shows the pages it found as cards with the engine's logo. Google, Bing and Yandex do not allow
@@ -178,7 +178,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 121. Animations run at 60 pictures per second in an even rhythm, and at 30 on weak computers.
 122. Changing between Chat and Agents has one movement with eight subtle variants. The browser runs it on the graphics card, without a package.
 123. Actions are shown as a tree: what was done, and below it what came out. Sub-agents are branches of the main agent. New text fades in softly.
-124. iPhones and iPads get a glass look, an icon and start screens in Apple's format. The intro reacts to swiping.
+124. iPhones and iPads get an icon and start screens in Apple's format. The intro reacts to swiping. The look is the same as on a computer.
 125. All devices show the same chats and missions. The first look on a device goes to what is happening right now.
 126. The app funnels to its own window: a start from the terminal opens it, and a tab on this computer offers it. Files with a fingerprint in the name are kept for good.
 127. Only the computer that runs the app can start it, turn it off and change its desktop. The server enforces this. A phone only waits for the computer.
@@ -234,14 +234,14 @@ What the owner asked for, in the order it was asked. Later items override earlie
 177. The app always knows in which phase the model is: loading, answering, checking, waiting for the user, finished or stopped. Chat and Agents show it above the message box, each in its own words. The guardrails of both sections stay as they are.
 178. While reading aloud is on, phones and tablets show a small hint that silent mode can mute it. It sits on the message box, blocks nothing, can be dragged with a finger, and never comes back on this device once it was closed. The app knows whether it is an iPhone, an iPad or Android and says what to do there. Pages cannot see the switch itself.
 179. "Read aloud" sounds like a person: pauses between sentences, files, paths and signs in words, and nothing that repeats is said twice. A question interrupts it, and the answer ends the reading of the question.
-180. The look follows the device: neobrutalism on computers, glass only on detected Apple devices, and the style of a classic Galaxy phone on Android. All use the same purple colours in dark and light. The terminal theme wins over all of them, and whoever asks an Apple device for less transparency gets solid panes.
+180. The look is neobrutalism, Y2K or the terminal, on every device. The colour scheme paints every part of those looks, in dark and light.
 181. Buttons, fields, selections, tick boxes and windows are shared building blocks made with Chakra UI, in `src/client/ui`. Pages use only these.
 182. The README starts with the new features, then says how the app works, and then how to use it on a computer or a server. It has a very small section about the design, and is reworked after larger changes.
 183. The memory holds rules besides facts. Rules always apply, in Chat and for all agents, are part of the instructions of the model, and outlast long conversations. Some are only for the project in one folder. The larger the context, the more of them are read, up to about 3 percent of it. The user adds them in Settings or by saying so, sees them all and can remove each.
 184. The app reaches at least 90 of 100 in every category of Lighthouse on computers and phones, and passes the checks of axe for WCAG 2.2 AA in every look. What is not needed at once loads later, so that the page is quick on weak hardware.
 185. Phones and tablets do not offer the QR code for phones, because they are one. Windows above the page never fill the whole width, and are easy to read and to tap.
 186. Pages such as Settings open and close with a short movement, and their parts follow one after another. Buttons, fields and the message box light up under the mouse. All of it only moves what the graphics card does alone, and stops for people who prefer less motion.
-187. On computers, the user chooses the design in Settings from a menu like in a game: neobrutalism, which is the default, Y2K, soft purple or the terminal. A large preview stands in the middle, with an arrow button on each side. The buttons, the arrow keys and the dots turn it, and an arrow key presses its button on the screen. The whole app changes at once, and the choice is kept. Phones and tablets keep the look of their system.
+187. The user chooses the design in Settings from a menu like in a game: neobrutalism, which is the default, Y2K or the terminal. A large preview stands in the middle, with an arrow button on each side. The buttons, the arrow keys and the dots turn it, and an arrow key presses its button on the screen. The whole app changes at once, and the choice is kept, on computers and on phones.
 188. The menu of the Chat has the models for text first, and then those for pictures and for videos. A picture or video model that the user picks takes every message as a wish for it, unless the message plainly wants words. Text stays the main thing of the Chat.
 189. Every model for text shows how accurate it is, in words and with a colour: green from 95 percent, yellow from 80, red below, and grey with fewer than 8 jobs. The numbers come from the same small jobs for every model, checked by a script and not by a model, and from goals on this computer. The app never claims more than it has tested.
 190. Agents only use models that can use tools and read skills. Other models say in the menu that they only talk.
