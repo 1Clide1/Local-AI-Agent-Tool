@@ -144,6 +144,8 @@ export class Engines {
     references: Buffer[] = [],
     /** Another size than the one in the settings. */
     size?: [width: number, height: number],
+    /** How much a picture may change from the one it starts with. */
+    strength?: number,
   ): Promise<Buffer> {
     if (!this.isLoaded(model)) {
       onProgress({ text: `Turning off ${this.status().id ?? 'the current model'} and loading ${nameOf(model)}` });
@@ -156,7 +158,7 @@ export class Engines {
       if (!this.isLoaded(model)) throw new Error(`${nameOf(model)} could not start: ${this.media.detail ?? 'it was stopped'}`);
     }
     onReady();
-    return this.media.create(prompt, size ? { ...this.mediaSettings, image: { ...this.mediaSettings.image, size } } : this.mediaSettings, onProgress, signal, references);
+    return this.media.create(prompt, size ? { ...this.mediaSettings, image: { ...this.mediaSettings.image, size } } : this.mediaSettings, onProgress, signal, references, strength);
   }
 
   private get mediaSettings(): MediaSettings {
