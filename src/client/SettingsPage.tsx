@@ -252,6 +252,13 @@ function ChatFields({ status, settings, save, onError }: FieldsProps) {
       </label>
       <label className="field">
         <span>
+          Continue from the last picture
+          <p className="small muted">The next picture in a chat starts from the one before, so the same person or scene can stay. This works with every picture model. Off makes each picture from your words alone.</p>
+        </span>
+        <Switch checked={settings.pictures.continueFromLast} onChange={(e) => save({ pictures: { ...settings.pictures, continueFromLast: e.target.checked } })} />
+      </label>
+      <label className="field">
+        <span>
           Blur 18+ and suggestive pictures
           <p className="small muted">Hides such pictures and videos until you click on them. {settings.blurMature === 'ask' ? 'The app asks once, the first time it matters.' : 'Content with minors or real people is never made, whatever you choose.'}</p>
         </span>
