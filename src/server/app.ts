@@ -126,7 +126,7 @@ const settingsSchema = z.object({
   contexts: z.record(z.string(), z.number().min(CONTEXT.min).max(CONTEXT.max).multipleOf(CONTEXT.step)),
   lastModel: z.string().optional(),
   theme: z.enum(['dark', 'light']),
-  colorScheme: z.enum(['squeeze', 'blush', 'tide', 'grove', 'ember', 'dusk']),
+  colorScheme: z.enum(['squeeze', 'blush', 'tide', 'grove', 'ember', 'pink']),
   terminalStyle: z.boolean(),
   design: z.enum(['neo', 'y2k', 'classic']),
   desktopAsked: z.boolean(),
