@@ -74,7 +74,7 @@ const CHOICES: MediaChoice[] = [
 /** What the user can choose in the chat. Nothing on a weak computer, so everything that needs these models is blocked there. */
 export const mediaChoices = (): MediaChoice[] => (isLowSpec(loadSettings()) ? [] : [
   ...CHOICES,
-  ...addedModels().map(({ id, name, recipe, repo }): MediaChoice => ({ id, name, kind: kindOf(RECIPES[recipe].family), detail: `${RECIPES[recipe].detail} From ${repo}.` })),
+  ...addedModels().map(({ id, name, recipe, repo }): MediaChoice => ({ id, name, kind: kindOf(RECIPES[recipe].family), detail: `${RECIPES[recipe].detail} From ${repo}.`, ...(isMature(id) ? { isMature: true } : {}) })),
 ]).filter(({ id }) => isModelInstalled(id));
 /** Whether a model was made for sexual content. */
 export const isMature = (model: MediaModel): boolean => {
@@ -155,17 +155,26 @@ const PONY_WORDS = 'score_9, score_8_up, score_7_up';
 /** Models of this type show skin without being asked. Whoever did not ask for it does not get it. */
 const KEEPS_CLEAN = { words: 'rating_safe', without: 'rating_explicit, rating_questionable, nsfw, nude, underwear, cleavage, bare skin, suggestive pose' };
 const POOR = 'score_4, score_5, score_6, lowres, blurry, watermark, signature, deformed';
+/** Words that ask for a man or for male anatomy. Without them, a sexual picture of a woman often grows a penis that nobody asked for. */
+const ASKED_MALE = /\b(penis(?:es)?|cocks?|dicks?|phallus|men|man|males?|boys?|1boy|hetero|couple|boyfriend|husband)\b/i;
+const NO_MALE = 'penis, penis in foreground, extra penis, 1boy, male, man';
+const ASKED_NUDE = /\b(nude|naked|fully nude|no clothes|undressed)\b/i;
+const NO_CLOTHES = 'clothes, clothing, shirt, dress, pants, underwear, panties, thong, bikini, bra';
+/** The words that keep a picture free of what the wish did not ask for. */
+export function sdxlNegative(prompt: string, isPlain: boolean): string {
+  return [isPlain ? KEEPS_CLEAN.without : '', POOR, ASKED_MALE.test(prompt) ? '' : NO_MALE, ASKED_NUDE.test(prompt) ? NO_CLOTHES : ''].filter(Boolean).join(', ');
+}
 /** How much a picture may change from the one it starts with, from 0 to 1. */
 const KEEPS_COMPOSITION = 0.65;
 
 /** The request for one picture or video. All models are distilled, so their steps and guidance are fixed. */
-export function mediaRequest(model: MediaModel, prompt: string, settings: MediaSettings, references: Buffer[] = []): Record<string, unknown> {
+export function mediaRequest(model: MediaModel, prompt: string, settings: MediaSettings, references: Buffer[] = [], strength = KEEPS_COMPOSITION): Record<string, unknown> {
   const added = addedOf(model);
   const recipe = added && RECIPES[added.recipe];
   const [first] = references;
   // The first picture is where it starts: a picture keeps its composition and colours, and a video begins with it.
   const start = first ? { init_image: first.toString('base64') } : {};
-  const startPicture = first ? { ...start, strength: KEEPS_COMPOSITION } : {};
+  const startPicture = first ? { ...start, strength } : {};
   const family = familyOf(model);
   const guidance = { txt_cfg: recipe?.guidance ?? 1 };
   if (family === 'image') {
@@ -177,7 +186,7 @@ export function mediaRequest(model: MediaModel, prompt: string, settings: MediaS
     const isPony = /pony/i.test(added?.name ?? '');
     const isPlain = judgePrompt(prompt).kind !== 'mature';
     const words = [...(isPony ? [PONY_WORDS] : []), ...(isPlain && isPony ? [KEEPS_CLEAN.words] : []), prompt].join(', ');
-    return { prompt: words, negative_prompt: isPlain ? `${KEEPS_CLEAN.without}, ${POOR}` : POOR, ...startPicture, width, height, seed: -1, sample_params: { sample_method: 'dpm++2m', scheduler: 'karras', sample_steps: RECIPES.sdxl.steps, guidance }, vae_tiling_params: { enabled: true, tile_size_w: 512, tile_size_h: 512 }, output_format: 'png' };
+    return { prompt: words, negative_prompt: sdxlNegative(prompt, isPlain), ...startPicture, width, height, seed: -1, sample_params: { sample_method: 'dpm++2m', scheduler: 'karras', sample_steps: RECIPES.sdxl.steps, guidance }, vae_tiling_params: { enabled: true, tile_size_w: 512, tile_size_h: 512 }, output_format: 'png' };
   }
   if (family === 'reference') {
     const [width, height] = settings.image.size ?? IMAGE_SIZES[settings.image.shape];
