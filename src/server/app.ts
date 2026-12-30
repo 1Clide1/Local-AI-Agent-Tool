@@ -245,8 +245,10 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     },
     onMoved: async (chat, text) => {
       if (chat.mission) chat.mission.proof = await proofOf(chat.folder);
-      await chats.save(chat);
-      line.addFirst(chat.id, text);
+      if (!chat.mission?.isTest) {
+        await chats.save(chat);
+        line.addFirst(chat.id, text);
+      }
       return true;
     },
     onStuck: async (chat) => {
