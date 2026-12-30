@@ -1,6 +1,10 @@
 # Local AI Agent
 
-## New in version 1.10.0
+## New in version 1.10.1
+
+- A model test that was interrupted does not start again by itself.
+
+## Earlier, in version 1.10.0
 
 - **Analytics PDF:** Settings > Analytics has **Download PDF**. The file shows bars for the numbers, including the long coding session.
 - **Long coding session:** the job names the files. A model that can lead sub-agents gives the rules, the server and the page to different sub-agents at the same time.
