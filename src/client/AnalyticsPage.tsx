@@ -179,7 +179,7 @@ export function AnalyticsPage({ status, onError }: { status: Status; onError: (e
       </section>
       <section>
         <h3>Long coding session</h3>
-        <p className="small muted">Every model that can lead agents builds the same Pac-Man web app in TypeScript, with Three.js, a server and unit tests. A program checks what came out. The app cannot send email, so the PDF is for download.</p>
+        <p className="small muted">Every downloaded chat model builds the same Pac-Man web app in TypeScript, with Three.js, a server and unit tests. A program checks what came out. The app cannot send email, so the PDF is for download.</p>
         {report.longCoding.length === 0 ? <p className="notice">No model has finished this long coding session yet.</p> : (
           <table className="small">
             <thead><tr><th>Model</th><th>Result</th><th>Time</th><th>When</th></tr></thead>
