@@ -1,6 +1,10 @@
 # Local AI Agent
 
-## New in version 1.8.0
+## New in version 1.8.1
+
+- **Low-spec mode hides what cannot run:** models that are too large stay out of the menus if a smaller one is installed. Pictures, videos, looking at photos, and their settings are not shown. The page and the model also do less work.
+
+## Earlier, in version 1.8.0
 
 - **Cursors of each look:** neobrutalism has a hard square pointer and a trail of blocks. Y2K has a shiny pointer and a trail of stars. The terminal keeps its pixel pointer and signs. Every colour scheme paints those cursors and trails.
 - **Three looks and six colour schemes:** neobrutalism, Y2K or the terminal, on every device. Main Squeeze, Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour paint every part of those looks, in dark and light.
@@ -424,13 +428,14 @@ or paste a name or link. You can also ask in Chat or Agents: "Find me a small mo
 
 Turns itself on for computers with less than 12 GB of RAM and no graphics card of their own, such as a Ryzen laptop with 7 GB. Settings can change it.
 
-- **Small models only,** with about 2 billion parameters. Larger ones answer too slowly there.
+- **Small models only,** with about 2 billion parameters. Larger ones answer too slowly there, and they stay out of the menus if a smaller one is installed.
 - **Fewer tools at once.** The basic ones and the two you use most are ready, and the others share one short entry. The model reads
   less than half as much at the first start, and later starts skip that.
 - **Shorter results** from the web, and files without line numbers, because small models mistake those for text.
 - **Lighter animations** that pause while the model works.
-- Pictures and videos are off, because they need an NVIDIA card.
+- Pictures, videos and looking at photos are off, because they need an NVIDIA card. Those models and settings are not shown.
 - **Agents:** the main agent works alone, without sub-agents and browser. Short goals in small folders work best. Whatever a computer is too weak for is blocked and not shown. If you ask for it, the app says what your computer has and what is recommended.
+- The page asks the app less often, draws answers less often, and the model keeps a smaller prompt cache.
 
 Small models answer simple questions and do short file tasks, but they make more mistakes and get lost in large projects. You can add any other `.gguf` chat model. Versions by Unsloth come first in suggestions.
 The agent itself is the Claude Agent SDK, pointed at the model on your PC. It needs no Anthropic account or key.
