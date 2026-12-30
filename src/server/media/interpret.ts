@@ -195,10 +195,6 @@ export function readerModel(): Model | undefined {
 /** What kind of picture the bytes are. */
 const typeOf = (picture: Buffer): string => (picture[0] === 0xff ? 'image/jpeg' : picture.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : 'image/png');
 
-/** The model that looks at pictures: the quick one if it can see, or else the smallest that can. */
-export const eyesOf = (models: Model[]): Model | undefined =>
-  models.filter((m) => m.vision).sort((a, b) => Number(/Qwen3\.5-4B/i.test(b.id)) - Number(/Qwen3\.5-4B/i.test(a.id)) || a.sizeGb - b.sizeGb)[0];
-
 type Engine = Pick<LlamaServer, 'state' | 'detail' | 'url' | 'apiKey' | 'start' | 'stop'>;
 
 /**
