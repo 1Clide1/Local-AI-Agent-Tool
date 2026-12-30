@@ -96,7 +96,7 @@ const DEFAULTS: Settings = {
   wifi: false,
   phoneAsked: false,
   blurMature: 'ask',
-  pictures: { interpret: true, askReference: false, askModels: true },
+  pictures: { interpret: true, askReference: false, askModels: true, continueFromLast: true },
   media: DEFAULT_MEDIA,
   contexts: {},
   recentModels: [],
