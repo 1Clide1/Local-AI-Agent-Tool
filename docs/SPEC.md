@@ -397,3 +397,5 @@ What the owner asked for, in the order it was asked. Later items override earlie
 340. Closing the app window does not stop a model test, or the long coding session while every model is still waiting its turn.
 341. In a test, an agent that asks for the user is sent back to work. It may install packages in the folder of the test. The files of a long coding session stay so that the result can be checked.
 342. A long coding session is right only when the project has TypeScript, Three.js, a server that listens, unit tests that actually run, and those tests pass. In a test, go_to_folder cannot leave the folder of the test.
+343. The analytics PDF and the long coding PDF show bars, so the numbers can be compared by eye.
+344. The long coding session names the files of the Pac-Man app. When the model can lead sub-agents, the rules, the server and the page go to different sub-agents at the same time.
