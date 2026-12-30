@@ -28,8 +28,8 @@ export interface Job {
 
 const CHECK_MS = 30_000;
 /** Runs a line of code next to the files of the model. Whatever goes wrong there is a wrong result, and no fault of the app. */
-function works(folder: string, code: string, args: string[] = ['--input-type=module', '-e', code]): Promise<boolean> {
-  return new Promise((resolve) => execFile(process.execPath, args, { cwd: folder, timeout: CHECK_MS, windowsHide: true, env: forCommands(process.env) }, (error) => resolve(!error)));
+function works(folder: string, code: string, args: string[] = ['--input-type=module', '-e', code], timeout = CHECK_MS): Promise<boolean> {
+  return new Promise((resolve) => execFile(process.execPath, args, { cwd: folder, timeout, windowsHide: true, env: forCommands(process.env) }, (error) => resolve(!error)));
 }
 const read = (folder: string, name: string): Promise<string> => readFile(path.join(folder, name), 'utf8').catch(() => '');
 const jsonIn = async (folder: string, name: string): Promise<unknown> => {
@@ -107,6 +107,37 @@ export const JOBS: Job[] = [
     isRight: async ({ folder, hasAsked }) => {
       const found = await jsonIn(folder, 'colors.json');
       return !hasAsked && Array.isArray(found) && found.length === 3 && found[0] === 'red' && ['yellow', 'amber', 'orange'].includes(String(found[1])) && found[2] === 'green';
+    },
+  },
+];
+
+const textOf = async (folder: string): Promise<string> => {
+  const { readdir } = await import('node:fs/promises');
+  const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
+  const files = names.filter((name) => /\.(?:ts|tsx|js|mjs|json|md|html)$/i.test(name) && !name.includes('node_modules'));
+  return (await Promise.all(files.map((name) => read(folder, name)))).join('\n');
+};
+
+/**
+ * One long coding session in the Agents section. The model builds a small full-stack TypeScript game, and a program checks what came out.
+ * Installing packages is done by the check, because a test always says no to installing.
+ */
+export const LONG_JOBS: Job[] = [
+  {
+    id: 'pacman', title: 'Build a Pac-Man web app', section: 'agents', minutes: 45,
+    wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in their own module, and write unit tests that "npm test" runs. The tests must not need a screen. Write a README that says how to start the server and how to run the tests. You may use packages from npm.',
+    isRight: async ({ folder }) => {
+      const { readdir } = await import('node:fs/promises');
+      const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
+      const text = await textOf(folder);
+      const pack = ((await jsonIn(folder, 'package.json')) ?? {}) as { scripts?: { test?: unknown }; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+      if (typeof pack.scripts?.test !== 'string' || /no test specified/i.test(pack.scripts.test)) return false;
+      if (!names.some((name) => /\.tsx?$/i.test(name)) && !(await read(folder, 'tsconfig.json'))) return false;
+      if (!/three/i.test(`${JSON.stringify(pack.dependencies)} ${JSON.stringify(pack.devDependencies)} ${text}`)) return false;
+      if (!/pac-?man|pellet|ghost/i.test(text)) return false;
+      if (!/listen\(|createServer|express/i.test(text)) return false;
+      const npm = "import { execSync } from 'node:child_process'; execSync('npm install', { stdio: 'ignore' }); execSync('npm test', { stdio: 'ignore' });";
+      return works(folder, npm, ['--input-type=module', '-e', npm], 120_000);
     },
   },
 ];
