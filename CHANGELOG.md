@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.9.3 - 2026-12-30
+
+### Fixed
+- A long coding session only counts as right when the project has a server, real unit tests that run, and passing tests. A test agent cannot leave the folder of the test.
+
 ## 1.9.2 - 2026-12-30
 
 ### Changed
