@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.4 - 2026-12-29
+
+### Fixed
+- Settings no longer offers to install the app if it is already open in its own window.
+
 ## 1.5.3 - 2026-12-29
 
 ### Changed
