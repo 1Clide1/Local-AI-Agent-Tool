@@ -30,6 +30,8 @@ export interface MediaChoice {
   name: string;
   /** What it is good for, and how long it takes. */
   detail: string;
+  /** Made for sexual content, so the menu can mark it. */
+  isMature?: boolean;
 }
 
 /** Files that can help to make a picture or video. */
