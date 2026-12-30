@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.9 - 2026-12-30
+
+### Changed
+- "Text", "Pictures" and "Videos" in the menu of the models are much larger.
+
+### Fixed
+- If you pick a model for pictures or videos in the menu, it now gets every description. Without words such as "make a picture", the app sometimes switched to a text model by itself.
+
 ## 1.5.8 - 2026-12-30
 
 ### Changed
