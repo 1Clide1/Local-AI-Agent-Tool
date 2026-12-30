@@ -1,6 +1,12 @@
 # Local AI Agent
 
-## New in version 1.5.0
+## New in version 1.8.0
+
+- **Cursors of each look:** neobrutalism has a hard square pointer and a trail of blocks. Y2K has a shiny pointer and a trail of stars. The terminal keeps its pixel pointer and signs. Every colour scheme paints those cursors and trails.
+- **Three looks and six colour schemes:** neobrutalism, Y2K or the terminal, on every device. Main Squeeze, Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour paint every part of those looks, in dark and light.
+- **Threads:** the side list calls chats threads. **New thread** starts one, and the splash says that it is opening them.
+
+## Earlier, in version 1.5.0
 
 - **Agents that prove their work:** projects get unit tests, and the app itself opens the finished page, runs the tests, tries the dark mode and a fresh installation. You see the proof for every part of your goal.
 - **Help when a model gets stuck:** after many failed attempts, it starts that part new, and then another of your models takes over.
@@ -25,7 +31,7 @@
 - **Skills, memory and speed:** both sections share skills from GitHub, notes about your projects and rules that you set, and show the tokens per second.
 - **On your phone:** after your first request, the app offers a QR code. Scan it and you are in, with or without a password.
 - **A greeting that knows the sky:** snow to play with on holidays, and the weather outside, if you like.
-- **Three looks:** bold neobrutalism, Y2K or the terminal, on every device. Six colour schemes paint every part of those looks.
+- **Three looks:** bold neobrutalism, Y2K or the terminal, on every device. Six colour schemes paint every part of those looks, including the cursor and the trail.
 
 [Everything that changed](CHANGELOG.md)
 
@@ -110,7 +116,7 @@ chat with Qwen 4 alone about 33 GB. **Settings → Features on this computer** a
 
 ### 3. Ask something
 
-Wait until the dot at the top is green. Large models take about 40 seconds. Then type, and press Enter. For example:
+Wait until the dot at the top is green. Large models take about 40 seconds. Click **New thread** for a new conversation. Then type, and press Enter. For example:
 
 - *"Build a page that shows the sales in sales.csv as a table."* The app starts in your Documents folder. Click **Choose folder** first, so that the model works in the right place.
 - *"What is on this page? https://…"*
@@ -297,11 +303,16 @@ message box shows what comes next, and each message can be removed. **Stop** pau
 
 A stopped answer is not lost: **Continue** in the message box goes on where it ended. This also works after an error, after you closed the app, and after a crash.
 
-### Terminal style
+### Looks, colours and the cursor
 
 ![The start screen in terminal style](docs/media/terminal.webp)
 
-Choose **Terminal** under **Settings > General > Design**. The whole app then looks like a classic terminal, with animations made of text, in the colour scheme you picked.
+1. Open **Settings > General > Design**. Click the arrows, or use the arrow keys, to choose **Neobrutalism**, **Y2K** or **Terminal**. The app changes at once.
+2. Choose **Theme**: dark or light.
+3. Choose **Color scheme**: Main Squeeze, Blush Letter, Harbor Tide, Moss Grove, Copper Ember or Pink Hour. The scheme paints the page, the buttons, the cursor and the trail.
+4. Leave **Cursor and trail** on if you want the pointer of that look. It rests while the mouse does.
+
+Neobrutalism uses a hard pointer and a trail of blocks. Y2K uses a shiny pointer and a trail of stars. Terminal uses a pixel pointer and a trail of signs.
 
 ### An app of its own
 
@@ -350,7 +361,7 @@ Choose **Terminal** under **Settings > General > Design**. The whole app then lo
 
 ## Style and design
 
-Every device uses the same three looks, in dark and light. **Settings > General > Design** has neobrutalism, Y2K and the terminal. **Settings > General > Color scheme** paints every part of those looks.
+Every device uses the same three looks, in dark and light. **Settings > General > Design** has neobrutalism, Y2K and the terminal. **Settings > General > Color scheme** paints every part of those looks, including the cursor and the trail.
 
 In the design menu, click the arrows or use the arrow keys, and the app changes at once. Buttons and fields are built with [Chakra UI](https://chakra-ui.com) (MIT licence), so they look the same on every page. The icons are [Heroicons](https://heroicons.com) (MIT licence) on computers and Google's [Material Symbols](https://fonts.google.com/icons) (Apache licence) on phones.
 
