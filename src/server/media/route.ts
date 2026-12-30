@@ -34,6 +34,20 @@ function whatCameBefore(chat: Chat): { before: 'nothing' | 'text' | 'picture' | 
   return { before: 'picture', ...(existsSync(file) ? { picture: file } : {}) };
 }
 
+/** The latest picture that this chat made, if the file is still there. */
+export function lastPictureOf(chat: Chat): string | undefined {
+  return lastMadeOf(chat)?.picture;
+}
+
+/** The latest picture of this chat, with the words that made it. */
+export function lastMadeOf(chat: Chat): { picture: string; prompt: string } | undefined {
+  const last = chat.messages.findLast((m) => m.role === 'assistant' && m.parts.some((p) => p.type === 'media' || p.type === 'text'));
+  const part = last?.parts.findLast((p) => p.type === 'media' || p.type === 'text');
+  if (part?.type !== 'media' || part.kind !== 'image') return undefined;
+  const picture = path.join(PREVIEWS_DIR, chat.id, path.basename(part.name));
+  return existsSync(picture) ? { picture, prompt: part.prompt } : undefined;
+}
+
 interface Options {
   text: string;
   chat: Chat;
