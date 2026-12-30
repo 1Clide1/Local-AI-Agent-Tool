@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Run } from '../src/server/agent/run.js';
 import { PREVIEWS_DIR, UPLOADS_DIR } from '../src/server/config.js';
-import { createMedia, type Assistant } from '../src/server/media/createMedia.js';
+import { createMedia, leftOut, type Assistant } from '../src/server/media/createMedia.js';
 import { Interpreter, planOf } from '../src/server/media/interpret.js';
 import { judgePrompt } from '../src/server/media/mature.js';
 import { isModelInstalled } from '../src/server/media/mediaModels.js';
@@ -40,7 +40,7 @@ function reader(): Interpreter {
   return new Interpreter(engine, () => MODEL);
 }
 
-async function order(prompt: string, assistant: Assistant, reply: (title: string, options: string[]) => string[], works = false) {
+async function order(prompt: string, assistant: Assistant, reply: (title: string, options: string[]) => string[], works = false, kind: 'image' | 'video' = 'image') {
   const made: string[] = [];
   const asked: string[] = [];
   const run = new Run((event: RunEvent) => {
@@ -50,7 +50,7 @@ async function order(prompt: string, assistant: Assistant, reply: (title: string
   });
   let references = 0;
   const engines = { isLoaded: () => true, create: async (...[, model, text, , , , pictures = []]: Parameters<Parameters<typeof createMedia>[0]['create']>) => { made.push(`${model}: ${text}`); references = pictures.length; if (!works) throw new Error('pretend engine'); return Buffer.from('a picture'); } };
-  await createMedia(engines, { kind: 'image', prompt }, 'interpret-test', run, { saved: 'off', save: () => undefined }, assistant).catch(() => undefined);
+  await createMedia(engines, { kind, prompt }, 'interpret-test', run, { saved: 'off', save: () => undefined }, assistant).catch(() => undefined);
   return { made, asked, references };
 }
 
@@ -134,6 +134,22 @@ test('asks which models make a picture, before the description is read', async (
   const mixed = await order('a crane in the snow', { models: PICTURE_MODELS }, pick(['hub:pony.gguf', 'image']), true);
   await rm(path.join(PREVIEWS_DIR, 'interpret-test'), { recursive: true, force: true });
   assert.equal(mixed.made.length, 2);
+});
+
+test('every video model can be chosen, also those that the user added', async () => {
+  const films = [{ id: 'soundVideo' as const, name: 'Wan', detail: '', isMature: false }, { id: 'silentVideo' as const, name: 'Adult', detail: '', isMature: true }];
+  let choices: string[] = [];
+  const { asked, made } = await order('waves on a beach', { films }, (_title, options) => { choices = options; return ['soundVideo']; }, false, 'video');
+  assert.equal(asked[0], 'Which model should make this video?');
+  assert.ok(['soundVideo', 'silentVideo', 'cancel'].every((id) => choices.includes(id)));
+  assert.match(made[0] ?? '', /^soundVideo: /);
+  assert.deepEqual((await order('waves on a beach', { films }, () => ['cancel'], false, 'video')).made, []);
+});
+
+test('the question says why a model is missing next to a photo', () => {
+  assert.equal(leftOut(PICTURE_MODELS, 0), '');
+  assert.match(leftOut(PICTURE_MODELS, 1), /Not offered here: Pony\. It was made for 18\+ pictures, and such a model never gets a photo/);
+  assert.equal(leftOut(PICTURE_MODELS.slice(0, 2), 1), '');
 });
 
 test('with one picture model, or without the setting, nothing is asked', async () => {
