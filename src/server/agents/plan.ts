@@ -42,6 +42,15 @@ export function withoutMedia(parts: Part[]): Part[] {
   return rest.length > 1 ? rest : [];
 }
 
+/** The long coding session always splits the same way, so a model does not have to invent the plan. */
+export const PACMAN_PARTS: Part[] = [
+  { title: 'Game rules', files: ['src/game.ts', 'src/game.test.ts'], task: 'Write the Pac-Man rules in src/game.ts: moving, eating a pellet, meeting a ghost. Write unit tests in src/game.test.ts that npm test can run without a screen. Export the functions the page and the tests need.' },
+  { title: 'High score server', files: ['src/server.ts', 'package.json', 'tsconfig.json'], task: 'Write a TypeScript server in src/server.ts that listens and keeps the high scores. Fill package.json so npm test runs the unit tests and the server can start. Use TypeScript.' },
+  { title: 'Three.js page', files: ['src/client.ts', 'public/index.html', 'public/style.css', 'README.md'], task: 'Draw the Pac-Man game with Three.js in src/client.ts. The page is public/index.html. Write README.md with how to start the server and how to run the tests.' },
+];
+
+export const isPacmanGoal = (goal: string): boolean => /Pac-Man clone/i.test(goal);
+
 /** Splits a goal for sub-agents. Small models forget to do this by themselves. Empty if one agent should do it alone. */
 export async function planParts(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal: string, folder: string, names: string[], signal: AbortSignal): Promise<Part[]> {
   const response = await fetch(`${llama.url}/v1/chat/completions`, {
