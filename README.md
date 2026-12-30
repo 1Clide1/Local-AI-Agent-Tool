@@ -25,7 +25,7 @@
 - **Skills, memory and speed:** both sections share skills from GitHub, notes about your projects and rules that you set, and show the tokens per second.
 - **On your phone:** after your first request, the app offers a QR code. Scan it and you are in, with or without a password.
 - **A greeting that knows the sky:** snow to play with on holidays, and the weather outside, if you like.
-- **A look for every device:** bold neobrutalism or Y2K on computers, as you like, glass on an iPhone or iPad, and the style of a Galaxy phone on Android.
+- **Three looks:** bold neobrutalism, Y2K or the terminal, on every device. Six colour schemes paint every part of those looks.
 
 [Everything that changed](CHANGELOG.md)
 
@@ -301,7 +301,7 @@ A stopped answer is not lost: **Continue** in the message box goes on where it e
 
 ![The start screen in terminal style](docs/media/terminal.webp)
 
-On a computer, choose **Terminal** under **Settings > General > Design**. On a phone, turn on the **Terminal theme**. The whole app then looks like a classic terminal, with animations made of text.
+Choose **Terminal** under **Settings > General > Design**. The whole app then looks like a classic terminal, with animations made of text, in the colour scheme you picked.
 
 ### An app of its own
 
@@ -350,13 +350,7 @@ On a computer, choose **Terminal** under **Settings > General > Design**. On a p
 
 ## Style and design
 
-Every device gets a look that feels at home there, in dark and light:
-
-| Device | Look |
-| --- | --- |
-| Computer | Neobrutalism: thick edges, hard shadows, flat colours. **Settings > General > Design** also has Y2K, soft purple and the terminal |
-| iPhone and iPad | Glass: see-through panes and round shapes |
-| Android | Like a classic Galaxy phone: solid surfaces and large round cards |
+Every device uses the same three looks, in dark and light. **Settings > General > Design** has neobrutalism, Y2K and the terminal. **Settings > General > Color scheme** paints every part of those looks.
 
 In the design menu, click the arrows or use the arrow keys, and the app changes at once. Buttons and fields are built with [Chakra UI](https://chakra-ui.com) (MIT licence), so they look the same on every page. The icons are [Heroicons](https://heroicons.com) (MIT licence) on computers and Google's [Material Symbols](https://fonts.google.com/icons) (Apache licence) on phones.
 
