@@ -377,3 +377,6 @@ What the owner asked for, in the order it was asked. Later items override earlie
 320. When the app opens a finished page itself, it also clicks the button for the light and dark mode and looks whether any color changes, and it notices falling entries where the goal only wants rising ones.
 321. In the chat, the model only looks at its work a second time if it changed a program, ran a command or searched through a lot, and never after a no. Small answers are done as soon as they are written.
 322. If a photo or video comes with a message in the chat and the model cannot see, another downloaded model that can takes its place for a moment and describes it. If there is none, the user hears which one could. A model without eyes never opens a picture file.
+323. Photo mode starts with its name and the sound of a shutter, without a flash over the page. It shows only when the user picked a model for pictures, not when a text model has a picture made in between. The sound follows the switch for sounds.
+324. Every installed model for pictures and videos can be picked in the menu of the chat. On every device, an open menu is solid and in front of everything else.
+325. The app works out short numbers such as 10k or $2.5m and tells the model their full value. What only looks like one, such as a 4K screen, a 10K run, 5 m of cable or a 7B model, stays as it is.
