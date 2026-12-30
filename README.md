@@ -1,6 +1,10 @@
 # Local AI Agent
 
-## New in version 1.9.2
+## New in version 1.9.3
+
+- **Long coding session:** a result is right only with a server and unit tests that run and pass. A test agent stays in the folder of the test.
+
+## Earlier, in version 1.9.2
 
 - **Long coding session:** every downloaded chat model is tested. In a test, agents may install packages and go on when they ask for the user.
 
