@@ -28,6 +28,7 @@ export function Splash({ isSetUp, isReplay = false }: { isSetUp?: boolean; isRep
       <Suspense fallback={null}>
         <SplashScene onProblem={finish} />
       </Suspense>
+      <p className="splash-line">Opening your threads</p>
     </div>
   );
 }
