@@ -8,9 +8,14 @@ need action from you the first one.
 ### Changed
 - "Text", "Pictures" and "Videos" in the menu of the models are much larger.
 - The next picture in a chat starts from the one before, on every picture model. Settings can turn that off.
+- When Qwen 4 shares the RAM, each chat is saved and restored by name, so switching chats does not read the whole conversation again.
+- Snow on the start screen breaks into little pieces when it comes close to a model card, and those pieces fade and leave the screen.
 
 ### Fixed
 - If you pick a model for pictures or videos in the menu, it now gets every description. Without words such as "make a picture", the app sometimes switched to a text model by itself.
+- The last conversation of Qwen 4 comes back after a restart when the save matches the way the conversation is stored now. An older save is tried only if that file is still there.
+- A new chat can reuse the instructions that were prepared at the start, because lean mode keeps the restore point those instructions leave behind.
+- The list of models does not read every model file again every few seconds.
 - A picture model that is a full Stable Diffusion XL checkpoint can be found and downloaded from Hugging Face, also when it is not a Diffusers pipeline or a GGUF file. If a quantized file of it exists, that one is taken.
 
 ## 1.5.8 - 2026-12-30
