@@ -6,7 +6,7 @@ import { isLowSpec } from '../../shared/lowSpec.js';
 import type { Run } from '../agent/run.js';
 import { PREVIEWS_DIR, loadSettings } from '../config.js';
 import type { Engines } from '../engines.js';
-import type { Interpreter } from './interpret.js';
+import type { Interpreter, Route } from './interpret.js';
 import { familyOf, isInstalled, kindOf } from './mediaModels.js';
 
 export interface Decision {
@@ -57,6 +57,13 @@ export function kindInWords(text: string): MediaKind | undefined {
   return video === picture ? undefined : video ? 'video' : 'image';
 }
 
+const WANTS_WORDS = /^\s*(?:please\s+)?(?:what|why|how|who|when|where|which|explain|summari[sz]e|translate|tell me|write|(?:can|could) you (?:explain|tell|write|translate))\b/i;
+/**
+ * What a message gets when the small reader has read it. A model that the user picked in the menu keeps every message, except a plain
+ * question or a wish for words. The reader took a description without "make a picture" for a wish for a text, and the app left the picked model.
+ */
+export const settle = (picked: MediaKind | undefined, read: Route['kind'], text: string): MediaKind | Route['kind'] => (picked && !(read === 'text' && WANTS_WORDS.test(text)) ? picked : read);
+
 /**
  * Decides whether a message gets a text, a picture or a video. A running chat model decides that itself, because it knows the
  * conversation. Otherwise the small reader does, before anything large is loaded. Undefined if the user cancelled.
@@ -76,7 +83,8 @@ export async function decideKind({ text, chat, attachments, run, engines, interp
   let decision: Decision | undefined;
   try {
     const { kind, changesLast } = await interpreter.route(text + files, before, run.abort.signal);
-    const wanted = own && kind !== 'text' ? own : kind === 'unclear' ? await askForKind(run, text) : kind;
+    const settled = settle(own, kind, text);
+    const wanted = settled === 'unclear' ? await askForKind(run, text) : settled;
     if (wanted === undefined) decision = undefined;
     else if (wanted === 'text') decision = { kind: 'chat' };
     else {
