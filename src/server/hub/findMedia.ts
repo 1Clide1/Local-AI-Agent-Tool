@@ -11,7 +11,7 @@ import { SYSTEM } from '../platform.js';
 import { PACKS, type ModelFile } from '../setup/packs.js';
 import { install } from '../setup/setup.js';
 import { correctWords } from './closeWords.js';
-import { listMediaFiles, lookUpFile, pageOf, preferredFirst, searchModels, type HubFile, type HubModel } from './huggingFace.js';
+import { listMediaFiles, lookUpFile, lookUpModel, pageOf, preferredFirst, searchModels, type HubFile, type HubModel } from './huggingFace.js';
 import { modelDownloads } from './modelDownloads.js';
 import { modelLinks } from './modelLinks.js';
 import type { Machine } from './speed.js';
@@ -55,12 +55,30 @@ export function recipeOf({ id, original = '', parameters, topics }: Pick<HubMode
   return undefined;
 }
 
+/** The version in a file name, such as 4 in `model_v04` or `ponyV04`. */
+const versionOf = (name: string): number => Math.max(0, ...[...name.matchAll(/v(?:ersion)?[-_]?(\d+)/gi)].map((match) => Number(match[1])));
+/** A quantized file is smaller to download. Among several whole checkpoints, the one that fits the name of the repository comes first. */
+function rankedSdxl(files: HubFile[], about: string): HubFile[] {
+  const wantsIllustrious = /illustrious/i.test(about) && !/sdxl/i.test(about);
+  const wantsPony = /pony/i.test(about) && !/sdxl|illustrious/i.test(about);
+  const family = (name: string) => {
+    const pony = /pony/i.test(name);
+    const illustrious = /illustrious/i.test(name);
+    if (wantsIllustrious) return illustrious ? 2 : 0;
+    if (wantsPony) return pony ? 2 : 0;
+    return pony || illustrious ? 0 : 2;
+  };
+  return [...files].sort((a, b) => family(b.path) - family(a.path) || versionOf(b.path) - versionOf(a.path) || b.bytes - a.bytes);
+}
+
 /** The best version for this graphics card, or nothing if none fits. */
-export function bestFile(recipe: Recipe, files: HubFile[], gpuGb: number): HubFile | undefined {
+export function bestFile(recipe: Recipe, files: HubFile[], gpuGb: number, about = ''): HubFile | undefined {
   const safe = files.filter(({ path: name }) => !UNWANTED.test(name));
   if (recipe === 'sdxl') {
-    return safe.find(({ path: name, bytes }) => !name.includes('/') && name.endsWith('.safetensors') && !DISTILLED.test(name) && bytes >= WHOLE_SDXL.least && bytes <= WHOLE_SDXL.most)
-      ?? safe.find(({ path: name, bytes }) => !name.includes('/') && /[-_.]Q8_0\.gguf$/i.test(name) && !DISTILLED.test(name) && bytes >= WHOLE_SDXL_GGUF.least && bytes <= WHOLE_SDXL_GGUF.most);
+    const whole = (name: string, bytes: number, least: number, most: number) => !name.includes('/') && !DISTILLED.test(name) && bytes >= least && bytes <= most;
+    // A ready-made quantized file is preferred, because it is the smaller download of the same model.
+    return rankedSdxl(safe.filter(({ path: name, bytes }) => name.endsWith('.gguf') && /[-_.]Q8_0\.gguf$/i.test(name) && whole(name, bytes, WHOLE_SDXL_GGUF.least, WHOLE_SDXL_GGUF.most)), about)[0]
+      ?? rankedSdxl(safe.filter(({ path: name, bytes }) => name.endsWith('.safetensors') && whole(name, bytes, WHOLE_SDXL.least, WHOLE_SDXL.most)), about)[0];
   }
   return safe.filter(({ path: name, bytes }) => GOOD_VERSION.test(name) && bytes / GIB <= gpuGb - WORK_GB).sort((a, b) => b.bytes - a.bytes)[0];
 }
@@ -77,8 +95,10 @@ const search = async (filters: Record<string, string>, signal?: AbortSignal): Pr
 };
 const TYPE_NAMES: Partial<Record<Recipe, string>> = { sdxl: ' sdxl stable diffusion xl checkpoint pony illustrious ' };
 const SDXL = { filter: 'diffusers:StableDiffusionXLPipeline' };
+/** Whole checkpoints are often tagged only with this word, without the Diffusers pipeline. */
+const SDXL_CHECKPOINT = { filter: 'sdxl' };
 const SEARCHES: Record<MediaKind, Record<string, string>[]> = {
-  image: [{ search: 'z-image' }, { search: 'flux.2-klein' }, SDXL],
+  image: [{ search: 'z-image' }, { search: 'flux.2-klein' }, SDXL, SDXL_CHECKPOINT],
   video: [{ search: 'fastwan' }, { search: 'wan2.2 ti2v 5b turbo' }],
 };
 
@@ -86,9 +106,13 @@ const isForAdults = ({ id, original = '', topics }: HubModel): boolean => isMatu
 interface Offer { found: FoundMedia; recipe: Recipe }
 
 async function offerOf(model: HubModel, machine: Machine, signal?: AbortSignal): Promise<Offer | undefined> {
-  const recipe = model.isGated ? undefined : recipeOf(model);
+  if (model.isGated) return undefined;
+  const files = await listMediaFiles(model.id, signal, model.revision);
+  const about = `${model.id} ${model.original ?? ''}`;
+  // A named checkpoint may have no Diffusers tag. A whole file of the right size is enough to know the type.
+  const recipe = recipeOf(model) ?? (bestFile('sdxl', files, machine.gpuGb, about) ? 'sdxl' : undefined);
   if (!recipe) return undefined;
-  const file = bestFile(recipe, await listMediaFiles(model.id, signal, model.revision), machine.gpuGb);
+  const file = bestFile(recipe, files, machine.gpuGb, about);
   const { family, detail } = RECIPES[recipe];
   if (!file || isAdded(idOf(model.id, file.path))) return undefined;
   // The app's own model of this type is the same one.
@@ -123,15 +147,15 @@ async function offers(kind: MediaKind, description: string, machine: Machine, si
   if (whyNoMedia(machine)) return [];
   const repo = repoIn(description);
   if (repo) {
-    const [author = '', name = ''] = repo.split('/');
-    const known = (await Promise.all([search({ author, search: name }, signal), search({ ...SDXL, author, search: name }, signal)])).flat().filter((m) => m.id.toLowerCase() === repo.toLowerCase());
-    const found = await Promise.all(known.map((m) => offerOf(m, machine, signal)));
-    return found.filter((o) => o !== undefined).filter((o) => o.found.kind === kind).slice(0, 1);
+    // The name is looked up directly. A search only finds quantized chat models, or Diffusers pipelines.
+    const itself = await lookUpModel(repo, signal);
+    const offer = itself ? await offerOf(itself, machine, signal) : undefined;
+    return offer?.found.kind === kind ? [offer] : [];
   }
   const usual = (await Promise.all(SEARCHES[kind].map((filters) => search(filters, signal)))).flat();
   const said = searchWords(description).filter((word) => !/^(?:image|picture|photo|video|generation|generator|maker|make)s?$/.test(word));
   const words = correctWords(said, usual.map((m) => m.id)) ?? said;
-  const special = words.length > 0 ? (await Promise.all([search({ search: words.join(' ') }, signal), ...(kind === 'image' ? [search({ ...SDXL, search: words.join(' ') }, signal)] : [])])).flat() : [];
+  const special = words.length > 0 ? (await Promise.all([search({ search: words.join(' ') }, signal), ...(kind === 'image' ? [search({ ...SDXL, search: words.join(' ') }, signal), search({ ...SDXL_CHECKPOINT, search: words.join(' ') }, signal)] : [])])).flat() : [];
   // Whoever writes "SDXL" means the type, and its best models do not have that word in their names.
   const matches = (m: HubModel) => words.filter((word) => (TYPE_NAMES[recipeOf(m) ?? 'zBase'] ?? '').includes(` ${word} `) || m.id.toLowerCase().replace(/[-_]/g, '').includes(word.replace(/[-_]/g, ''))).length;
   const all = [...new Map([...usual, ...special].map((m) => [m.id, m])).values()].filter((m) => { const recipe = recipeOf(m); return recipe && kindOf(RECIPES[recipe].family) === kind; });
