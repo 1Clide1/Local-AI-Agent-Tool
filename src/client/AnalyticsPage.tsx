@@ -177,6 +177,29 @@ export function AnalyticsPage({ status, onError }: { status: Status; onError: (e
           <Tile name="Size" value={memory.kilobytes < 1024 ? `${memory.kilobytes} KB` : `${(memory.kilobytes / 1024).toFixed(1)} MB`} note={memory.isOn ? 'Memory is on' : 'Memory is off'} />
         </ul>
       </section>
+      <section>
+        <h3>Long coding session</h3>
+        <p className="small muted">Every model that can lead agents builds the same Pac-Man web app in TypeScript, with Three.js, a server and unit tests. A program checks what came out. The app cannot send email, so the PDF is for download.</p>
+        {report.longCoding.length === 0 ? <p className="notice">No model has finished this long coding session yet.</p> : (
+          <table className="small">
+            <thead><tr><th>Model</th><th>Result</th><th>Time</th><th>When</th></tr></thead>
+            <tbody>{report.longCoding.map((row) => <tr key={row.modelId}><td>{row.modelId}</td><td>{row.isRight ? 'Right' : 'Wrong'}</td><td>{durationText(row.seconds)}</td><td>{timeText(row.at)}</td></tr>)}</tbody>
+          </table>
+        )}
+        <p>
+          <Button variant="outline" className="small" disabled={isWorking || status.modelTest?.isRunning === true} onClick={() => api.longTest().catch(onError)}>Test every model</Button>
+          {' '}
+          <Button variant="outline" className="small" onClick={() => void api.longCodingPdf().then(async (response) => {
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'long-coding-session.pdf';
+            link.click();
+            URL.revokeObjectURL(url);
+          }, onError)}>Download PDF</Button>
+        </p>
+      </section>
       <p className="small muted">The app only keeps numbers and names of models here, never what you write. All of it stays in a database on this computer. <Button variant="link" onClick={clear}>Delete these numbers</Button></p>
     </div>
   );
