@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.9.0 - 2026-12-30
+
+### New
+- Analytics has a long coding session: every model that can lead agents builds a Pac-Man web app. A PDF of the results can be downloaded. The app cannot send email.
+
 ## 1.8.1 - 2026-12-30
 
 ### Changed
