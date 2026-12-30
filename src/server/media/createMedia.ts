@@ -30,9 +30,9 @@ export function madeMeanwhile(messages: ChatMessage[]): string {
 }
 
 const SOUND: (PromptOption & { model: MediaModel })[] = [
-  { value: 'sound', label: 'With sound', detail: 'Sound is made together with the picture. Slower. You can get a copy without sound afterwards.', model: 'soundVideo' },
-  { value: 'both', label: 'Both', detail: 'The same video twice, once with and once without sound.', model: 'soundVideo' },
-  { value: 'silent', label: 'Without sound', detail: 'The quickest.', model: 'silentVideo' },
+  { value: 'sound', label: 'LTX-2.3, with sound', detail: 'Sound is made together with the picture. Slower. You can get a copy without sound afterwards.', model: 'soundVideo' },
+  { value: 'both', label: 'LTX-2.3, with and without sound', detail: 'The same video twice.', model: 'soundVideo' },
+  { value: 'silent', label: 'FastWan 2.2, without sound', detail: 'The quickest.', model: 'silentVideo' },
 ];
 
 /** The user's one answer about mature content, and how to keep it. */
@@ -58,6 +58,8 @@ export interface Assistant {
   /** The shape that videos get. */
   shape?: MediaSettings['video']['shape'];
   /** The installed picture models. With more than one, the user ticks the ones that work on the picture. */
+  /** Video models that the user added. */
+  films?: PictureModel[];
   models?: PictureModel[];
   /** The skill for pictures or videos that fits a wish. */
   guideFor?: (kind: MediaKind, wish: string) => { name: string; text: string } | undefined;
@@ -142,10 +144,29 @@ async function chooseModels(wish: string, references: number, run: Run, { models
   if (possible.length < 2) return [];
   const usual = references > 0 ? 'reference' : picked ?? usualModel('image');
   const first = possible.find(({ id }) => id === usual) ?? possible.find(({ isMature: isForAdults }) => !isForAdults) ?? possible[0];
-  const chosen = await run.askMany('Which models should make this picture?', `${wish}\n\nTick one, or several to combine them. They work in the order in which you tick them, and each one goes on with the picture of the one before. You get a picture from every step. Each more model takes about half a minute longer.`,
+  const chosen = await run.askMany('Which models should make this picture?', `${wish}\n\nTick one, or several to combine them. They work in the order in which you tick them, and each one goes on with the picture of the one before. You get a picture from every step. Each more model takes about half a minute longer.${leftOut(models, references)}`,
     possible.map(({ id, name, detail, isMature: isForAdults }) => ({ value: id, label: isForAdults ? `${name} (18+)` : name, detail })), { ...(first ? { ticked: [first.id] } : {}), isOrdered: true });
   if (!chosen || chosen.length === 0) return undefined;
   return chosen.flatMap((value) => possible.filter(({ id }) => id === value).map(({ id }) => id));
+}
+
+/** Which model makes a video. Undefined if the user cancelled, and no model if there is nothing to choose from. */
+async function chooseFilm(wish: string, references: number, run: Run, { films = [], picked }: Assistant): Promise<{ value?: string; model?: MediaModel } | undefined> {
+  const own = SOUND.filter(({ model }) => isModelInstalled(model));
+  // The choice in the menu says it already.
+  if (picked && kindOf(familyOf(picked)) === 'video') return { model: picked };
+  const added = films.filter(({ isMature: isForAdults }) => references === 0 || !isForAdults);
+  const options = [...own, ...added.map(({ id, name, detail, isMature: isForAdults }) => ({ value: id, label: isForAdults ? `${name} (18+)` : name, detail, model: id }))];
+  if (options.length < 2) return options[0] ? { model: options[0].model } : {};
+  const answer = await run.ask('Which model should make this video?', `${wish}${leftOut(films, references)}`, [...options.map(({ value, label, detail }) => ({ value, label, ...(detail ? { detail } : {}) })), { value: 'cancel', label: 'Cancel' }]);
+  const chosen = options.find(({ value }) => value === answer);
+  return chosen && { value: chosen.value, model: chosen.model };
+}
+
+/** Says why a model is missing in the choice, instead of leaving it out in silence. */
+export function leftOut(models: PictureModel[], references: number): string {
+  const names = references === 0 ? [] : models.filter(({ isMature: isForAdults }) => isForAdults).map(({ name }) => name);
+  return names.length === 0 ? '' : `\n\nNot offered here: ${names.join(', ')}. ${names.length === 1 ? 'It was' : 'They were'} made for 18+ pictures, and such a model never gets a photo. Without the photo, you can choose ${names.length === 1 ? 'it' : 'them'}.`;
 }
 
 /** Makes a picture or video and adds it to the chat, switching engines first if needed. */
@@ -157,14 +178,16 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     return;
   }
   const chosen = kind === 'image' ? await chooseModels(wish, references.length, run, assistant) : [];
-  if (!chosen) {
+  const film = kind === 'video' && chosen ? await chooseFilm(wish, references.length, run, assistant) : {};
+  if (!chosen || !film) {
     run.emit({ type: 'notice', text: 'Nothing was made.' });
     return;
   }
   const [starts, ...others] = chosen;
   // Looked at before anything reads the wish, and again once it was turned into a longer description.
   // A model from Hugging Face makes what its family can make, so there is nothing to ask.
-  const own = assistant.picked?.startsWith('hub:') && kindOf(familyOf(assistant.picked)) === kind ? assistant.picked : undefined;
+  const named = film.model ?? assistant.picked;
+  const own = named?.startsWith('hub:') && kindOf(familyOf(named)) === kind ? named : undefined;
   const usual = usualModel(kind);
   // A model that the user added and picked wins. Otherwise pictures go to the one that is made for changing them.
   // The others can only start from one picture.
@@ -197,19 +220,7 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     saving.save(isBlurred ? 'on' : 'off');
   }
 
-  let choice: string | undefined;
-  if (kind === 'video' && !own && !usual?.startsWith('hub:')) {
-    const options = SOUND.filter((o) => isModelInstalled(o.model));
-    // The choice in the menu says it already.
-    const chosen = options.find((o) => o.model === assistant.picked && o.value !== 'both');
-    choice = chosen?.value ?? (await run.ask('Do you want sound in this video?', prompt, [...options, { value: 'cancel', label: 'Cancel' }]));
-    const picked = options.find((o) => o.value === choice);
-    if (!picked) {
-      run.emit({ type: 'notice', text: 'No video was made.' });
-      return;
-    }
-    ({ model } = picked);
-  }
+  if (film.model) ({ model } = film);
 
   const started = Date.now();
   let sources = references;
@@ -252,7 +263,7 @@ export async function createMedia(engines: Pick<Engines, 'create' | 'isLoaded'>,
     }
     if (others.length > 0) run.emit({ type: 'notice', text: `The first picture is from ${nameOf(model)}. ${others.map((next, i) => `Number ${i + 2} is from ${nameOf(next)}, made from the one before.`).join(' ')}` });
   }
-  if (choice === 'both') {
+  if (film.value === 'both') {
     run.emit({ type: 'media', kind, name: await addSilentCopy(chatId, name), prompt, ...blur, hasSound: false });
   }
   run.emit({ type: 'notice', text: `Your ${MEDIA_WORDS[kind]} took ${Math.round((Date.now() - started) / 1000)} seconds.` });
