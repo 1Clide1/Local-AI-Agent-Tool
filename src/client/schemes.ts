@@ -7,7 +7,7 @@ export const SCHEMES = [
   { id: 'tide', name: 'Harbor Tide', words: 'Deep blue water and pale foam.' },
   { id: 'grove', name: 'Moss Grove', words: 'Forest green with cream and clay.' },
   { id: 'ember', name: 'Copper Ember', words: 'Warm copper, gold and cream.' },
-  { id: 'dusk', name: 'Velvet Dusk', words: 'Night blue with dusty rose.' },
+  { id: 'pink', name: 'Pink Hour', words: 'Clear pink, cream and rose, not purple.' },
 ] as const;
 
 export type ColorScheme = Settings['colorScheme'];
