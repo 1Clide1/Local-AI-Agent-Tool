@@ -42,7 +42,7 @@ import { Prompt } from './Prompt.js';
 import { Sidebar, type View, type SidebarCalls } from './Sidebar.js';
 import { Splash } from './Splash.js';
 import { CursorTrail } from './CursorTrail.js';
-import { applyDesign, applyTerminal, applyTheme } from './theme.js';
+import { applyDesign, applyScheme, applyTerminal, applyTheme } from './theme.js';
 import { Arrive } from './Arrive.js';
 import { loadAhead } from './loadAhead.js';
 import { glideIn } from './sectionMotion.js';
@@ -483,13 +483,15 @@ export function App() {
   useEffect(() => setEffects(isLight, isModelWorking, isResting), [isLight, isModelWorking, isResting]);
   const media = status && status.engine !== 'chat' ? status.engine : undefined;
   const theme = status?.settings.theme;
+  const colorScheme = status?.settings.colorScheme;
   const terminalStyle = status?.settings.terminalStyle;
   const design = status?.settings.design;
   useEffect(() => {
     if (theme) applyTheme(theme);
+    if (colorScheme) applyScheme(colorScheme);
     if (design) applyDesign(design);
     if (terminalStyle !== undefined) applyTerminal(terminalStyle);
-  }, [theme, design, terminalStyle]);
+  }, [theme, colorScheme, design, terminalStyle]);
   const switchEngine = (id: EngineId) => {
     setError('');
     return api.switchEngine(id).then(() => api.status()).then(setStatus, report);
