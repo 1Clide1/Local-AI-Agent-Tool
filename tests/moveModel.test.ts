@@ -65,7 +65,7 @@ test('keeps the original when the move is cancelled or fails', async () => {
 
 test('a model goes to a drive or into any folder, but not where it is already or where the system is', async () => {
   const file = await original('here');
-  const [model] = storedModels([{ id: 'here', parts: [file.from], isShared: false }]);
+  const [model] = storedModels([{ id: 'here', parts: [file.from], isShared: false, canUseTools: true }]);
   assert.equal(model?.id, 'chat:here');
   const place = path.join(dir, 'some where', 'My Models');
   const [move] = await planMove(model, place);
