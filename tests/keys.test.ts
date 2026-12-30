@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -42,6 +42,12 @@ let folder: string;
 beforeEach(() => (folder = mkdtempSync(path.join(os.tmpdir(), 'keys-'))));
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
+/** Agents run commands with Git's bash. Windows' own bash is WSL and cannot read a path such as C:/Users/.... */
+const commandShell = (): string => {
+  if (process.platform !== 'win32') return 'bash';
+  return ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe'].find((file) => existsSync(file)) ?? 'bash';
+};
+
 test('only commands that name a key get it, and it is never part of the command', () => {
   const ring = new KeyRing(folder);
   assert.match(ring.hide('chat', `Take ${FAKE}`), /\$KEY_1/);
@@ -51,7 +57,7 @@ test('only commands that name a key get it, and it is never part of the command'
   assert.deepEqual([ring.isGone('chat', 'echo $KEY_1'), ring.isGone('chat', 'echo $KEY_2'), ring.isGone('old chat', 'echo ${KEY_1}'), ring.isGone('old chat', 'echo $HOME')], [false, true, true, false]);
   const command = ring.lend('chat', 'echo "$KEY_1"');
   assert.ok(!command.includes(FAKE));
-  assert.equal(execFileSync('bash', ['-c', command]).toString().trim(), FAKE);
+  assert.equal(execFileSync(commandShell(), ['-c', command]).toString().trim(), FAKE);
   assert.equal(ring.mask('chat', `The answer was ${FAKE}!`), 'The answer was [key]!');
 });
 
