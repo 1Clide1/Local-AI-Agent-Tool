@@ -27,7 +27,7 @@ const Film = () => (
   <div className="film" aria-hidden="true"><i /></div>
 );
 
-/** What the transition shows next to its name: a shutter, a strip of film, or lines that are being written. */
+/** What the transition shows next to its name. Photos have the sound of a shutter instead, because a flash over the whole page was too much. */
 const Sign = ({ mode }: { mode: Mode }) => mode === 'text'
   ? <span className="mode-lines"><i /><i /><i /></span>
   : null;
