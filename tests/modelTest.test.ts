@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, wr
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { JOBS, type Job } from '../src/server/modelTest/jobs.js';
+import { JOBS, LONG_JOBS, type Job } from '../src/server/modelTest/jobs.js';
 import { ModelTest, answerTo, type Bench } from '../src/server/modelTest/modelTest.js';
 
 let folder: string;
@@ -49,6 +49,21 @@ test('the check of every job knows a right result from the usual mistakes', asyn
       assert.equal(await job.isRight({ folder: place, said, refused, hasAsked }), i === 0, `${job.id}, solution ${i}`);
     }
   }));
+});
+
+test('the long coding session accepts a TypeScript Pac-Man app with tests, and refuses an empty folder', async () => {
+  const job = LONG_JOBS[0];
+  assert.equal(job?.section, 'agents');
+  const empty = path.join(folder, 'empty');
+  mkdirSync(empty);
+  assert.equal(await job?.isRight({ folder: empty, said: '', refused: 0, hasAsked: false }), false);
+  const place = path.join(folder, 'pacman');
+  mkdirSync(place);
+  writeFileSync(path.join(place, 'package.json'), '{"type":"module","scripts":{"test":"node -e \\"process.exit(0)\\""},"dependencies":{"three":"0.188.0"}}');
+  writeFileSync(path.join(place, 'game.ts'), 'export const start = () => ({ pacman: true, pellet: 1, ghost: 1 });\n');
+  writeFileSync(path.join(place, 'server.ts'), 'import { createServer } from "node:http"; createServer().listen(0);\n');
+  writeFileSync(path.join(place, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
+  assert.equal(await job?.isRight({ folder: place, said: '', refused: 0, hasAsked: false }), true);
 });
 
 test('a test refuses everything critical, and allows the ordinary rest', () => {
