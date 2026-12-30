@@ -344,6 +344,8 @@ export interface Status {
   download?: DownloadStatus;
   /** The engine that `model` belongs to. */
   engine: EngineId;
+  /** The user picked a model for this in the menu. Not set while a text model only has something made in between. */
+  pickedMedia?: MediaKind;
   /** The engine for chat models is on this computer. */
   chatInstalled: boolean;
   mediaInstalled: Record<MediaKind, boolean>;
