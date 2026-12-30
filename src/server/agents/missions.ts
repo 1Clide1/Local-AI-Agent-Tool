@@ -42,7 +42,7 @@ import { handOverFirst, isCodingSession, isDocument, missingFor, savePicture } f
 import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
 import { fixedListIn, needsRealData, pickFromAll, useRealData } from './madeUp.js';
 import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
-import { mayHaveParts, planParts } from './plan.js';
+import { isPacmanGoal, mayHaveParts, PACMAN_PARTS, planParts, safeParts } from './plan.js';
 import { judge, proofOf, runCheck, workOn, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
 import { sameError } from './bugHunt.js';
@@ -668,7 +668,7 @@ export class Missions {
     if (!team || !mayHaveParts(goal)) return '';
     run.emit({ type: 'progress', text: 'Looking for parts that can be done at the same time' });
     // Without a plan, the main agent does it alone or hands out work by itself.
-    const parts = await planParts(deps.llama, goal, folder, await namesIn(folder), run.abort.signal).catch(() => []);
+    const parts = isPacmanGoal(goal) ? safeParts(PACMAN_PARTS, folder) : await planParts(deps.llama, goal, folder, await namesIn(folder), run.abort.signal).catch(() => []);
     run.abort.signal.throwIfAborted();
     if (parts.length === 0) return '';
     const names = parts.map(({ title }) => `"${title}"`).join(', ');
