@@ -39,7 +39,7 @@ interface Sound {
 interface Engine {
   generateAsync: (request: { text: string; sid: number; speed: number; enableExternalBuffer: boolean }) => Promise<Sound>;
 }
-type MakeEngine = (config: unknown) => Engine;
+type MakeEngine = (config: unknown) => Promise<Engine>;
 
 /** The folder of a voice model, if every file is there. */
 export function findSpeaker(model: VoiceModel): string | undefined {
@@ -51,8 +51,9 @@ export const installedVoices = (): VoiceModel[] => (Object.keys(VOICE_SOURCES) a
 /** The program is part of the app's packages. A few systems have no ready-made one. */
 function loadEngine(): MakeEngine | undefined {
   try {
-    const { OfflineTts } = createRequire(import.meta.url)('sherpa-onnx-node') as { OfflineTts: new (config: unknown) => Engine };
-    return (config) => new OfflineTts(config);
+    const { OfflineTts } = createRequire(import.meta.url)('sherpa-onnx-node') as { OfflineTts: { createAsync: MakeEngine } };
+    // Not with `new`: that would hold up the whole app for one or two seconds.
+    return (config) => OfflineTts.createAsync(config);
   } catch {
     return undefined;
   }
@@ -65,8 +66,21 @@ export class Speaker {
   private queue: Promise<unknown> = Promise.resolve();
   private make?: MakeEngine;
 
+  constructor(make?: MakeEngine) {
+    if (make) this.make = make;
+  }
+
   get isInstalled(): boolean {
     return installedVoices().length > 0;
+  }
+
+  /** The model that would speak now is in memory, so that it starts without loading. */
+  isLoaded(wished: VoiceModel): boolean {
+    return this.engine?.model === this.modelFor(wished);
+  }
+
+  private modelFor(wished: VoiceModel): VoiceModel {
+    return findSpeaker(wished) ? wished : installedVoices()[0] ?? wished;
   }
 
   /** Returns a WAV file. If the wished model is not here yet, the other one speaks. */
@@ -78,17 +92,18 @@ export class Speaker {
 
   private async generate(text: string, voice: ModelVoice, wished: VoiceModel): Promise<ArrayBuffer> {
     clearTimeout(this.timer);
-    const model = findSpeaker(wished) ? wished : installedVoices()[0] ?? wished;
-    if (this.engine?.model !== model) this.engine = { model, speaks: this.start(model) };
+    const model = this.modelFor(wished);
+    if (this.engine?.model !== model) this.engine = { model, speaks: await this.start(model) };
+    const { speaks } = this.engine;
     try {
-      const { samples, sampleRate } = await this.engine.speaks.generateAsync({ text, sid: VOICE_SOURCES[model].voices[voice], speed: 1, enableExternalBuffer: false });
+      const { samples, sampleRate } = await speaks.generateAsync({ text, sid: VOICE_SOURCES[model].voices[voice], speed: 1, enableExternalBuffer: false });
       return encodeWav(trimSilence(samples, sampleRate), sampleRate);
     } finally {
       this.timer = setTimeout(() => (this.engine = undefined), KEEP_MS).unref();
     }
   }
 
-  private start(model: VoiceModel): Engine {
+  private async start(model: VoiceModel): Promise<Engine> {
     const dir = findSpeaker(model);
     if (!dir) throw new Error('The voice is not installed. Settings can download it.');
     this.make ??= loadEngine();
