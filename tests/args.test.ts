@@ -37,6 +37,9 @@ test('a small computer without a graphics card gets fewer threads and no extra c
   assert.equal(args[args.indexOf('--threads') + 1], '2');
   assert.equal(args[args.indexOf('--threads-batch') + 1], '3', 'reading uses three quarters of the processor');
   assert.equal(args[args.indexOf('--cache-ram') + 1], '256');
+  const light = launchArgs({ model: 'm.gguf', memory: 'fast', hasGpu: false, fitsGpu: false, cores: 2, ramGb: 4, predictsAhead: false, alias: 'a', port: 1, contextTokens: 32768, promptCache: 'p', savedState: 's', lowSpec: true });
+  assert.equal(light[light.indexOf('--cache-disk-max-size') + 1], '512');
+  assert.equal(light[light.indexOf('--ctx-checkpoints') + 1], '3');
 });
 
 test('a large model uses the graphics card up to the limit of 75%, with what the desktop takes', () => {
