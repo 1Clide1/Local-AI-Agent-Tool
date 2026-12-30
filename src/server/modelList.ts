@@ -38,18 +38,19 @@ export interface StoredModel extends Pick<ListedModel, 'id' | 'name' | 'use' | '
 export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   const speech = findSpeechModel();
   // Agents work with tools, and weak computers have no agents.
-  const hasAgents = !isLowSpec(loadSettings());
+  const isLight = isLowSpec(loadSettings());
+  const hasAgents = !isLight;
   return [
     ...chatModels.map((m): StoredModel => ({
       id: `chat:${m.id}`, name: m.id, use: m.canUseTools && hasAgents ? 'Chat and Agents' : 'Chat', kind: 'chat', isShared: m.isShared, folder: m.id, files: m.vision ? [...m.parts, m.vision] : m.parts,
     })),
-    ...(Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
+    ...(isLight ? [] : (Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
       id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
-    })),
-    ...addedModels().map(({ id, name, recipe }): StoredModel => {
+    }))),
+    ...(isLight ? [] : addedModels().map(({ id, name, recipe }): StoredModel => {
       const kind = kindOf(RECIPES[recipe].family);
       return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
-    }),
+    })),
     ...(speech ? [{ id: 'voice', name: path.parse(speech).name, use: 'Voice input', kind: 'voice' as const, isShared: false, folder: SPEECH_FOLDER, files: [speech] }] : []),
   ].filter((m) => m.files.length > 0);
 }
