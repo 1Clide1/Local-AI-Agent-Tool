@@ -16,6 +16,7 @@ import { LlamaServer } from './llama/llamaServer.js';
 import { installedModels } from './llama/models.js';
 import { Memory } from './memory/memory.js';
 import { MediaServer } from './media/mediaServer.js';
+import { driveKinds } from './driveKinds.js';
 import { waitForOldEngines } from './oldEngines.js';
 import { canSandbox } from './agents/sandbox.js';
 import { SYSTEM } from './platform.js';
@@ -66,7 +67,7 @@ async function explainFailedStart(error: NodeJS.ErrnoException): Promise<void> {
 }
 server.on('error', (error) => void explainFailedStart(error));
 // Without the first, a quick restart could talk to the engine of the run before. The second finds out whether this is a weak computer.
-await Promise.all([waitForOldEngines(), readComputer()]);
+await Promise.all([waitForOldEngines(), readComputer(), driveKinds()]);
 server.listen(APP_PORT, '127.0.0.1', () => {
   console.log(`Local AI Agent is running at ${url}`);
   if (SYSTEM === 'linux') console.log(canSandbox() ? 'Commands of the agents are closed off.' : 'Commands of the agents are not closed off here. docs/SERVER.md explains how to change that.');
