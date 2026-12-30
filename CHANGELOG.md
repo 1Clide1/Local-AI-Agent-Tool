@@ -3,6 +3,16 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.9.2 - 2026-12-30
+
+### Changed
+- The long coding session tests every downloaded chat model. Agents in a test may install packages, and they go on when they ask for the user. The work of each model is kept so it can be checked.
+
+## 1.9.1 - 2026-12-30
+
+### Fixed
+- Closing the app window no longer stops a model test or the long coding session of every model.
+
 ## 1.9.0 - 2026-12-30
 
 ### New
