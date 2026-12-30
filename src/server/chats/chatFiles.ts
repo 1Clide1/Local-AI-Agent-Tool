@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR, PREVIEWS_DIR, UPLOADS_DIR } from '../config.js';
 import { folderBytes } from '../folderBytes.js';
@@ -14,4 +14,11 @@ export async function chatFilesBytes(chatId: string): Promise<number> {
 
 export async function removeChatFiles(chatId: string): Promise<void> {
   await Promise.all(FOLDERS.map((dir) => rm(path.join(dir, chatId), { recursive: true, force: true })));
+  const root = path.join(DATA_DIR, 'saved-state');
+  const models = await readdir(root).catch(() => []);
+  await Promise.all(models.map(async (model) => {
+    const dir = path.join(root, model);
+    const names = await readdir(dir).catch(() => []);
+    await Promise.all(names.filter((name) => name.startsWith(`chat-${chatId}`)).map((name) => rm(path.join(dir, name), { force: true })));
+  }));
 }
