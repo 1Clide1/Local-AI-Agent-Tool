@@ -922,7 +922,8 @@ dialog.offer.news { width: min(560px, 100vw - 48px); max-width: none; }
 .model-menu .options .info { margin: 4px 12px 10px; }
 /* The menu is read, not only clicked: its titles and descriptions are as large as the text of a chat. */
 .model-menu .options :is(.small, p) { font-size: 15.5px; line-height: 1.45; }
-.model-menu .options p > b { display: block; font-size: 18px; }
+.model-menu .options p > b { display: block; margin-top: 6px; font-size: 23px; line-height: 1.3; }
+.model-menu .options .menu-tabs button { font-size: 18px; }
 .model-menu .options button > b { font-size: 16.5px; }
 .model-menu .options .ratings { font-size: 14.5px; }
 
