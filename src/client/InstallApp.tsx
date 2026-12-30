@@ -3,14 +3,14 @@ import { isIos } from './device.js';
 import { install, useInstallState } from './install.js';
 
 const HINTS = {
-  installed: 'The app is installed and has its own window.',
   ready: 'Get your own window, and an icon in the Start menu or on the home screen.',
   unavailable: 'Already installed, or this browser has no install button for web pages. In Chrome and Edge, look for the install icon in the address bar.',
 };
 
-/** Installs the app through the browser, which adds it to the Start menu. */
+/** Installs the app through the browser, which adds it to the Start menu. Gone once the app is open in its own window or was just installed. */
 export function InstallField() {
   const state = useInstallState();
+  if (state === 'installed') return null;
   return (
     <div className="field">
       <span>
