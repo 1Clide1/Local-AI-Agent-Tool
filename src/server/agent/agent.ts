@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { Attachment, Chat, ModelState, RunEvent, Settings } from '../../shared/types.js';
 import { isLowSpec } from '../../shared/lowSpec.js';
 import { CONTEXT } from '../../shared/types.js';
-import { AGENT_CONFIG_DIR, MODEL_ALIAS, UPLOADS_DIR, WORKSPACE_DIR, loadSettings, saveSettings } from '../config.js';
+import { AGENT_CONFIG_DIR, MODEL_ALIAS, UPLOADS_DIR, loadSettings, saveSettings } from '../config.js';
+import { START_FOLDER } from '../startFolder.js';
 import { forCommands } from '../env.js';
 import type { ChatStore } from '../chats/chatStore.js';
 import type { Library } from '../library/library.js';
@@ -271,7 +272,8 @@ export async function warmUp(deps: Dependencies): Promise<void> {
   // If this cannot be saved, the next start may read the tools again, which is only slower.
   favourites = await toolUse.favourites(CAN_BE_FAVOURITE, MAX_FAVOURITES).catch(() => favourites);
   const limit = setTimeout(() => run.abort.abort(), WARM_UP_LIMIT_MS);
-  const chat = { id: 'warm-up', folder: WORKSPACE_DIR, messages: [] };
+  // The same folder as a new chat, so the first real message can reuse the instructions that were just read.
+  const chat = { id: 'warm-up', folder: START_FOLDER, messages: [] };
   const options: Options = { ...agentOptions(chat, run, deps), persistSession: false, maxTurns: 1 };
   try {
     for await (const message of query({ prompt: 'Reply with OK.', options })) {
@@ -297,14 +299,19 @@ export async function knownAbout({ memory, chats, settings }: Pick<Dependencies,
 export async function answer(chat: Chat, prompt: string, run: Run, deps: Dependencies): Promise<void> {
   noteTradingRisk(prompt, chat.messages, run);
   const isNewSession = !chat.sessionId;
+  await deps.llama.openChat(chat.id, isNewSession && chat.messages.length <= 2);
   // The Agent SDK only gives the date, and models guess the weekday wrong.
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const hint = isLowSpec(deps.settings) ? toolHint(prompt, directTools()) : '';
   const known = isNewSession && deps.settings.memory ? await knownAbout(deps, prompt, chat.id) : '';
   const fullPrompt = `${prompt}${isNewSession ? `\n\n(The chosen folder is ${chat.folder}. Today is ${today}.)` : ''}${known}${hint}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}`;
-  await relay(ask(fullPrompt, agentOptions(chat, run, deps)), run, (id) => (chat.sessionId = id), (tool) => {
-    void toolUse.note(tool).catch(() => undefined); // only makes the next start a bit less fitting
-  }, undefined, deps.llama);
+  try {
+    await relay(ask(fullPrompt, agentOptions(chat, run, deps)), run, (id) => (chat.sessionId = id), (tool) => {
+      void toolUse.note(tool).catch(() => undefined); // only makes the next start a bit less fitting
+    }, undefined, deps.llama);
+  } finally {
+    await deps.llama.keepChat(chat.id);
+  }
 }
 
 /** Passes everything that an agent says and does on to its run. */
