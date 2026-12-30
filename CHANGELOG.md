@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.5 - 2026-12-30
+
+### New
+- When you try a voice, the app says that the voice model is loading or that the voice is being prepared, until you hear it.
+
+### Fixed
+- The app no longer stands still for one or two seconds while the voice model loads.
+
 ## 1.5.4 - 2026-12-29
 
 ### Fixed
