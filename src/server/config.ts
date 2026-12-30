@@ -123,6 +123,7 @@ export function loadSettings(): Settings {
     if (!(settings.speaker.voice in VOICE_NAMES)) settings.speaker = { ...settings.speaker, voice: 'female' };
     if ((saved.colorScheme as string | undefined) === 'dusk') settings.colorScheme = 'pink';
     if (!['squeeze', 'blush', 'tide', 'grove', 'ember', 'pink'].includes(settings.colorScheme)) settings.colorScheme = 'squeeze';
+    if (settings.design !== 'y2k') settings.design = 'neo';
     return settings;
   } catch {
     return { ...DEFAULTS };
