@@ -111,6 +111,23 @@ test('the second look hears what it found before, and says whether that is solve
   assert.match(asked[1] ?? '', /two values are wrong[\s\S]*wasSolved/);
 });
 
+test('a test goes on when the agent asks for the user, because nobody is there', async () => {
+  const mission: Mission = { goal: 'Build a clock', state: 'paused', round: 0, isTest: true };
+  const prompts: string[] = [];
+  const rounds: RoundResult[] = [{ usedTools: true, report: { status: 'needs_user', summary: 'Where is src?' } }, REACHED];
+  await pursue(mission, 'start', {
+    round: async (prompt) => {
+      prompts.push(prompt);
+      return rounds[Math.min(prompts.length, rounds.length) - 1] ?? WORKED;
+    },
+    verify: async () => ({ reached: true, missing: '' }),
+    maxRounds: () => 20,
+    onChange: async () => undefined,
+  });
+  assert.equal(mission.state, 'done');
+  assert.match(prompts[1] ?? '', /Nobody is here to answer/);
+});
+
 test('stops when only the user can help, or nothing moves on', async () => {
   const asks = await play([{ usedTools: true, report: { status: 'needs_user', summary: 'Which color?' } }]);
   assert.deepEqual([asks.mission.state, asks.mission.note], ['needs-you', 'Which color?']);
