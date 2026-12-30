@@ -384,3 +384,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 327. Before a video, the user can pick any installed video model. If a model for pictures or videos cannot be picked next to a photo, the question says which one and why.
 328. The titles and descriptions in the menu of the models are as large as the text of a chat, on every device.
 329. Nothing in the TypeScript files has the type `any`, neither written nor worked out. A test checks it.
+330. Settings does not offer to install the app while it is open in its own window or from the home screen. In a browser tab, the offer stays.
