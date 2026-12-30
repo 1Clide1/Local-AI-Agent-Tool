@@ -18,6 +18,7 @@ import { askedAtTheEnd, isWorthALook, shouldLeadOn, whatIsMissing } from './agen
 import type { ChatStore } from './chats/chatStore.js';
 import { saveUpload } from './chats/uploads.js';
 import { ActionLog } from './actionLog.js';
+import { numbersNote } from '../shared/shortNumbers.js';
 import { picturesOf, seenText } from './agents/attached.js';
 import { Missions, safeEnv } from './agents/missions.js';
 import { MAX_HELPERS, agentModel, betterModel, otherModel, type Mission, canRunAgent } from '../shared/agents.js';
@@ -529,6 +530,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       modelsFolder: MODELS_DIR,
       download: modelDownloads.status,
       engine: engines.active,
+      ...(engines.picked && engines.active !== 'chat' ? { pickedMedia: engines.active } : {}),
       ...installedParts(),
       model: engines.status(),
       settings,
@@ -850,7 +852,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
         if (rule) run.emit({ type: 'notice', text: rule });
         const talk = (prompt: string) => respond(chat, prompt, run, { llama, library, chats, memory, settings: loadSettings(), orderMedia });
         if (!order) {
-          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + seenText(unseen, seen) + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
+          await talk(asked + (request ? goOnPrompt(promptText(wish, files), written) : promptText(text, files)) + numbersNote(text) + seenText(unseen, seen) + (rule ? '\n\n(The app has kept this rule already.)' : '') + (hasHiddenKey(wish) ? KEY_HINT : '') + meanwhile);
           // The model looks at its own work once more, and goes on by itself if a part is missing.
           if (isWorthALook(reply)) run.emit({ type: 'phase', phase: 'checking' });
           const looks = !isLowSpec(loadSettings()) && !run.abort.signal.aborted;
