@@ -16,7 +16,7 @@ export async function takeInterrupted(chats: ChatStore, now = Date.now()): Promi
   const taken: { id: string; text: string }[] = [];
   for (const { id } of open) {
     const chat = await chats.get(id);
-    if (!chat?.mission || now - (chat.mission.resumedAt ?? 0) < TOO_SOON_MS || now - (chat.mission.aliveAt ?? 0) > MOST_AWAY_MS) continue;
+    if (!chat?.mission || chat.mission.isTest || now - (chat.mission.resumedAt ?? 0) < TOO_SOON_MS || now - (chat.mission.aliveAt ?? 0) > MOST_AWAY_MS) continue;
     const text = chat.mission.state === 'waiting' && chat.mission.waitsWith ? chat.mission.waitsWith : chat.messages.length === 0 ? chat.mission.goal : AFTER_CLOSE;
     Object.assign(chat.mission, { state: 'waiting', waitsWith: text, resumedAt: now, aliveAt: now, note: 'The app was closed in the middle of the work. I go on by myself as soon as the model is loaded.' });
     await chats.save(chat);
