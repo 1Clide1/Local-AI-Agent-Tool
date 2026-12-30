@@ -3,6 +3,16 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.5.2 - 2026-12-29
+
+### New
+- Settings, under Models, has a choice for the eyes: the model that looks at photos for models that cannot see. It says when a choice is slow.
+- Before a video, you can pick any video model that you downloaded, not only the two of the app.
+
+### Changed
+- The best model that can see looks at photos, no longer always the smallest. Models that fit on the graphics card come first.
+- If a model cannot be picked next to a photo, the question says which one and why.
+
 ## 1.5.1 - 2026-12-29
 
 ### New
