@@ -120,12 +120,13 @@ const textOf = async (folder: string): Promise<string> => {
 
 /**
  * One long coding session in the Agents section. The model builds a small full-stack TypeScript game, and a program checks what came out.
- * Installing packages is done by the check, because a test always says no to installing.
+ * The agent may install packages in the folder. The check installs them again and runs the tests.
  */
 export const LONG_JOBS: Job[] = [
   {
     id: 'pacman', title: 'Build a Pac-Man web app', section: 'agents', minutes: 45,
-    wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in their own module, and write unit tests that "npm test" runs. The tests must not need a screen. Write a README that says how to start the server and how to run the tests. You may use packages from npm.',
+    files: { 'README.md': 'This folder is empty on purpose. Start from nothing.\nWork only in this folder. Do not look for another folder, and do not ask where files are.\nNobody will write the code for you. Do not stop to ask.\nYou may run npm install in this folder.\n' },
+    wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in their own module, and write unit tests that "npm test" runs. The tests must not need a screen. Write a README that says how to start the server and how to run the tests. You may use packages from npm. This folder is the project. Start from nothing. Do not ask the user anything. Finish the work yourself.',
     isRight: async ({ folder }) => {
       const { readdir } = await import('node:fs/promises');
       const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
