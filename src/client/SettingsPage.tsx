@@ -310,7 +310,7 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
         {section === 'models' && (
           <>
             <RecommendField status={status} onError={onError} />
-            <EyesField status={status} onChange={(eyes) => save({ eyes })} />
+            {!isLowSpec(settings) && <EyesField status={status} onChange={(eyes) => save({ eyes })} />}
             <PowerField status={status} isLimited={settings.limitsPower} onChange={(limitsPower) => save({ limitsPower })} />
             <SetupField status={status} onError={onError} />
             <ModelSearchField status={status} onError={onError} />
