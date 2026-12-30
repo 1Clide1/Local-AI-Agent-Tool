@@ -37,8 +37,8 @@ export interface Settings {
   colorScheme: 'squeeze' | 'blush' | 'tide' | 'grove' | 'ember' | 'pink';
   /** Shows the chat as plain lines, like a classic terminal. */
   terminalStyle: boolean;
-  /** The look on computers. Phones have the look of their system. */
-  design: 'neo' | 'y2k' | 'classic';
+  /** The look of the app: neobrutalism or Y2K. Terminal is a setting of its own. */
+  design: 'neo' | 'y2k';
   /** Greeting and moving pictures on the welcome screen on holidays. */
   /** The app asked whether to put it on the desktop. */
   desktopAsked: boolean;
