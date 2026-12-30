@@ -1,4 +1,5 @@
 import type { Settings } from '../shared/types.js';
+import { applyCursors } from './cursors.js';
 import { LOOKS, lookNow } from './designs.js';
 import { isScheme } from './schemes.js';
 
@@ -16,6 +17,7 @@ function colorBar(): void {
     isWaiting = false;
     const color = getComputedStyle(document.documentElement).getPropertyValue('--side').trim();
     if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+    applyCursors();
   });
 }
 
