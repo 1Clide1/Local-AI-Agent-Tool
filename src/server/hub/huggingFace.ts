@@ -103,13 +103,28 @@ export function parseModels(answer: unknown): HubModel[] {
   }));
 }
 
+const MODEL_FIELDS = ['gguf', 'downloads', 'createdAt', 'sha', 'gated', 'tags', 'pipeline_tag'] as const;
+
 /** Searches Hugging Face for models in the format of this app's engine. `filters` are the site's own, such as "author", and "topic". */
 export async function searchModels({ topic, ...filters }: Record<string, string>, signal?: AbortSignal): Promise<HubModel[]> {
   const parameters = new URLSearchParams({ filter: 'gguf', sort: 'downloads', limit: '30', ...filters });
   if (topic) parameters.append('filter', topic);
-  for (const field of ['gguf', 'downloads', 'createdAt', 'sha', 'gated', 'tags', 'pipeline_tag']) parameters.append('expand[]', field);
+  for (const field of MODEL_FIELDS) parameters.append('expand[]', field);
   const { body } = await downloadReliably(`${SITE}/api/models?${parameters.toString()}`, signal);
   return parseModels(JSON.parse(body));
+}
+
+/** One model by its name, also if it is a picture checkpoint and not a quantized chat model. */
+export async function lookUpModel(repo: string, signal?: AbortSignal): Promise<HubModel | undefined> {
+  const parameters = new URLSearchParams();
+  for (const field of MODEL_FIELDS) parameters.append('expand[]', field);
+  try {
+    const { body } = await downloadReliably(`${SITE}/api/models/${checkRepo(repo)}?${parameters.toString()}`, signal);
+    return parseModels([JSON.parse(body)])[0];
+  } catch (error) {
+    if (error instanceof HttpStatusError && NOT_THERE.includes(error.status)) return undefined;
+    throw error;
+  }
 }
 
 /** The site answers with these for names that do not exist, and for models that need an account. */
