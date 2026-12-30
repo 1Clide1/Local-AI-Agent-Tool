@@ -67,6 +67,7 @@ function filesOf(model: MediaModel): Record<string, string> {
 
 const CHOICES: MediaChoice[] = [
   { id: 'image', kind: 'image', name: 'Z-Image Turbo', detail: 'Pictures in about 15 seconds. With a reference picture, FLUX.2 klein takes over if it is installed.' },
+  { id: 'reference', kind: 'image', name: 'FLUX.2 klein', detail: 'Stays close to a reference picture, and also paints without one.' },
   { id: 'silentVideo', kind: 'video', name: 'FastWan 2.2', detail: 'Videos of a few seconds without sound, in about 2 minutes.' },
   { id: 'soundVideo', kind: 'video', name: 'LTX-2.3', detail: 'Videos of a few seconds with sound, in about 3 minutes.' },
 ];
@@ -92,7 +93,6 @@ export interface PictureModel { id: MediaModel; name: string; detail: string; is
 
 export const pictureModels = (): PictureModel[] => (isLowSpec(loadSettings()) ? [] : [
   ...mediaChoices().filter(({ kind }) => kind === 'image').map(({ id, name, detail }) => ({ id: id, name, detail: id === 'image' ? 'Follows the words closely, in about 15 seconds.' : detail, isMature: isMature(id) })),
-  ...(isModelInstalled('reference') ? [{ id: 'reference' as const, name: MODEL_NAMES.reference, detail: 'Stays close to a reference picture, and also paints without one.', isMature: false }] : []),
 ]);
 
 /** The files of a model that are on this computer and go with it when it is moved or deleted. What another model needs too stays. */
