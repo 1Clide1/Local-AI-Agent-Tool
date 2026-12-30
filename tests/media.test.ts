@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Model } from '../src/server/llama/models.js';
 import { Engines } from '../src/server/engines.js';
-import { madeMeanwhile } from '../src/server/media/createMedia.js';
+import { goesOnFrom, madeMeanwhile } from '../src/server/media/createMedia.js';
 import { creationName } from '../src/server/media/creations.js';
-import { firstPictureSize, mediaRequest, startSeconds, type MediaModel } from '../src/server/media/mediaModels.js';
+import { firstPictureSize, mediaRequest, sdxlNegative, startSeconds, type MediaModel } from '../src/server/media/mediaModels.js';
 import { describeProgress } from '../src/server/media/mediaServer.js';
 import { copyWithoutSound, gainFor, writeWebm } from '../src/server/media/video.js';
 import { ffmpegPath } from '../src/server/config.js';
@@ -98,6 +98,25 @@ test('stopping during a switch does not start the next engine', async () => {
   abort.abort();
   await assert.rejects(work);
   assert.deepEqual(log, ['chat off']);
+});
+
+test('a sexual picture of a woman keeps a penis out unless the words ask for one', () => {
+  assert.match(sdxlNegative('a woman showing her ass and vagina', false), /penis/);
+  assert.doesNotMatch(sdxlNegative('a woman and a man, his penis visible', false), /penis/);
+  assert.match(sdxlNegative('a red fox', true), /rating_explicit/);
+  assert.match(sdxlNegative('she is fully nude', false), /thong/);
+  assert.doesNotMatch(sdxlNegative('a woman showing her ass', false), /thong/);
+});
+
+test('a picture that starts from another one can change more when asked', () => {
+  const picture = Buffer.from('a picture');
+  assert.equal(mediaRequest('image', 'x', DEFAULT_MEDIA, [picture]).strength, 0.65);
+  assert.equal(mediaRequest('image', 'x', DEFAULT_MEDIA, [picture], 0.9).strength, 0.9);
+  assert.equal(mediaRequest('image', 'x', DEFAULT_MEDIA).strength, undefined);
+});
+
+test('the next picture of a thread keeps the words that made the one before', () => {
+  assert.equal(goesOnFrom('an adult woman in a bedroom', 'she is fully nude'), 'she is fully nude. Keep the same person as before: an adult woman in a bedroom');
 });
 
 test('asks each model for sizes and lengths it supports', () => {
