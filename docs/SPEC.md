@@ -69,7 +69,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
     engines, shows a loading animation, and says when the model is ready.
 51. Videos are 3 to 5 seconds long. For every video the app asks whether to add sound. It can also save the same video
     with and without sound.
-52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Velvet Dusk. Each scheme still has dark and light.
+52. Settings has a light theme: off-white with purple accents. Settings also has six colour schemes. Main Squeeze is that purple in dark and light. The others are Blush Letter, Harbor Tide, Moss Grove, Copper Ember and Pink Hour. Pink Hour is pink, not purple. Each scheme still has dark and light.
 53. If Unsloth has a quantized version of a model, that version comes first in searches, suggestions and downloads.
 54. A search asks DuckDuckGo, Wikipedia and Reddit (through DuckDuckGo) at the same time, compares the top 3 of each, and
     shows the pages it found as cards with the engine's logo. Google, Bing and Yandex do not allow
