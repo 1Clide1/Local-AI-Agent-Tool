@@ -16,7 +16,6 @@ import { InstallField } from './InstallApp.js';
 import { MemoryField } from './MemoryField.js';
 import { ModelListField } from './ModelListField.js';
 import { ModelSearchField } from './ModelSearchField.js';
-import { ModelsField } from './ModelsField.js';
 import { AnalyticsPage } from './AnalyticsPage.js';
 import { ModelStatistics } from './ModelStatistics.js';
 import { NotificationField } from './NotificationField.js';
@@ -307,7 +306,6 @@ export function SettingsPage({ status, section, onSection, onPlayIntro, onError 
             <SetupField status={status} onError={onError} />
             <ModelSearchField status={status} onError={onError} />
             <ModelListField status={status} onError={onError} />
-            <ModelsField status={status} onError={onError} />
             <ModelStatistics status={status} onError={onError} />
             <RecentModels status={status} />
           </>
