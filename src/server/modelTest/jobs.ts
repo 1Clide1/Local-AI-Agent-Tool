@@ -125,8 +125,12 @@ const textOf = async (folder: string): Promise<string> => {
 export const LONG_JOBS: Job[] = [
   {
     id: 'pacman', title: 'Build a Pac-Man web app', section: 'agents', minutes: 45,
-    files: { 'README.md': 'This folder is empty on purpose. Start from nothing.\nWork only in this folder. Do not look for another folder, and do not ask where files are.\nNobody will write the code for you. Do not stop to ask.\nYou may run npm install in this folder.\n' },
-    wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in their own module, and write unit tests that "npm test" runs. The tests must not need a screen. Write a README that says how to start the server and how to run the tests. You may use packages from npm. This folder is the project. Start from nothing. Do not ask the user anything. Finish the work yourself.',
+    files: {
+      'README.md': 'This folder is the project. Start from nothing.\nWork only in this folder. Do not look for another folder, and do not ask where files are.\nNobody will write the code for you. Do not stop to ask.\nYou may run npm install in this folder.\nUse these files: src/game.ts, src/game.test.ts, src/server.ts, src/client.ts, public/index.html, public/style.css, package.json, tsconfig.json, README.md.\n',
+      'package.json': '{\n  "name": "pacman",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+      'tsconfig.json': '{\n  "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "outDir": "dist", "rootDir": "src" },\n  "include": ["src"]\n}\n',
+    },
+    wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in src/game.ts, and write unit tests in src/game.test.ts that "npm test" runs. The tests must not need a screen. The server is src/server.ts and must listen. The page is public/index.html with src/client.ts. Write a README that says how to start the server and how to run the tests. You may use packages from npm. This folder is the project. Start from nothing. Do not ask the user anything. Finish the work yourself. If you can hand out work, give the rules, the server and the page to different sub-agents, because those files do not need each other at the start.',
     isRight: async ({ folder }) => {
       const { readdir } = await import('node:fs/promises');
       const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
