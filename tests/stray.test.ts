@@ -3,11 +3,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { strayPlace } from '../src/server/agents/stray.js';
 
-const folder = path.resolve('work/shop');
+// Not inside this project, whose own folder can have spaces in its name.
+const folder = path.resolve('/work/shop');
 const run = (command: string) => strayPlace('Bash', { command }, folder);
 
 test('notices when an agent is about to work outside of the chosen folder', () => {
-  const next = path.resolve('work/web').replaceAll('\\', '/');
+  const next = path.resolve('/work/web').replaceAll('\\', '/');
   assert.equal(run(`mkdir -p "${next}"`), next);
   assert.equal(run(`npm run build && cd "${next}" && npm test`), next);
   assert.equal(run('cd .. && mkdir web'), '..');
