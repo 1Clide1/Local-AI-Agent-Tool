@@ -72,7 +72,7 @@ const RecycleBinPage = loadAhead(() => import('./RecycleBinPage.js').then((m) =>
 const POLL_MS = 2_000;
 const HIDDEN_POLL_MS = 50_000;
 /** Weak computers and phones are asked half as often. */
-const LIGHT_POLL_MS = 4_000;
+const LIGHT_POLL_MS = 6_000;
 const CHARS_PER_TOKEN = 4;
 const WATCH_MS = 1_500;
 /** Failed status checks in a row before the app counts as turned off. */
