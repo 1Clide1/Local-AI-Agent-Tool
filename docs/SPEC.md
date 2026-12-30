@@ -380,3 +380,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 323. Photo mode starts with its name and the sound of a shutter, without a flash over the page. It shows only when the user picked a model for pictures, not when a text model has a picture made in between. The sound follows the switch for sounds.
 324. Every installed model for pictures and videos can be picked in the menu of the chat. On every device, an open menu is solid and in front of everything else.
 325. The app works out short numbers such as 10k or $2.5m and tells the model their full value. What only looks like one, such as a 4K screen, a 10K run, 5 m of cable or a 7B model, stays as it is.
+326. The best installed model that can see looks at photos for the models that cannot: first those that fit on the graphics card, then the more accurate and the larger. The user can choose another one in Settings, under Models, which says when a choice is slow.
+327. Before a video, the user can pick any installed video model. If a model for pictures or videos cannot be picked next to a photo, the question says which one and why.
+328. The titles and descriptions in the menu of the models are as large as the text of a chat, on every device.
+329. Nothing in the TypeScript files has the type `any`, neither written nor worked out. A test checks it.
