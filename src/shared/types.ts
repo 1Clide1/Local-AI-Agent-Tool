@@ -385,6 +385,8 @@ export interface Status {
   speech: boolean;
   /** The voice model for spoken answers is installed. */
   speaker: boolean;
+  /** The chosen voice model is in memory, so it speaks without loading first. */
+  isVoiceLoaded: boolean;
   /** The voice models that are here. */
   voiceModels: VoiceModel[];
   ram: { usedGb: number; totalGb: number };
