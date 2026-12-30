@@ -12,6 +12,8 @@ import { correctedTemplate } from './chatTemplate.js';
 import { fillsCard, ramToLeave } from '../../shared/load.js';
 import { hostWeightsIn, knownHostWeights, rememberHostWeights, shouldPin } from './hostWeights.js';
 import { planMemory, type MemoryPlan } from './memoryPlan.js';
+import { hardDiskOf } from '../driveKinds.js';
+import { whyNotFromHardDisk } from '../hardDisk.js';
 import { placeOf } from './place.js';
 import { readAhead } from './readAhead.js';
 import { LiveSpeed, type Live } from './liveSpeed.js';
@@ -51,6 +53,8 @@ const STATE_TIMEOUT_MS = 20_000;
 const STARTS_WITH = 60_000;
 
 interface Launch {
+  /** Nothing of the model is read from the drive after the start. */
+  isOnHardDisk: boolean;
   child: ChildProcess;
   closed: Promise<void>;
   /** What the engine wrote while it started. */
@@ -119,17 +123,28 @@ export class LlamaServer {
     this.launch(model, contextTokens, 0);
   }
 
+  /** Changes when a start is given up while the app still looks where the model is. */
+  private lookingFor?: symbol;
+
   /** Starts the engine. Each attempt after a failure uses less memory. */
   private launch(model: Model, contextTokens: number, attempt: number, goesOn = false): void {
     this.detail = undefined;
     this.isShortOfMemory = false;
+    this.state = 'starting';
+    const look = (this.lookingFor = Symbol('look'));
+    void hardDiskOf(model.parts).then((hardDisk) => {
+      if (this.lookingFor === look) this.launchFrom(hardDisk, model, contextTokens, attempt, goesOn);
+    });
+  }
+
+  private launchFrom(hardDisk: string | undefined, model: Model, contextTokens: number, attempt: number, goesOn: boolean): void {
+    this.lookingFor = undefined;
     try {
-      this.current = this.spawnServer(model, contextTokens, attempt);
+      this.current = this.spawnServer(model, contextTokens, attempt, hardDisk);
     } catch (error) {
       this.fail(errorText(error));
       return;
     }
-    this.state = 'starting';
     void this.waitUntilReady(this.current, goesOn);
   }
 
@@ -140,7 +155,8 @@ export class LlamaServer {
       if (this.current === launch) this.launch(model, contextTokens, attempt, launch.isInterrupted);
       return;
     }
-    const canRetry = this.state === 'starting' && !model.fitsGpu && attempt + 1 < MEMORY_MODES.length;
+    // The other ways to load would read parts of the model from the drive later.
+    const canRetry = this.state === 'starting' && !launch.isOnHardDisk && !model.fitsGpu && attempt + 1 < MEMORY_MODES.length;
     if (!canRetry) {
       this.fail(missingLibrary(launch.failure) ?? `The model server stopped: ${launch.failure}`);
       return;
@@ -180,6 +196,7 @@ export class LlamaServer {
   /** Saves the open conversation and stops the engine. */
   async stop(): Promise<void> {
     const launch = this.current;
+    this.lookingFor = undefined;
     // Reading a long conversation again takes up to a minute, and restoring it about a second.
     if (launch && this.state === 'ready') await this.conversation('save');
     this.current = undefined;
@@ -190,7 +207,7 @@ export class LlamaServer {
   }
 
   /** Starts the program and watches it for errors and its end. */
-  private spawnServer(model: Model, contextTokens: number, attempt: number): Launch {
+  private spawnServer(model: Model, contextTokens: number, attempt: number, hardDisk?: string): Launch {
     const executable = llamaServerPath();
     if (!existsSync(executable)) throw new Error(`llama-server was not found at ${executable}`);
 
@@ -202,7 +219,10 @@ export class LlamaServer {
     const freeGb = os.freemem() / GB;
     const { limitsPower, computer } = loadSettings();
     const limitGb = ramToLeave(os.totalmem() / GB, limitsPower);
-    const plan = planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb, limitGb });
+    const isOnHardDisk = hardDisk !== undefined;
+    const problem = hardDisk && whyNotFromHardDisk({ name: model.id, drive: hardDisk, sizeGb: model.sizeGb, fitsGpu: model.fitsGpu, gpuGb: model.hasGpu ? computer?.gpuGb ?? 0 : 0, hasExperts: model.hasExperts ?? false, freeGb, totalGb: os.totalmem() / GB, limitsPower });
+    if (problem) throw new Error(problem);
+    const plan: MemoryPlan = isOnHardDisk ? { memory: 'fast', pin: true } : planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb, limitGb });
     // Each attempt after a failure uses less memory.
     const memory = attempt === 0 || plan.memory === 'light' ? plan.memory : (MEMORY_MODES[attempt] ?? 'light');
     const lean = memory === 'fast' ? plan.lean : undefined;
@@ -213,6 +233,7 @@ export class LlamaServer {
       model: model.path,
       template: correctedTemplate(model.id, model.path),
       pin: attempt === 0 && plan.pin,
+      isOnHardDisk,
       ...(lean ? { lean } : {}),
       vision: this.hasEyes ? model.vision : undefined,
       memory,
@@ -260,6 +281,8 @@ export class LlamaServer {
         const hostGb = hostWeightsIn(tail);
         if (hostGb === undefined || isMeasured) return;
         isMeasured = true;
+        // All of it is in the RAM there, which says nothing about a start from an SSD.
+        if (isOnHardDisk) return;
         // The engine only counts what is not on the graphics card, which would be too little for the next plan.
         if (lean?.layersInRam !== undefined) return;
         rememberHostWeights(model.id, hostGb);
@@ -279,6 +302,7 @@ export class LlamaServer {
     if (!model.fitsGpu && memory === 'light') readAhead(model.parts, Math.max(0, (freeGb - limitGb) * GB), ended.signal).catch(() => undefined);
     const launch: Launch = {
       child,
+      isOnHardDisk,
       said: '',
       startedAt: Date.now(),
       cardBefore,
@@ -299,7 +323,8 @@ export class LlamaServer {
         });
       }),
     };
-    if (!model.fitsGpu && memory === 'fast') this.startAgainOnce(launch, () => os.freemem() / GB < limitGb, LOOKS_SHORT, `Less than ${limitGb} GB of RAM are free, so ${model.id} starts again with less.`);
+    // From a hard disk, there is no way with less RAM, and what is loaded stays.
+    if (!model.fitsGpu && memory === 'fast' && !isOnHardDisk) this.startAgainOnce(launch, () => os.freemem() / GB < limitGb, LOOKS_SHORT, `Less than ${limitGb} GB of RAM are free, so ${model.id} starts again with less.`);
     if (!model.fitsGpu && memory === 'light') {
       const startedAt = Date.now();
       const isRoomy = () => engineGb > 0 && Date.now() - startedAt > LEAST_BETWEEN_MS && planMemory({ id: model.id, sizeGb: model.sizeGb, hostGb: knownHostWeights(model.id), freeGb: os.freemem() / GB + engineGb, limitGb }).memory === 'fast';
