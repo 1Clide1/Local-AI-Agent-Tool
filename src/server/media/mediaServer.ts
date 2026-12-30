@@ -151,10 +151,10 @@ export class MediaServer {
   }
 
   /** Makes one picture or video and returns the file. */
-  async create(prompt: string, settings: MediaSettings, onProgress: (p: Progress) => void, signal: AbortSignal, references: Buffer[] = []): Promise<Buffer> {
+  async create(prompt: string, settings: MediaSettings, onProgress: (p: Progress) => void, signal: AbortSignal, references: Buffer[] = [], strength?: number): Promise<Buffer> {
     const { model } = this;
     if (!model || this.state !== 'ready') throw new Error('The engine is not running');
-    const submitted = await this.request('POST', kindOf(familyOf(model)) === 'image' ? '/sdcpp/v1/img_gen' : '/sdcpp/v1/vid_gen', await this.fitted(mediaRequest(model, prompt, settings, references), references[0], signal));
+    const submitted = await this.request('POST', kindOf(familyOf(model)) === 'image' ? '/sdcpp/v1/img_gen' : '/sdcpp/v1/vid_gen', await this.fitted(mediaRequest(model, prompt, settings, references, strength), references[0], signal));
     const { id } = z.object({ id: z.string() }).parse(submitted);
     const cancel = () => void this.request('POST', `/sdcpp/v1/jobs/${id}/cancel`).catch(() => undefined);
     signal.addEventListener('abort', cancel, { once: true });
