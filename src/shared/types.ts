@@ -70,6 +70,8 @@ export interface Settings {
   /** The app offered its use on a phone. */
   phoneAsked: boolean;
   blurMature: 'ask' | 'on' | 'off';
+  /** The model that looks at photos for those that cannot see. Empty or missing: the best one that is there. */
+  eyes?: string;
   pictures: {
     /** Work out what a description means before making a picture, and ask if something important is open. */
     interpret: boolean;
@@ -161,6 +163,8 @@ export interface ModelInfo {
   isMeasured: boolean;
   /** Its way of writing messages knows tools. Without them it can only talk: no files, no web, no skills and no agents. */
   canUseTools: boolean;
+  /** It can look at photos. */
+  canSee?: boolean;
   /** How often it did what was asked, in tests and on this computer. */
   reliability: Reliability;
   speed: Speed;
