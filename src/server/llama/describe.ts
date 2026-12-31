@@ -13,7 +13,7 @@ export function describeModel({ id, sizeGb, fitsGpu, maxContext, defaultContext,
   const measured = measuredSpeed(id);
   const computer = settings.computer ?? { gpuGb: 0, ramGb: 0 };
   const tokensPerSecond = measured ?? estimateTokens({ id, parameters: 0, ...(architecture ? { architecture } : {}) }, sizeGb * 1024 ** 3, { ...computer, isLowSpec: isLowSpec(settings) });
-  return { id, sizeGb, ...(vision ? { canSee: true } : {}), fitsGpu, maxContext, defaultContext, isShared, canUseTools, tokensPerSecond, isMeasured: measured !== undefined, reliability: reliabilityOf(id), speed: speedFor(tokensPerSecond) };
+  return { id, sizeGb, ...(vision && !isLowSpec(settings) ? { canSee: true } : {}), fitsGpu, maxContext, defaultContext, isShared, canUseTools, tokensPerSecond, isMeasured: measured !== undefined, reliability: reliabilityOf(id), speed: speedFor(tokensPerSecond) };
 }
 
 /** Models a weak computer can run. If none of them is small enough, the large ones stay, so the user can still chat. */
