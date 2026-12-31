@@ -58,7 +58,7 @@ function stateOf(part: MessagePart): string {
     case 'thinking':
       return String(part.text.length);
     case 'tool':
-      return part.call.result === undefined ? 'running' : 'done';
+      return part.call.result === undefined ? 'running' : `${part.call.isError ? 'failed' : 'done'} ${part.call.result.length}`;
     case 'helper':
       return `${part.helper.state} ${part.helper.steps} ${part.helper.activity ?? ''}`;
     case 'market':
