@@ -62,6 +62,11 @@ test('every text can be read in every theme', () => {
   assert.deepEqual(tooWeak, []);
 });
 
+test('selected text has the colours of the scheme, also on a message in the accent colour', () => {
+  assert.match(css, /^::selection \{ background: var\(--accent\); color: var\(--on-accent\);/m);
+  assert.match(css, /\.msg\.user \.bubble \*::selection \{ background: var\(--on-accent\); color: var\(--accent\); \}/);
+});
+
 test('the trail ends when the mouse rests, so that nothing is drawn any more', () => {
   for (const { lifeMs } of Object.values(TRAILS)) {
     const spots = [{ x: 0, y: 0, at: 0, chance: 0 }, { x: 5, y: 5, at: 100, chance: 1 }];
