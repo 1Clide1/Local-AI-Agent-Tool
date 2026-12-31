@@ -440,7 +440,7 @@ or paste a name or link. You can also ask in Chat or Agents: "Find me a small mo
 - **Move** a model to another drive, where it goes into the folder `Models`, or into any folder. **Add folder** makes the app read every model in a folder for good.
 - **Delete** puts a model into the recycle bin of your computer. If the bin is too small for it, the app asks before it is gone for good.
 - **Test** gives a model eight small jobs, such as finding a bug or accepting a no, and a program checks the results. It takes 5 to 20 minutes. **Model tests and statistics** shows them next to
-  the goals that your agents reached, also for models that you deleted.
+  the goals that your agents reached. A deleted model disappears from there and from the analytics, and its results are back when you download it again.
 - **Long coding session:** in **Settings > Analytics**, **Test every model** lets each downloaded chat model build a Pac-Man web app. **Download PDF** saves the analytics and the long coding results, with bars. The app cannot send email.
 
 ### Low-spec mode
