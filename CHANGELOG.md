@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.3 - 2026-12-31
+
+### Changed
+- Model tests, statistics, analytics, their PDFs and the last used models only show models that are on this computer. The results of a deleted model are back when you download it again.
+- Selected text has the colours of the colour scheme.
+
 ## 1.10.2 - 2026-12-31
 
 ### Changed
