@@ -501,7 +501,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     shutDown();
   });
   addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined || modelTest.isRunning || testingEveryModel });
-  addAnalyticsRoutes(app, { analytics, memory, statistics });
+  addAnalyticsRoutes(app, { analytics, memory, statistics, listModels });
   addModelRoutes(app, { engines, listModels, forgetModels: () => { modelScan = undefined; parts = undefined; }, startModel });
   addSkillRoutes(app);
   addRecycleBinRoutes(app, chats, (chat) => {
