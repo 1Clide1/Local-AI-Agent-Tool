@@ -19,10 +19,9 @@ export interface ModelTestStatus {
   problem?: string;
 }
 
-/** What is kept about a model that worked on goals here, also once it is deleted. */
+/** What is kept about a model that worked on goals here, also once it is deleted. Only models on this computer are shown. */
 export interface ModelStatistics {
   id: string;
-  isInstalled: boolean;
   sizeGb?: number;
   /** The small jobs that the app gives every model when it tests it. Only the latest result of each. */
   tests: Reliability;
