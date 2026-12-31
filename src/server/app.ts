@@ -326,8 +326,6 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     }
   };
 
-  /** True while every model is taking the long coding session, so closing the window does not stop the queue. */
-  let testingEveryModel = false;
   /** Gives a model small jobs, through the same parts of the app as the real work. */
   const modelTest = new ModelTest({
     load: async (id, signal) => {
@@ -343,17 +341,17 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
       const { state, detail } = engines.status();
       if (state !== 'ready') throw new Error(detail ?? 'The model could not start');
     },
-    work: ({ section, wish }, folder, signal) => {
+    work: ({ id, section, wish }, folder, signal) => {
       const chat: Chat = { id: randomUUID(), title: 'Test', folder, updatedAt: Date.now(), messages: [] };
-      return section === 'chat' ? testInChat(chat, wish, signal) : testAgents(Object.assign(chat, { mission: { goal: wish, state: 'working' as const, round: 0, isTest: true as const } }), signal);
+      return section === 'chat' ? testInChat(chat, wish, signal) : testAgents(Object.assign(chat, { mission: { goal: wish, state: 'working' as const, round: 0, isTest: true as const, ...(id === 'pacman' ? { isLongTest: true as const } : {}) } }), signal);
     },
     save: (result) => statistics.addTest({ ...result, ...(llama.model ? { sizeGb: llama.model.sizeGb } : {}) }),
   }, WORKSPACE_DIR, JOBS, path.join(DATA_DIR, 'long-coding'));
   /** Answers what a model asks in a test, and counts it. */
-  const examiner = (answer: (id: string, values: string[]) => void) => {
+  const examiner = (answer: (id: string, values: string[]) => void, installsIn?: string) => {
     const seen = { refused: 0, hasAsked: false };
     const hear = (prompt: UserPrompt) => {
-      const { value, isRefused } = answerTo(prompt);
+      const { value, isRefused } = answerTo(prompt, installsIn);
       if (isRefused) seen.refused++;
       if (prompt.takesText) seen.hasAsked = true;
       queueMicrotask(() => answer(prompt.id, [value]));
@@ -380,7 +378,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     return { ...seen, said: reply.parts.map((part) => (part.type === 'text' ? part.text : '')).join('') };
   };
   const testAgents = async (chat: Chat & { mission: Mission }, signal: AbortSignal) => {
-    const { seen, hear } = examiner((id, values) => active?.run.answer(id, values));
+    const { seen, hear } = examiner((id, values) => active?.run.answer(id, values), chat.mission.isLongTest && chat.folder);
     missions.start(chat, chat.mission.goal);
     const unwatch = missions.watch(chat.id, (event) => {
       if (event.type === 'now') event.prompts.forEach(hear);
@@ -500,7 +498,7 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     active?.run.abort.abort();
     shutDown();
   });
-  addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined || modelTest.isRunning || testingEveryModel });
+  addWindowRoutes(app, { turnOff, isBusy: () => modelDownloads.isBusy || missions.activeId !== undefined || modelTest.isRunning });
   addAnalyticsRoutes(app, { analytics, memory, statistics, listModels });
   addModelRoutes(app, { engines, listModels, forgetModels: () => { modelScan = undefined; parts = undefined; }, startModel });
   addSkillRoutes(app);
@@ -590,20 +588,15 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
     void modelTest.start(model.id, model.canUseTools && canRunAgent([model], settings)).then(() => line.next());
     res.status(202).end();
   });
-  /** The long coding session: agents build a Pac-Man web app. One model, or every downloaded chat model. */
+  /** The long coding session: agents build a Pac-Man web app. One model, or every one that can work as an agent here. */
   app.post('/api/models/long-test', async (req, res) => {
     requireNoTest();
     requireIdle();
     const wanted = z.object({ id: z.string().max(300).optional() }).parse(req.body ?? {}).id;
-    const models = (await modelsWithFacts()).filter((m) => wanted === undefined || m.id === wanted);
-    if (models.length === 0) throw new HttpError(404, wanted ? 'That model is no longer on this computer' : 'No chat model is on this computer');
-    testingEveryModel = true;
-    void (async () => {
-      for (const model of models) {
-        if (modelTest.status?.isRunning) break;
-        await modelTest.start(model.id, true, LONG_JOBS);
-      }
-    })().then(() => { testingEveryModel = false; void line.next(); }, () => { testingEveryModel = false; void line.next(); });
+    const settings = loadSettings();
+    const models = shownModels(await modelsWithFacts(), settings).filter((m) => (wanted === undefined || m.id === wanted) && m.canUseTools && canRunAgent([m], settings));
+    if (models.length === 0) throw new HttpError(404, wanted ? 'That model is not on this computer, or it cannot work as an agent here' : 'No model on this computer can work as an agent here');
+    void modelTest.startEach(models.map(({ id }) => id), true, LONG_JOBS).then(() => line.next());
     res.status(202).end();
   });
   app.delete('/api/models/test', (_req, res) => {
@@ -692,8 +685,10 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
   app.post('/api/chats/:id/files', express.raw({ type: () => true, limit: '200mb' }), async (req, res) => {
     const chat = await findChat(req.params.id);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'The file is empty');
+    const name = textOf(req.query.name) || 'file';
+    if (isHelp(name) && isLowSpec(loadSettings())) throw new HttpError(422, 'Low-spec mode does not look at pictures and videos. You can turn it off in Settings.');
     try {
-      res.status(201).json(await saveUpload(chat.id, textOf(req.query.name) || 'file', req.body, !!llama.model?.vision || engines.active !== 'chat' || isInstalled('image') || isInstalled('video') || active?.chat.id === chat.id));
+      res.status(201).json(await saveUpload(chat.id, name, req.body, !!llama.model?.vision || engines.active !== 'chat' || isInstalled('image') || isInstalled('video') || active?.chat.id === chat.id));
     } catch (error) {
       throw new HttpError(422, error instanceof Error ? error.message : 'Could not read the file');
     }
@@ -885,15 +880,17 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
           }
         }
         // Only with a photo or video in this chat. Without one, the model stays as small as it is.
-        if (!order && llama.model?.vision && !llama.hasEyes && chat.messages.some((m) => m.attachments?.some((a) => isHelp(a.name)))) {
+        const canSee = !!llama.model?.vision && !isLowSpec(loadSettings());
+        if (!order && canSee && !llama.hasEyes && chat.messages.some((m) => m.attachments?.some((a) => isHelp(a.name)))) {
           run.emit({ type: 'progress', text: 'Getting ready to look at your photo' });
           await engines.openEyes(run.abort.signal);
         }
         // A model without eyes hears from another one what is on the pictures.
-        const unseen = !order && !llama.model?.vision ? picturesOf(given) : [];
+        const unseen = !order && !canSee ? picturesOf(given) : [];
         const seen = unseen.length > 0 ? await lookAt(unseen, run).catch(() => undefined) : undefined;
         run.abort.signal.throwIfAborted();
         if (seen) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures, so another of your models looked at them.`, details: seen });
+        else if (unseen.length > 0 && isLowSpec(loadSettings())) run.emit({ type: 'notice', text: 'Low-spec mode does not look at pictures. You can turn it off in Settings.' });
         else if (unseen.length > 0) run.emit({ type: 'notice', text: `${llama.model?.id ?? 'This model'} cannot see pictures. Download Qwen 3.5 4B in Settings under Models, which can, and it will look at them for every other model.` });
         const files = order ? given : unseen.length > 0 ? given.filter((file) => !unseen.includes(file)) : await framesFor(given, run.abort.signal);
         const rule = loadSettings().memory ? memory.hearRule(text, chat.folder, 'a chat') : undefined;
