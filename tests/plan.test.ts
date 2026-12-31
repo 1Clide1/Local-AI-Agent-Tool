@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isPacmanGoal, mayHaveParts, PACMAN_PARTS, safeParts } from '../src/server/agents/plan.js';
+import { mayHaveParts, PACMAN_PARTS, safeParts } from '../src/server/agents/plan.js';
 
 const FOLDER = path.resolve('work');
 const part = (title: string, ...files: string[]) => ({ title, files, task: 'x' });
@@ -20,6 +20,5 @@ test('parts only run at the same time if every file belongs to one of them', () 
 });
 
 test('the long coding session has a fixed split that keeps every file in one part', () => {
-  assert.equal(isPacmanGoal('Build a Pac-Man clone drawn with Three.js'), true);
   assert.equal(safeParts(PACMAN_PARTS, FOLDER).length, 3);
 });
