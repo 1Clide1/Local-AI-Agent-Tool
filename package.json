@@ -18,7 +18,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check": "npm run typecheck && npm run lint && npm test",
-    "prestart": "npm run build",
+    "prestart": "node scripts/install-missing.mjs && npm run build",
     "service": "node scripts/service.mjs",
     "password": "tsx src/server/access/setPassword.ts",
     "trust": "tsx src/server/trust.ts",
