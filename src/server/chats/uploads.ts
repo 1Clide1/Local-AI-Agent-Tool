@@ -6,11 +6,15 @@ import { UPLOADS_DIR } from '../config.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
-/** Makes a file name safe to use on Windows. */
+/** Windows gives these names to devices, with any ending. A file called nul.txt would be written into nothing. */
+const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i;
+
+/** Makes a file name safe to use on Windows, which also drops dots and spaces at the end. */
 export function safeName(name: string): string {
   const base = path.basename(name.replace(/\\/g, '/'));
   // eslint-disable-next-line no-control-regex
-  return base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(-120) || 'file';
+  const plain = base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').slice(-120).replace(/^[. ]+|[. ]+$/g, '').replace(DEVICE, '_$&');
+  return plain || 'file';
 }
 
 /** Reads the text of PDF and Word files, which the model cannot open itself. */
