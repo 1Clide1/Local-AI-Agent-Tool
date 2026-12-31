@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.2 - 2026-12-31
+
+### Changed
+- The model menu opens at the model that is chosen, on computers and phones.
+
 ## 1.10.1 - 2026-12-30
 
 ### Fixed
