@@ -32,8 +32,9 @@ const TABLES = `
 /** Only finished answers say how long one takes. The tokens of the others were read and written all the same. */
 const SUMS = `count(*) AS requests, avg(CASE WHEN ending = 'done' THEN first_seconds END) AS firstSeconds, avg(CASE WHEN ending = 'done' THEN seconds END) AS seconds,
   avg(tokens_per_second) AS tokensPerSecond, sum(tokens_written) AS tokensWritten, sum(tokens_read) AS tokensRead, sum(tokens_reused) AS tokensReused`;
-/** An empty text stands for everything. */
-const CHOSEN = `at >= :since AND (:section = '' OR section = :section) AND (:modelId = '' OR model_id = :modelId)`;
+/** An empty text stands for everything. Models that are not on this computer stay out, if the list of those that are is given. */
+const CHOSEN_MODEL = `(:modelId = '' OR model_id = :modelId) AND (:installed = '' OR model_id IN (SELECT value FROM json_each(nullif(:installed, ''))))`;
+const CHOSEN = `at >= :since AND (:section = '' OR section = :section) AND ${CHOSEN_MODEL}`;
 
 const maybe = z.number().nullable().transform((value) => value ?? undefined);
 const section = z.enum(['chat', 'agents']);
@@ -56,6 +57,8 @@ export interface Filter {
   days: number;
   section?: Section | undefined;
   modelId?: string | undefined;
+  /** The models on this computer. Without them, those that were deleted count too. */
+  installed?: string[] | undefined;
 }
 
 /**
@@ -126,16 +129,17 @@ export class Analytics {
     }, undefined);
   }
 
-  report({ days, section: place, modelId = '' }: Filter): Omit<AnalyticsReport, 'memory' | 'longCoding'> {
+  report({ days, section: place, modelId = '', installed: ids }: Filter): Omit<AnalyticsReport, 'memory' | 'longCoding'> {
     const since = new Date(this.now().getTime() - days * DAY_MS).toISOString();
-    const chosen = { since, section: place ?? '', modelId };
+    const installed = ids ? JSON.stringify(ids) : '';
+    const chosen = { since, section: place ?? '', modelId, installed };
     return this.safely(() => {
       const { db } = this;
       const span = z.object({ first: z.string().nullable(), last: z.string().nullable() }).parse(db.prepare('SELECT min(at) AS first, max(at) AS last FROM samples WHERE at >= ?').get(since));
       const seconds = Math.max(LEAST_POINT_SECONDS, Math.ceil((Date.parse(span.last ?? since) - Date.parse(span.first ?? since)) / 1000 / MOST_POINTS));
       return {
         loads: db.prepare(`SELECT model_id AS modelId, at, seconds, context_tokens AS contextTokens, card_gb AS cardGb, ram_gb AS ramGb, ssd_gb AS ssdGb, limits_power AS limitsPower
-          FROM loads WHERE :modelId = '' OR model_id = :modelId ORDER BY id DESC LIMIT ${MOST_LOADS}`).all({ modelId }).map((row) => loadSchema.parse(row)),
+          FROM loads WHERE ${CHOSEN_MODEL} ORDER BY id DESC LIMIT ${MOST_LOADS}`).all({ modelId, installed }).map((row) => loadSchema.parse(row)),
         days: db.prepare(`SELECT date(at, 'localtime') AS day, section, ${SUMS} FROM requests WHERE ${CHOSEN} GROUP BY day, section ORDER BY day, section`).all(chosen).map((row) => daySchema.parse(row)),
         models: db.prepare(`SELECT model_id AS modelId, section, ${SUMS} FROM requests WHERE ${CHOSEN} GROUP BY model_id, section ORDER BY requests DESC, model_id`).all(chosen).map((row) => modelSchema.parse(row)),
         compressions: db.prepare(`SELECT model_id AS modelId, section, at, tokens_before AS before, tokens_after AS after, seconds FROM compressions WHERE ${CHOSEN} ORDER BY id DESC LIMIT ${MOST_COMPRESSIONS}`)
