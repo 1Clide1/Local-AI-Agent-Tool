@@ -27,8 +27,8 @@ You need [Node.js](https://nodejs.org) 20 or newer and git.
 **Windows and Windows Server**
 
 ```powershell
-git clone https://github.com/1Clide1/qwen-harness.git
-cd qwen-harness
+git clone https://github.com/1Clide1/Local-AI-Agent-Tool.git local-ai
+cd local-ai
 npm install
 npm start
 ```
@@ -53,8 +53,8 @@ sudo apt update && sudo apt install -y git libgomp1 bubblewrap socat
 sudo adduser --disabled-password --gecos "" agent
 sudo loginctl enable-linger agent
 sudo machinectl shell agent@    # or: sudo -iu agent
-git clone https://github.com/1Clide1/qwen-harness.git
-cd qwen-harness
+git clone https://github.com/1Clide1/Local-AI-Agent-Tool.git local-ai
+cd local-ai
 npm install
 npm start
 ```
@@ -115,8 +115,8 @@ You need [Docker](https://docs.docker.com/engine/install/) with Compose on a Lin
 [HTTPS turned on](https://tailscale.com/kb/1153/enabling-https).
 
 ```bash
-git clone https://github.com/1Clide1/qwen-harness.git
-cd qwen-harness
+git clone https://github.com/1Clide1/Local-AI-Agent-Tool.git local-ai
+cd local-ai
 docker compose up -d --build
 docker compose logs tailscale
 ```
