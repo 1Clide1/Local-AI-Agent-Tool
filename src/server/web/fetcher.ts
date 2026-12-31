@@ -140,15 +140,30 @@ function robotsRules(robots: string, agent: string): RobotsRule[] {
   return (named.length ? named : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
 }
 
+/**
+ * Whether an address begins like a rule, in which * stands for anything and $ for the end. It goes through the address once. As a regular
+ * expression, a rule with many stars would take hours, and a website could stop the whole app with it.
+ */
+function matchesRule(pattern: string, address: string): boolean {
+  const isWhole = pattern.endsWith('$');
+  const [first = '', ...rest] = (isWhole ? pattern.slice(0, -1) : pattern).split('*');
+  if (!address.startsWith(first)) return false;
+  const last = isWhole ? rest.pop() : undefined;
+  let at = first.length;
+  for (const part of rest) {
+    const found = address.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  if (!isWhole) return true;
+  return last === undefined ? at === address.length : address.length - last.length >= at && address.endsWith(last);
+}
+
 /** The longest matching rule wins, and "allow" wins a tie. */
 export function robotsAllows(robots: string, pathname: string, agent = 'local-ai-agent'): boolean {
   let best = { length: -1, allow: true };
   for (const { allow, pattern } of robotsRules(robots, agent)) {
-    const anchored = pattern.endsWith('$');
-    const source = (anchored ? pattern.slice(0, -1) : pattern)
-      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*+/g, '.*');
-    if (!new RegExp(`^${source}${anchored ? '$' : ''}`).test(pathname)) continue;
+    if (!matchesRule(pattern, pathname)) continue;
     if (pattern.length > best.length || (pattern.length === best.length && allow)) best = { length: pattern.length, allow };
   }
   return best.allow;
