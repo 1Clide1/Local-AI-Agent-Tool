@@ -210,6 +210,8 @@ export interface Mission {
   attached?: Attachment[];
   /** Part of the test of a model. Nobody watches it, it is not kept, and no other model takes over. */
   isTest?: true;
+  /** The long coding session: its parts are always split the same way, and an agent that asks for the user is sent back to work. */
+  isLongTest?: true;
   /** What starts the work when its turn comes. Only counts while it waits. */
   waitsWith?: string;
   /** When it was last worked on or put in the line. Older work does not go on by itself after the app was closed. */
