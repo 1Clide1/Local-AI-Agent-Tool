@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { accuracyOf, type Accuracy } from '../shared/reliability.js';
 import { performanceOf } from '../shared/modelAdvice.js';
 import { loadOf } from '../shared/load.js';
 import type { ModelInfo, Settings, Speed } from '../shared/types.js';
+import { scrollToMiddle } from './menuScroll.js';
 import { Icon } from './ui/Icon.js';
 import { Button } from './ui/index.js';
 
@@ -79,6 +80,13 @@ export function ModelMenu({ hasTabs = false, groups, current, tag, label, isDisa
     };
     addEventListener('pointerdown', close);
     return () => removeEventListener('pointerdown', close);
+  }, [isOpen]);
+  /** Opens at the chosen model, before the first picture, so that nobody has to look for it. Only the list scrolls, never the page. */
+  useLayoutEffect(() => {
+    const line = list.current?.querySelector('[aria-selected="true"]');
+    if (!isOpen || !list.current || !line) return;
+    const { top, height } = list.current.getBoundingClientRect();
+    list.current.scrollTop = scrollToMiddle({ top, height, scrolled: list.current.scrollTop }, line.getBoundingClientRect());
   }, [isOpen]);
   const open = () => {
     setActive(Math.max(0, models.findIndex((m) => m.id === current)));
