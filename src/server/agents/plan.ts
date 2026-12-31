@@ -49,8 +49,6 @@ export const PACMAN_PARTS: Part[] = [
   { title: 'Three.js page', files: ['src/client.ts', 'public/index.html', 'public/style.css', 'README.md'], task: 'Draw the Pac-Man game with Three.js in src/client.ts. The page is public/index.html. Write README.md with how to start the server and how to run the tests.' },
 ];
 
-export const isPacmanGoal = (goal: string): boolean => /Pac-Man clone/i.test(goal);
-
 /** Splits a goal for sub-agents. Small models forget to do this by themselves. Empty if one agent should do it alone. */
 export async function planParts(llama: Pick<LlamaServer, 'url' | 'apiKey'>, goal: string, folder: string, names: string[], signal: AbortSignal): Promise<Part[]> {
   const response = await fetch(`${llama.url}/v1/chat/completions`, {
