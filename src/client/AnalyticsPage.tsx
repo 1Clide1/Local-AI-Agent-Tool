@@ -104,18 +104,22 @@ const average = (rows: RequestSums[], section: Section) => sumUp(rows.filter((ro
 export function AnalyticsPage({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [days, setDays] = useState<number>(30);
   const [section, setSection] = useState<Section | ''>('');
-  const [model, setModel] = useState('');
+  const [picked, setModel] = useState('');
   const [measure, setMeasure] = useState<(typeof MEASURES)[number]>(MEASURES[0]);
   const [report, setReport] = useState<AnalyticsReport>();
-  /** Also those that were deleted since. They stay in the list while one of them is chosen. */
-  const [known, setKnown] = useState<string[]>([]);
+  /** They stay in the list while one of them is chosen. */
+  const [seen, setSeen] = useState<string[]>([]);
+  const installed = status.models.map(({ id }) => id).join('|');
+  const known = seen.filter((id) => status.models.some((m) => m.id === id));
+  // A model that was deleted meanwhile is no longer chosen.
+  const model = known.includes(picked) ? picked : '';
   const isWorking = status.answering !== undefined || status.mission !== undefined;
   useEffect(() => {
     let isOpen = true;
     const look = () => api.analytics({ days, section, model }).then((next) => {
       if (!isOpen) return;
       setReport(next);
-      setKnown((before) => [...new Set([...before, ...next.models.map((m) => m.modelId), ...next.loads.map((l) => l.modelId)])].toSorted());
+      setSeen((before) => [...new Set([...before, ...next.models.map((m) => m.modelId), ...next.loads.map((l) => l.modelId)])].toSorted());
     }, onError);
     void look();
     const timer = setInterval(() => void look(), LOOK_MS);
@@ -123,7 +127,7 @@ export function AnalyticsPage({ status, onError }: { status: Status; onError: (e
       isOpen = false;
       clearInterval(timer);
     };
-  }, [days, section, model, isWorking, onError]);
+  }, [days, section, model, isWorking, installed, onError]);
   if (!report) return null;
   const { memory } = report;
   const all = sumUp(report.days), [chat, agents] = [average(report.days, 'chat'), average(report.days, 'agents')];
