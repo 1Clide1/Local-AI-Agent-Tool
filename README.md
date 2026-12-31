@@ -123,6 +123,7 @@ Run `sh start.sh` in the folder. Chat, code and web are made for it. There was n
 #### On every system
 
 This installs what the app needs and opens it in its own window. It needs Chrome for that. The address is http://localhost:4317. If Node.js is missing, it helps you get it.
+`npm start` in the folder does the same. The first start installs the packages, which takes about a minute.
 Where a feature has no ready-made download for your system, the setup links to the official instructions. Keep the terminal open for now.
 
 ### 2. Pick a model and click Download
