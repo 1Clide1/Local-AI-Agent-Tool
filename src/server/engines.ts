@@ -1,4 +1,5 @@
 import type { EngineId, MediaKind, MediaSettings } from '../shared/media.js';
+import { isLowSpec } from '../shared/lowSpec.js';
 import { HELPER_CONTEXT, helperModels } from '../shared/agents.js';
 import type { Settings, Status } from '../shared/types.js';
 import { contextFor } from '../shared/types.js';
@@ -90,7 +91,8 @@ export class Engines {
   /** Loads the running chat model again with the part that looks at pictures, if it has one and it is not loaded yet. */
   async openEyes(signal: AbortSignal): Promise<void> {
     const { model } = this.chat;
-    if (!model?.vision || this.chat.hasEyes) return;
+    // Low-spec mode never loads that part, so starting again would change nothing.
+    if (!model?.vision || this.chat.hasEyes || isLowSpec(this.settings())) return;
     await this.startChat(model, signal, true);
     while (this.current.state === 'starting') {
       signal.throwIfAborted();
