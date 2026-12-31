@@ -81,6 +81,6 @@ export const reusedShare = ({ tokensRead, tokensReused, tokensWritten }: Pick<Re
 export const durationText = (seconds: number): string =>
   seconds < 10 ? `${Number(seconds.toFixed(1))} s` : seconds < 120 ? `${Math.round(seconds)} s` : seconds < 7_200 ? `${Math.round(seconds / 60)} min` : `${Number((seconds / 3_600).toFixed(1))} h`;
 
-/** Short enough for an axis: 950, 12K, 3.4M. */
+/** Short enough for an axis: 950, 12K, 3.4M, 1.2B. */
 export const countText = (count: number): string =>
-  count < 1_000 ? String(Math.round(count)) : count < 1_000_000 ? `${Number((count / 1_000).toFixed(count < 10_000 ? 1 : 0))}K` : `${Number((count / 1_000_000).toFixed(1))}M`;
+  count < 999.5 ? String(Math.round(count)) : count < 999_500 ? `${Number((count / 1_000).toFixed(count < 10_000 ? 1 : 0))}K` : count < 999_950_000 ? `${Number((count / 1_000_000).toFixed(1))}M` : `${Number((count / 1_000_000_000).toFixed(1))}B`;
