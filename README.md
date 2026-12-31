@@ -78,14 +78,7 @@ No account, no subscription, and nothing you type leaves your computer unless yo
 
 ### From your message to the answer
 
-```mermaid
-flowchart LR
-  You([You]) -->|message, voice, link, files| Window[App window]
-  Window --> Agent[Agent on your PC]
-  Agent <-->|thinks| Model[(AI model on your graphics card and RAM)]
-  Agent -->|asks you first| Tools[Files, commands, web, pictures, video]
-  Tools -->|result| Agent
-```
+**You** send a message, voice, a link or files to the **app window**. The **agent on your PC** reads it with the **AI model on your graphics card and RAM**. If it needs files, a command, the web, a picture or a video, **the app asks you first**. The result goes back to the agent, and the answer comes back to you.
 
 1. You write a message in the app window.
 2. An AI model on your own graphics card and RAM reads it and decides what to do.
@@ -105,8 +98,8 @@ You need [Git](https://git-scm.com/downloads) and [Node.js 22.13 or later](https
 ### 1. Get the app and start it
 
 ```
-git clone https://github.com/1Clide1/qwen-harness.git
-cd qwen-harness
+git clone https://github.com/1Clide1/Local-AI-Agent-Tool.git local-ai
+cd local-ai
 ```
 
 #### Windows 10 and 11
@@ -125,7 +118,7 @@ too. Pictures and video are only on Windows so far.
 #### macOS with an Apple chip
 
 Run `sh start.sh` in the folder. Chat, code and web are made for it. There was no Mac to try it on, so it only gets tested
-[automatically on GitHub](https://github.com/1Clide1/qwen-harness/actions/workflows/check.yml), where each run keeps a recording.
+[automatically on GitHub](https://github.com/1Clide1/Local-AI-Agent-Tool/actions/workflows/check.yml), where each run keeps a recording.
 
 #### On every system
 
@@ -174,7 +167,7 @@ from then on, without a terminal. If the app already runs, the shortcut just ope
 **Docker and Tailscale,** the shortest way:
 
 ```bash
-git clone https://github.com/1Clide1/qwen-harness.git && cd qwen-harness
+git clone https://github.com/1Clide1/Local-AI-Agent-Tool.git local-ai && cd local-ai
 docker compose up -d --build
 docker compose logs tailscale                                       # open the link to sign in
 docker compose exec app node dist/server/access/setPassword.js      # password and address
