@@ -179,7 +179,7 @@ export class Statistics {
   private tested = new Map<string, Reliability>();
 
   /** Every model that ever worked on a goal or a test here, the best at coding first. */
-  all(): Omit<ModelStatistics, 'isInstalled'>[] {
+  all(): ModelStatistics[] {
     // Looking something up does not have to make a file.
     if (!this.opened && !['statistics.db', 'track-record.json'].some((name) => existsSync(path.join(this.folder, name)))) return [];
     try {
