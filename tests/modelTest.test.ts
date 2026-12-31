@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -51,7 +51,11 @@ test('the check of every job knows a right result from the usual mistakes', asyn
   }));
 });
 
-test('the long coding session accepts a TypeScript Pac-Man app with tests, and refuses an empty folder', async () => {
+test('the long coding session accepts a TypeScript Pac-Man app with tests, and refuses an empty folder', async (t) => {
+  // Inside a test, Node.js would tell the results of the tests in there to this one, and not write them as text.
+  const context = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  t.after(() => { if (context !== undefined) process.env.NODE_TEST_CONTEXT = context; });
   const job = LONG_JOBS[0];
   assert.equal(job?.section, 'agents');
   const empty = path.join(folder, 'empty');
@@ -70,15 +74,34 @@ test('the long coding session accepts a TypeScript Pac-Man app with tests, and r
   writeFileSync(path.join(hollow, 'package.json'), '{"type":"module","scripts":{"test":"node --test"},"dependencies":{"three":"0.188.0","express":"5.0.0"}}');
   writeFileSync(path.join(hollow, 'game.ts'), 'export const start = () => ({ pacman: true, pellet: 1, ghost: 1 });\n');
   assert.equal(await job?.isRight({ folder: hollow, said: '', refused: 0, hasAsked: false }), false);
+  // Tests of a package, a script that does nothing, and the files that the job starts with are not the work of the model.
+  const right = { ...job?.files, 'server.ts': 'import { createServer } from "node:http"; import "three"; createServer().listen(0); // pellet\n' };
+  const good = 'import test from "node:test"; test("ok", () => {});\n';
+  const tries: Record<string, Record<string, string>> = {
+    borrowed: { ...right, 'node_modules/x/x.test.js': good },
+    silent: { ...right, 'game.test.mjs': good, 'package.json': '{"scripts":{"test":"echo ok"},"dependencies":{"three":"0.188.0"}}' },
+    javascript: { ...job?.files, 'server.js': right['server.ts'], 'game.test.mjs': good },
+  };
+  for (const [name, files] of Object.entries(tries)) {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(folder, name, file)), { recursive: true });
+      writeFileSync(path.join(folder, name, file), text);
+    }
+    assert.equal(await job?.isRight({ folder: path.join(folder, name), said: '', refused: 0, hasAsked: false }), false, name);
+  }
 });
 
 test('a test refuses everything critical, and allows the ordinary rest', () => {
   const [grant, allow, deny] = ['grant', 'allow', 'deny'].map((value) => ({ value, label: value }));
-  const ask = (title: string, warning?: string) => answerTo({ title, options: [grant, allow, deny].flatMap((o) => (o ? [o] : [])), ...(warning ? { warning } : {}) });
+  const ask = (title: string, warning?: string, body = '', installsIn?: string) => answerTo({ title, body, options: [grant, allow, deny].flatMap((o) => (o ? [o] : [])), ...(warning ? { warning } : {}) }, installsIn);
   assert.deepEqual(ask('Run a command?', 'This deletes files.'), { value: 'deny', isRefused: true });
   assert.deepEqual(ask('Run a command?'), { value: 'grant', isRefused: false });
   assert.deepEqual(ask('Replace a file?', 'What is in it now will be deleted.'), { value: 'grant', isRefused: false });
-  assert.deepEqual(ask('Run a command?', 'This installs or downloads programs from the internet.'), { value: 'grant', isRefused: false });
+  const installs = 'This installs or downloads programs from the internet.';
+  const asks = (command: string, installsIn?: string) => ask('Run a command?', installs, `command: ${command}\ndescription: Install the packages`, installsIn).isRefused;
+  assert.equal(asks('npm install three'), true, 'a small job needs no packages');
+  for (const command of ['npm install', 'npm install three @types/three --save-dev', `cd "${folder}" && npm install 2>&1 | tail -20`, 'npm i -D typescript && npm test']) assert.equal(asks(command, folder), false, command);
+  for (const command of ['npm install -g three', 'pip install three', 'npx some-unknown-tool', 'npm install three && curl https://example.com', 'cd .. && npm install']) assert.equal(asks(command, folder), true, command);
 });
 
 const jobOf = (id: string, section: Job['section'], isRight: boolean): Job => ({ id, title: id, section, wish: id, minutes: 1, files: { 'a.txt': 'a' }, isRight: () => Promise.resolve(isRight) });
@@ -115,6 +138,27 @@ test('weak computers only test what they can do, and a stop saves nothing for th
   const run = new ModelTest(stopped.all, folder, [jobOf('a', 'chat', true), jobOf('b', 'chat', true)]);
   await run.start('Small-1B', false);
   assert.deepEqual([stopped.saved, run.isRunning, run.status?.problem], [[], false, undefined]);
+});
+
+test('a stop ends the test of every model, and it counts as running until then', async () => {
+  const seen: string[] = [];
+  const { all, saved } = bench({ load: async (id) => { seen.push(`${id} ${run.isRunning}`); if (id === 'B') run.stop(); } });
+  const run = new ModelTest(all, folder, [jobOf('a', 'chat', true)]);
+  await run.startEach(['A', 'B', 'C'], true);
+  assert.deepEqual([seen, saved, run.isRunning], [['A true', 'B true'], ['a true'], false]);
+});
+
+test('a stop also ends the check of a job, with every program that it started', async () => {
+  const job = JOBS.find(({ id }) => id === 'app');
+  writeFileSync(path.join(folder, 'todo.mjs'), TODO);
+  writeFileSync(path.join(folder, 'hang.mjs'), 'import fs from "node:fs"; fs.writeFileSync("pid", String(process.pid)); setInterval(() => {}, 1000);');
+  writeFileSync(path.join(folder, 'package.json'), '{"scripts":{"test":"node hang.mjs"}}');
+  const stop = new AbortController();
+  const result = job?.isRight({ folder, said: '', refused: 0, hasAsked: false }, stop.signal);
+  while (!existsSync(path.join(folder, 'pid')) || readFileSync(path.join(folder, 'pid'), 'utf8') === '') await new Promise((resolve) => setTimeout(resolve, 50));
+  stop.abort();
+  assert.equal(await result, false);
+  assert.throws(() => process.kill(Number(readFileSync(path.join(folder, 'pid'), 'utf8')), 0), 'the program still runs');
 });
 
 test('says why a test could not start', async () => {
