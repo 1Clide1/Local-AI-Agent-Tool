@@ -60,7 +60,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
     they should be, and let the user pick one to download. For pictures and videos the app has its own models (item 49).
 45. The sidebar shows processor use next to graphics memory and RAM.
 46. Models can be deleted in Settings or by asking the model. Both always ask first, whatever the timed permission says.
-47. Settings lists the last used models, with "(deleted)" behind those no longer on the computer.
+47. Settings lists the last used models that are still on the computer.
 48. Permission is asked for every action the harness can do, including reading and searching. Only the timed permission
     (item 35) skips questions for a while, and the user can turn that option off.
 49. The app can switch between engines (chat, images, video). It turns off the engine that is no longer wanted, remembers
@@ -340,7 +340,7 @@ What the owner asked for, in the order it was asked. Later items override earlie
 283. If the second look finds something, the agents look for the cause and correct that. A wrong value is not hidden or filtered out. The next look says whether the earlier finding is solved. If it is, a new finding is progress, and the work goes on by itself, up to four findings. The same finding twice goes to the user.
 284. What the app tells agents about a free source also says what its values mean, such as for which time a change is. A rewrite asks the same addresses with the same parameters as the original, and calculates in the same way.
 285. An agent does not end its work for a question that the goal already answers, or to ask whether it may begin. It goes on, or asks with answers to click while the goal stays open. After a no of the user, this does not count: then the work stops until the user answers. Whenever the work ends with a question, the user sees the question itself.
-286. The results of agents with every model are kept in a small SQL database on this computer, and stay when a model is deleted: goals reached, coding goals on their own, time, rounds and speed. Settings show them. What a goal was about is not saved there.
+286. The results of agents with every model are kept in a small SQL database on this computer, and stay when a model is deleted: goals reached, coding goals on their own, time, rounds and speed. Settings, the analytics and their PDFs show them only for models that are on this computer. What a goal was about is not saved there.
 287. A model that the user no longer wants because it fails at coding goes to the recycle bin after a question, never by itself.
 288. When a model starts again in the middle of some work, it keeps the conversation and does not read all of it again.
 289. The second look knows that the app ran the tests itself, and how often they passed.
