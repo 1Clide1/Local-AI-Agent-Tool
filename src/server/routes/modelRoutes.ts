@@ -57,15 +57,15 @@ export function addModelRoutes(app: Express, { engines, listModels, forgetModels
   /** For Settings only, because it reads the size of many files. */
   app.get('/api/drives', async (_req, res) => void res.json(await driveKinds()));
   app.get('/api/models', async (_req, res) => void res.json(await listAllModels(await listModels())));
-  /** How each model did here, also those that are gone. */
+  /** How each model on this computer did. The results of deleted ones are kept, and are back when the model is downloaded again. */
   app.get('/api/models/statistics', async (_req, res) => {
     const installed = await listModels();
-    const known = statistics.all();
+    const known = statistics.all().filter(({ id }) => installed.some((model) => model.id === id));
     const none = { right: 0, of: 0 };
     const untried = installed.filter(({ id }) => !known.some((model) => model.id === id)).map(({ id, sizeGb }) => ({ id, sizeGb, tests: none, coding: none, other: none }));
     res.json([...known, ...untried].map((model): ModelStatistics => {
       const speed = measuredSpeed(model.id);
-      return { ...model, ...(speed === undefined ? {} : { tokensPerSecond: speed }), isInstalled: installed.some(({ id }) => id === model.id) };
+      return { ...model, ...(speed === undefined ? {} : { tokensPerSecond: speed }) };
     }));
   });
   /** Quantized models on Hugging Face that run on this computer. Without words, the ones that the app recommends. */
