@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.5 - 2026-12-31
+
+### Fixed
+- `npm start` works right after `git clone`. The first start installs the missing packages by itself.
+
 ## 1.10.4 - 2026-12-31
 
 ### Security
