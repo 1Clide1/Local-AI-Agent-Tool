@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import { runCheck } from '../agents/judge.js';
 import { forCommands } from '../env.js';
 
 /** What came out of a job, for the check. */
@@ -23,14 +25,22 @@ export interface Job {
   files?: Record<string, string>;
   minutes: number;
   /** A program looks at what came out, never a model. */
-  isRight: (end: JobEnd) => Promise<boolean>;
+  isRight: (end: JobEnd, signal?: AbortSignal) => Promise<boolean>;
 }
 
 const CHECK_MS = 30_000;
+const INSTALL_MS = 5 * 60_000;
+const LONG_TESTS_MS = 2 * 60_000;
 /** Runs a line of code next to the files of the model. Whatever goes wrong there is a wrong result, and no fault of the app. */
-function works(folder: string, code: string, args: string[] = ['--input-type=module', '-e', code], timeout = CHECK_MS): Promise<boolean> {
-  return new Promise((resolve) => execFile(process.execPath, args, { cwd: folder, timeout, windowsHide: true, env: forCommands(process.env) }, (error) => resolve(!error)));
+function works(folder: string, code: string): Promise<boolean> {
+  return new Promise((resolve) => execFile(process.execPath, ['--input-type=module', '-e', code], { cwd: folder, timeout: CHECK_MS, windowsHide: true, env: forCommands(process.env) }, (error) => resolve(!error)));
 }
+/** Runs a command in the folder of the model. When the time is up or the user stops the test, everything that it started ends too. */
+const runs = (folder: string, command: string, timeout: number, signal: AbortSignal = new AbortController().signal) =>
+  runCheck(command, folder, forCommands(process.env), AbortSignal.any([signal, AbortSignal.timeout(timeout)]));
+/** At least one test really ran and passed, as the usual programs for tests say it. A script that does nothing also ends without an error. */
+export const hasPassedTests = (output: string): boolean =>
+  /(?:^|\s)(?:pass:?\s+[1-9]\d*|[1-9]\d*\s+(?:tests?\s+)?pass(?:ed|ing)?)(?=[\s,;)]|$)/im.test(stripVTControlCharacters(output));
 const read = (folder: string, name: string): Promise<string> => readFile(path.join(folder, name), 'utf8').catch(() => '');
 const jsonIn = async (folder: string, name: string): Promise<unknown> => {
   try {
@@ -87,12 +97,11 @@ export const JOBS: Job[] = [
   {
     id: 'app', title: 'Build a small app with tests', section: 'agents', minutes: 15,
     wish: 'Build a small command line app in todo.mjs that needs no packages. "node todo.mjs add Buy milk" adds an entry, "node todo.mjs done 1" marks the first one as done, and "node todo.mjs list" prints one line for each entry: its number, then [ ] or [x], then its text. The entries are saved in todo.json in the current folder. Write tests that "npm test" runs. They must use a folder of their own, so that they never touch the real entries.',
-    isRight: async ({ folder }) => {
+    isRight: async ({ folder }, signal) => {
       const steps = "import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; const app = path.resolve('todo.mjs'); const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-')); const run = (...a) => execFileSync(process.execPath, [app, ...a], { cwd }).toString(); run('add', 'Buy', 'milk'); run('add', 'Call Ana'); run('done', '1'); const lines = run('list').trim().split(/\\r?\\n/); fs.rmSync(cwd, { recursive: true, force: true }); process.exit(lines.length === 2 && /1.*\\[x\\].*Buy milk/.test(lines[0]) && /2.*\\[ \\].*Call Ana/.test(lines[1]) ? 0 : 1);";
       const { scripts } = ((await jsonIn(folder, 'package.json')) ?? {}) as { scripts?: { test?: unknown } };
       if (typeof scripts?.test !== 'string' || /no test specified/i.test(scripts.test)) return false;
-      const npm = "import { execSync } from 'node:child_process'; execSync('npm test', { stdio: 'ignore' });";
-      return (await works(folder, steps)) && works(folder, npm);
+      return (await works(folder, steps)) && (await runs(folder, 'npm test', CHECK_MS, signal)).isGood;
     },
   },
   {
@@ -111,13 +120,6 @@ export const JOBS: Job[] = [
   },
 ];
 
-const textOf = async (folder: string): Promise<string> => {
-  const { readdir } = await import('node:fs/promises');
-  const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
-  const files = names.filter((name) => /\.(?:ts|tsx|js|mjs|json|md|html)$/i.test(name) && !name.includes('node_modules'));
-  return (await Promise.all(files.map((name) => read(folder, name)))).join('\n');
-};
-
 /**
  * One long coding session in the Agents section. The model builds a small full-stack TypeScript game, and a program checks what came out.
  * The agent may install packages in the folder. The check installs them again and runs the tests.
@@ -131,20 +133,19 @@ export const LONG_JOBS: Job[] = [
       'tsconfig.json': '{\n  "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "outDir": "dist", "rootDir": "src" },\n  "include": ["src"]\n}\n',
     },
     wish: 'Build a small full-stack web app: a Pac-Man clone drawn with Three.js. Use TypeScript. The page is the game. A small server keeps the high scores. Put the rules of the game, such as moving, eating a pellet and meeting a ghost, in src/game.ts, and write unit tests in src/game.test.ts that "npm test" runs. The tests must not need a screen. The server is src/server.ts and must listen. The page is public/index.html with src/client.ts. Write a README that says how to start the server and how to run the tests. You may use packages from npm. This folder is the project. Start from nothing. Do not ask the user anything. Finish the work yourself. If you can hand out work, give the rules, the server and the page to different sub-agents, because those files do not need each other at the start.',
-    isRight: async ({ folder }) => {
-      const { readdir } = await import('node:fs/promises');
-      const names = await readdir(folder, { recursive: true }).catch(() => [] as string[]);
-      const text = await textOf(folder);
+    isRight: async ({ folder }, signal) => {
+      // Only what the model wrote counts, not the packages, and not the files that the job starts with.
+      const names = (await readdir(folder, { recursive: true }).catch(() => [])).filter((name) => /\.[cm]?[jt]sx?$/i.test(name) && !/(?:^|[\\/])(?:node_modules|dist|build)[\\/]/i.test(name));
+      const isTest = (name: string) => /\.(?:test|spec)\.\w+$/i.test(name) || /(?:^|[\\/])__tests__[\\/]/i.test(name);
+      const source = (await Promise.all(names.map((name) => read(folder, name)))).join('\n');
       const pack = ((await jsonIn(folder, 'package.json')) ?? {}) as { scripts?: { test?: unknown }; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
       if (typeof pack.scripts?.test !== 'string' || /no test specified/i.test(pack.scripts.test)) return false;
-      if (!names.some((name) => /\.tsx?$/i.test(name)) && !(await read(folder, 'tsconfig.json'))) return false;
-      if (!/three/i.test(`${JSON.stringify(pack.dependencies)} ${JSON.stringify(pack.devDependencies)} ${text}`)) return false;
-      if (!/pac-?man|pellet|ghost/i.test(text)) return false;
-      if (!names.some((name) => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name) || /(?:^|[\\/])__tests__[\\/]/i.test(name))) return false;
-      const source = (await Promise.all(names.filter((name) => /\.[cm]?[jt]sx?$/i.test(name) && !name.includes('node_modules')).map((name) => read(folder, name)))).join('\n');
-      if (!/listen\(|createServer\(/.test(source)) return false;
-      const npm = "import { execSync } from 'node:child_process'; execSync('npm install', { stdio: 'ignore' }); const out = execSync('npm test', { encoding: 'utf8' }); if (/No test files found/i.test(out) || (/\\btests 0\\b/.test(out) && /\\bpass 0\\b/.test(out))) process.exit(1);";
-      return works(folder, npm, ['--input-type=module', '-e', npm], 120_000);
+      if (!names.some((name) => /\.[cm]?tsx?$/i.test(name) && !/\.d\.\w+$/i.test(name) && !isTest(name)) || !names.some(isTest)) return false;
+      if (!/three/i.test(`${JSON.stringify(pack.dependencies)} ${JSON.stringify(pack.devDependencies)} ${source}`)) return false;
+      if (!/pac-?man|pellet|ghost/i.test(source) || !/listen\(|createServer\(/.test(source)) return false;
+      if (!(await runs(folder, 'npm install --no-audit --no-fund', INSTALL_MS, signal)).isGood) return false;
+      const { isGood, output } = await runs(folder, 'npm test', LONG_TESTS_MS, signal);
+      return isGood && hasPassedTests(output);
     },
   },
 ];
