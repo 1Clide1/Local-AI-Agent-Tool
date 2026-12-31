@@ -35,9 +35,11 @@ export function hideKeys(text: string, before: ReadonlyMap<string, string> = new
     if (!keys.some((key) => key.name === name)) keys.push({ name, value });
     return `[${HIDDEN}: $${name}]`;
   };
-  const hidden = text
+  const found = text
     .replace(WITH_NAME, (whole, name: string, _quote: string, value: string) => (SECRET_NAME.test(name) && isMixed(value) ? `${name}=${hide(value, name)}` : whole))
     .replace(KNOWN, (value) => (isMixed(value) ? hide(value) : value))
     .replace(SAID, (whole, what: string, between: string, _quote: string, value: string) => (isMixed(value) ? `${what}${between}${hide(value)}` : whole));
+  // The same key can stand somewhere else once more, without a word that says what it is.
+  const hidden = [...all.values()].reduce((rest, value) => (value !== '' && rest.includes(value) ? rest.replaceAll(value, () => hide(value)) : rest), found);
   return { text: hidden, keys };
 }
