@@ -16,16 +16,16 @@ import { copyWithoutSound, gainFor, writeWebm } from '../src/server/media/video.
 import { ffmpegPath } from '../src/server/config.js';
 import { loadSettings } from '../src/server/config.js';
 import { DEFAULT_MEDIA } from '../src/shared/media.js';
-import type { ChatMessage, ModelState } from '../src/shared/types.js';
+import type { ChatMessage, ModelState, Settings } from '../src/shared/types.js';
 
 const MODEL = { id: 'chatty', maxContext: 262144, defaultContext: 131072 } as Model;
 
-function setup() {
+function setup(changes: Partial<Settings> = {}, model = MODEL) {
   const log: string[] = [];
   const chat = {
     state: 'ready' as ModelState,
     detail: undefined,
-    model: MODEL,
+    model,
     contextTokens: 65536,
     start(model: Model, context: number) {
       log.push(`chat on ${model.id} ${context}`);
@@ -57,12 +57,23 @@ function setup() {
     },
     create: async (prompt: string) => Buffer.from(prompt),
   };
-  const settings = { ...loadSettings(), lastModel: 'chatty', contexts: { chatty: 65536 } };
+  const settings = { ...loadSettings(), lastModel: 'chatty', contexts: { chatty: 65536 }, ...changes };
   return { log, chat, media, engines: new Engines(chat, media, async () => [MODEL], () => settings) };
 }
 
 const make = (engines: Engines, kind: 'image' | 'video', model: MediaModel, signal = new AbortController().signal) =>
   engines.create(kind, model, 'a cat', () => undefined, () => undefined, signal);
+
+test('low-spec mode never loads the model again to look at a photo, because it could not see it anyway', async () => {
+  const seeing = { ...MODEL, vision: 'mmproj.gguf' };
+  const never = new AbortController().signal;
+  const weak = setup({ lowSpec: 'on' }, seeing);
+  await weak.engines.openEyes(never);
+  assert.deepEqual(weak.log, []);
+  const strong = setup({ lowSpec: 'off' }, seeing);
+  await strong.engines.openEyes(never);
+  assert.ok(strong.log.some((line) => line.startsWith('chat on chatty')));
+});
 
 test('runs one engine at a time and brings chat back the way it was', async () => {
   const { log, engines } = setup();
