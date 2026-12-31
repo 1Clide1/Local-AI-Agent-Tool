@@ -1,5 +1,6 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { HttpError } from '../httpError.js';
 import { z } from 'zod';
 import { skillKind } from '../../shared/skillKind.js';
 import type { Skill } from '../../shared/types.js';
@@ -164,6 +165,6 @@ export async function addSkills(link: RepoLink, signal?: AbortSignal, dir = SKIL
 
 /** Deletes a repository's skills. */
 export async function removeSkills(id: string, dir = SKILLS_DIR): Promise<void> {
-  if (!/^[\w.-]+--[\w.-]+$/.test(id)) throw new Error('Unknown skills');
+  if (!/^[\w.-]+--[\w.-]+$/.test(id)) throw new HttpError(404, 'Unknown skills');
   await rm(path.join(dir, id), { recursive: true, force: true });
 }
