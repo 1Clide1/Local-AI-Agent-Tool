@@ -40,17 +40,19 @@ export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   // Agents work with tools, and weak computers have no agents.
   const isLight = isLowSpec(loadSettings());
   const hasAgents = !isLight;
+  const unused = isLight ? { use: 'Not used in low-spec mode' } : {};
   return [
     ...chatModels.map((m): StoredModel => ({
       id: `chat:${m.id}`, name: m.id, use: m.canUseTools && hasAgents ? 'Chat and Agents' : 'Chat', kind: 'chat', isShared: m.isShared, folder: m.id, files: m.vision ? [...m.parts, m.vision] : m.parts,
     })),
-    ...(isLight ? [] : (Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
-      id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
-    }))),
-    ...(isLight ? [] : addedModels().map(({ id, name, recipe }): StoredModel => {
-      const kind = kindOf(RECIPES[recipe].family);
-      return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
+    // Low-spec mode cannot use these, but they take a lot of space, so they can still be moved and deleted.
+    ...(Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
+      id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], ...unused, isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
     })),
+    ...addedModels().map(({ id, name, recipe }): StoredModel => {
+      const kind = kindOf(RECIPES[recipe].family);
+      return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', ...unused, isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
+    }),
     ...(speech ? [{ id: 'voice', name: path.parse(speech).name, use: 'Voice input', kind: 'voice' as const, isShared: false, folder: SPEECH_FOLDER, files: [speech] }] : []),
   ].filter((m) => m.files.length > 0);
 }
