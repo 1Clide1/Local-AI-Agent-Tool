@@ -28,7 +28,7 @@ function TestNews({ test, onError }: { test: ModelTestStatus; onError: (e: Error
   );
 }
 
-/** How each model did on this computer, in a test and with the goals of agents, also those that have been deleted since. */
+/** How each model did on this computer, in a test and with the goals of agents. Only models on this computer are shown. */
 export function ModelStatistics({ status, onError }: { status: Status; onError: (e: Error) => void }) {
   const [list, setList] = useState<Statistics[]>([]);
   const test = status.modelTest;
@@ -47,7 +47,7 @@ export function ModelStatistics({ status, onError }: { status: Status; onError: 
     <div className="field stack">
       <span>
         Model tests and statistics
-        <p className="small muted">A test gives every model the same small jobs, so you know what to trust it with. The goals are your own work with agents. All of it stays when you delete a model.</p>
+        <p className="small muted">A test gives every model the same small jobs, so you know what to trust it with. The goals are your own work with agents. A model that you delete disappears from here, and its results are back when you download it again.</p>
       </span>
       {test && <TestNews test={test} onError={onError} />}
       <Table className="small model-table statistics">
@@ -55,15 +55,15 @@ export function ModelStatistics({ status, onError }: { status: Status; onError: 
           <tr><th>Model</th><th>Test</th><th>Coding goals reached</th><th>Other goals reached</th><th>Speed</th><th>Last used here</th><th><span className="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
-          {list.map(({ id, isInstalled, tests, coding, other, codingMinutes, tokensPerSecond, lastAt }) => (
+          {list.map(({ id, tests, coding, other, codingMinutes, tokensPerSecond, lastAt }) => (
             <tr key={id}>
-              <td>{id}{!isInstalled && <span className="muted"> (deleted)</span>}</td>
+              <td>{id}</td>
               <td>{tests.of === 0 ? <span className="muted">Not tested</span> : `${tests.right} of ${tests.of} right`}</td>
               <td>{reached(coding)}{codingMinutes !== undefined && <span className="muted">, about {Math.max(1, codingMinutes)} min</span>}</td>
               <td>{reached(other)}</td>
               <td>{tokensPerSecond === undefined ? <span className="muted">Not measured</span> : `${tokensPerSecond} tokens/s`}</td>
               <td className="muted">{lastAt && new Date(lastAt).toLocaleDateString(englishLocale(navigator.language), { dateStyle: 'medium' })}</td>
-              <td className="actions">{isInstalled && <Button variant="outline" className="small" aria-label={`Test ${id}`} disabled={isBusy} title={isBusy ? 'Wait until the model is free' : undefined} onClick={() => start(id)}>Test</Button>}</td>
+              <td className="actions"><Button variant="outline" className="small" aria-label={`Test ${id}`} disabled={isBusy} title={isBusy ? 'Wait until the model is free' : undefined} onClick={() => start(id)}>Test</Button></td>
             </tr>
           ))}
         </tbody>
