@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PERIODS, countText, durationText, reusedShare, sumUp, type AnalyticsReport, type RequestSums, type Section } from '../shared/analytics.js';
+import { canRunAgent } from '../shared/agents.js';
 import { englishLocale } from '../shared/understanding.js';
 import type { Status } from '../shared/types.js';
 import { api } from './api.js';
@@ -200,7 +201,7 @@ export function AnalyticsPage({ status, onError }: { status: Status; onError: (e
           </table>
         )}
         <p>
-          <Button variant="outline" className="small" disabled={isWorking || status.modelTest?.isRunning === true} onClick={() => api.longTest().catch(onError)}>Test every model</Button>
+          <Button variant="outline" className="small" disabled={isWorking || status.modelTest?.isRunning === true || !status.models.some((m) => m.canUseTools && canRunAgent([m], status.settings))} onClick={() => api.longTest().catch(onError)}>Test every model</Button>
           {' '}
           <Button variant="outline" className="small" onClick={() => void api.longCodingPdf().then(async (response) => {
             const blob = await response.blob();
