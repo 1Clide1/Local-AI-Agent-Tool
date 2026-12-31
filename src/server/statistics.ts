@@ -45,12 +45,16 @@ const TABLES = `
 export interface KnownModel { repo: string; file: string; bytes: number }
 const knownSchema = z.object({ repo: z.string(), file: z.string(), bytes: z.number() });
 
-/** `latest` counts every job once, with its newest result. The others count every time that it was done. */
+/**
+ * `latest` counts every job once, with its newest result. The others count every time that it was done. The long coding session has a list
+ * of its own: hardly any model gets it right, so it says nothing about the small jobs.
+ */
+const LONG_JOB = 'pacman';
 const TESTS = `
   SELECT model_id AS id, count(*) AS tries, sum(is_right) AS reached, max(at) AS testedAt,
     sum(id IN (SELECT max(id) FROM tests GROUP BY model_id, job)) AS latest,
     sum(is_right AND id IN (SELECT max(id) FROM tests GROUP BY model_id, job)) AS latestRight
-  FROM tests GROUP BY model_id`;
+  FROM tests WHERE job <> '${LONG_JOB}' GROUP BY model_id`;
 const testSchema = z.object({ id: z.string(), tries: z.number(), reached: z.number(), testedAt: z.string(), latest: z.number(), latestRight: z.number() });
 
 const SUMMARY = `
