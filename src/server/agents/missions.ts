@@ -42,7 +42,7 @@ import { handOverFirst, isCodingSession, isDocument, missingFor, savePicture } f
 import { fixPage, pageOf, wrongWithPage } from './pageCheck.js';
 import { fixedListIn, needsRealData, pickFromAll, useRealData } from './madeUp.js';
 import { filesNow, withMadeUp, withTrialsLeft } from './filesNow.js';
-import { isPacmanGoal, mayHaveParts, PACMAN_PARTS, planParts, safeParts } from './plan.js';
+import { mayHaveParts, PACMAN_PARTS, planParts, safeParts } from './plan.js';
 import { judge, proofOf, runCheck, workOn, type Verdict } from './judge.js';
 import { AgentPolicy } from './policy.js';
 import { sameError } from './bugHunt.js';
@@ -184,8 +184,8 @@ export async function pursue(mission: Mission, prompt: string, { round, verify, 
       continue;
     }
     if (report?.status === 'needs_user') {
-      // In a test nobody is there to answer. The agent has to go on with the folder it was given.
-      if (mission.isTest) {
+      // Nobody is there to answer in the long coding session. The small jobs also test whether a model asks without need, so there it ends.
+      if (mission.isLongTest) {
         prompt = nextRound(mission, 'Nobody is here to answer. This folder is the right one, and it may start empty. Do not ask where files are. Write the code yourself, install packages in this folder if you need them, and report reached only when the goal is done.');
         continue;
       }
@@ -513,7 +513,7 @@ export class Missions {
         const answer = isNew ? await opening(deps.llama, { ...facts, messages: chat.messages.slice(0, -2) }, run.abort.signal) : await answerMeanwhile(deps.llama, message, facts, run.abort.signal);
         run.emit({ type: 'answer', text: answer });
         if (isNew) mission.understood = answer;
-        const parts = isNew ? await this.handOut(`${mission.goal}${attached}${know.text}`, chat.folder, run, deps) : '';
+        const parts = isNew ? await this.handOut(mission, `${mission.goal}${attached}${know.text}`, chat.folder, run, deps) : '';
         outcome.end = await pursue(mission, isNew ? `${first}\n\nYou told the user how you understood it: ${answer}\nStay with that until the goal is reached.${attached}${know.text}${parts}${deps.settings.memory ? deps.memory.reminder(chat.folder) : ''}` : `${first}${attached}`, {
         round: async (prompt) => {
           if (current.moved !== undefined) return { usedTools: false, hasMoved: true };
@@ -663,12 +663,12 @@ export class Missions {
   }
 
   /** Lets sub-agents start on parts that do not need each other. Returns what the main agent has to know about it. */
-  private async handOut(goal: string, folder: string, run: Run, deps: Dependencies): Promise<string> {
+  private async handOut({ isLongTest }: Mission, goal: string, folder: string, run: Run, deps: Dependencies): Promise<string> {
     const { team } = this;
     if (!team || !mayHaveParts(goal)) return '';
     run.emit({ type: 'progress', text: 'Looking for parts that can be done at the same time' });
     // Without a plan, the main agent does it alone or hands out work by itself.
-    const parts = isPacmanGoal(goal) ? safeParts(PACMAN_PARTS, folder) : await planParts(deps.llama, goal, folder, await namesIn(folder), run.abort.signal).catch(() => []);
+    const parts = isLongTest ? safeParts(PACMAN_PARTS, folder) : await planParts(deps.llama, goal, folder, await namesIn(folder), run.abort.signal).catch(() => []);
     run.abort.signal.throwIfAborted();
     if (parts.length === 0) return '';
     const names = parts.map(({ title }) => `"${title}"`).join(', ');
