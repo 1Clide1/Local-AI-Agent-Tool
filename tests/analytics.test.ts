@@ -47,6 +47,21 @@ test('shows only the section, the model and the time that the user chose', () =>
   assert.deepEqual([count({ days: 7 }), count({ days: 365 }), count({ days: 365, section: 'chat' }), count({ days: 365, modelId: 'Small-9B' }), count({ days: 7, section: 'chat', modelId: 'Small-9B' })], [2, 3, 2, 2, 0]);
 });
 
+test('leaves out models that are not on this computer, and has them back later', () => {
+  for (const modelId of ['Small-9B', 'Gone-7B']) {
+    analytics.addRequest({ ...request, modelId });
+    analytics.addCompression({ modelId, section: 'chat', before: 100, after: 10, seconds: 1 });
+    analytics.addLoad({ modelId, seconds: 30, contextTokens: 65_536, ramGb: 5, ssdGb: 0, limitsPower: false });
+  }
+  const shown = (installed?: string[]) => {
+    const { loads, models, compressions, days } = analytics.report({ days: 7, installed });
+    return [loads, models, compressions].map((rows) => rows.map(({ modelId }) => modelId).toSorted().join()).concat(String(days[0]?.requests ?? 0));
+  };
+  assert.deepEqual(shown(['Small-9B']), ['Small-9B', 'Small-9B', 'Small-9B', '1']);
+  assert.deepEqual(shown([]), ['', '', '', '0']);
+  assert.deepEqual(shown(['Small-9B', 'Gone-7B']), ['Gone-7B,Small-9B', 'Gone-7B,Small-9B', 'Gone-7B,Small-9B', '2']);
+});
+
 test('keeps every compression and every start of a model, also after the app was closed', () => {
   analytics.addCompression({ modelId: 'Small-9B', section: 'agents', before: 79_494, after: 11_449, seconds: 586 });
   analytics.addLoad({ modelId: 'Small-9B', seconds: 34, contextTokens: 65_536, cardGb: 5.4, ramGb: 16.8, ssdGb: 11.1, limitsPower: true });
