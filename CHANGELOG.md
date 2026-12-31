@@ -3,6 +3,27 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.10.4 - 2026-12-31
+
+### Security
+- A key that stands in a message more than once is hidden everywhere, not only where its name is.
+- A model test only installs packages from npm by their names, only in the long coding session, and only in its own folder.
+- A website can no longer stop the app with a robots.txt full of stars.
+- node-forge and two other packages are updated because of known vulnerabilities.
+
+### Fixed
+- "Stop the test" ends the test of every model, not only of the one that is being tested, with all programs that it started.
+- The long coding session only tests models that can work as agents on this computer, no longer changes the score of the small jobs, and counts only what the model wrote itself.
+- A goal of your own about a Pac-Man clone is planned like any other, and not split like the test.
+- A small job of a test counts as wrong again when the model asks without need.
+- Low-spec mode no longer loads the model again for every message in a chat with a photo, and says that it does not look at pictures.
+- In low-spec mode, picture and video models on the drive can be moved and deleted again.
+- An attached file with a name that Windows keeps for devices, such as nul.txt, is saved.
+- Numbers right below the next unit no longer say 1000K or 1024 KB.
+
+### New
+- Tests with random inputs for the rules that always have to hold.
+
 ## 1.10.3 - 2026-12-31
 
 ### Changed
