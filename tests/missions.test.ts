@@ -111,8 +111,8 @@ test('the second look hears what it found before, and says whether that is solve
   assert.match(asked[1] ?? '', /two values are wrong[\s\S]*wasSolved/);
 });
 
-test('a test goes on when the agent asks for the user, because nobody is there', async () => {
-  const mission: Mission = { goal: 'Build a clock', state: 'paused', round: 0, isTest: true };
+test('the long coding session goes on when the agent asks for the user, because nobody is there', async () => {
+  const mission: Mission = { goal: 'Build a clock', state: 'paused', round: 0, isTest: true, isLongTest: true };
   const prompts: string[] = [];
   const rounds: RoundResult[] = [{ usedTools: true, report: { status: 'needs_user', summary: 'Where is src?' } }, REACHED];
   await pursue(mission, 'start', {
@@ -126,6 +126,12 @@ test('a test goes on when the agent asks for the user, because nobody is there',
   });
   assert.equal(mission.state, 'done');
   assert.match(prompts[1] ?? '', /Nobody is here to answer/);
+});
+
+test('a small job of a test ends when the agent asks, because asking without need is what it looks for', async () => {
+  const mission: Mission = { goal: 'Make colors.json', state: 'paused', round: 0, isTest: true };
+  await pursue(mission, 'start', { round: async () => ({ usedTools: true, report: { status: 'needs_user', summary: 'Which colours?' } }), verify: async () => ({ reached: true, missing: '' }), maxRounds: () => 20, onChange: async () => undefined });
+  assert.equal(mission.state, 'needs-you');
 });
 
 test('stops when only the user can help, or nothing moves on', async () => {
