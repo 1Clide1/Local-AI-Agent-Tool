@@ -37,6 +37,9 @@
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Selected text has the colours of the colour scheme. On a message in the accent colour they are the other way round, so it can be seen there too. */
+::selection { background: var(--accent); color: var(--on-accent); text-shadow: none; }
+:is(.neo, .y2k):not(.terminal) .msg.user .bubble::selection, :is(.neo, .y2k):not(.terminal) .msg.user .bubble *::selection { background: var(--on-accent); color: var(--accent); }
 .install { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; padding: 12px 16px; text-align: left; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; }
 .install > span { flex: 1; display: grid; }
 .icon { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -0.25em; flex: none; }
