@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RECYCLE_HOURS, type RecycleBin, type RecycledChat } from '../shared/types.js';
 import { Button } from './ui/index.js';
+import { Icon } from './ui/Icon.js';
 import { api } from './api.js';
 import { formatBytes } from './formatBytes.js';
 
@@ -26,7 +27,7 @@ export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) =>
     if (confirm('Delete everything in the recycle bin for good? This cannot be undone. Your own words from the chats are kept in short form, unless Memory is off.')) api.emptyRecycleBin().then(refresh, onError);
   };
   return (
-    <section className="page">
+    <section className="page bin">
       <h1>Recycle bin</h1>
       <p className="muted">
         Deleted chats stay here for {RECYCLE_HOURS} hours. Until then the model can still look things up in them.
@@ -35,7 +36,7 @@ export function RecycleBinPage({ onError, onRestored }: { onError: (e: Error) =>
       {bin && bin.bytes >= WARN_BYTES && (
         <p className="notice">It takes {formatBytes(bin.bytes)} on your drive. <Button variant="outline" className="small" onClick={empty}>Empty it</Button></p>
       )}
-      {bin?.chats.length === 0 && <p className="muted">The recycle bin is empty.</p>}
+      {bin?.chats.length === 0 && <p className="empty"><Icon name="trash" /> The recycle bin is empty.</p>}
       {bin?.chats.map((c) => (
         <div className="field" key={c.id}>
           <span>

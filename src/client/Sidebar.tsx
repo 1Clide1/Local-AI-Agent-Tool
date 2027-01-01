@@ -63,7 +63,7 @@ export const Sidebar = memo(function Sidebar({ status, chats, view, openChat, co
         <img src="icon.svg" alt="" width="40" height="40" />
         Local AI Agent
       </div>
-      <Button onClick={onNewChat}><Icon name="add" /> {isAgents ? 'New goal' : 'New thread'}</Button>
+      <Button variant="primary" className="new-chat" onClick={onNewChat}><Icon name="add" /> {isAgents ? 'New goal' : 'New thread'}</Button>
       <Button className={view === 'library' ? 'on' : ''} onClick={() => onView('library')}><Icon name="saved" /> Saved pages</Button>
       <RecycleBinButton isOpen={view === 'recycle'} onOpen={() => onView('recycle')} onEmptied={onBinEmptied} onError={onError} />
       <Button className={view === 'settings' ? 'on' : ''} onClick={() => onView('settings')}><Icon name="settings" /> Settings</Button>
