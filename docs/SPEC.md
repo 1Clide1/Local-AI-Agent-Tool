@@ -404,3 +404,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 346. Stopping a model test ends the test of every model, with all programs that it started.
 347. Rules that have to hold for every input, such as staying inside a folder, hiding keys and blocking dangerous commands, are tested with random inputs (`tests/properties.test.ts`).
 348. A made picture or video can be shown over the whole window inside the app, without saving it first, with a button in its top right corner. The button shows when the mouse is over it, and always on touch screens. Escape or "Close" goes back.
+349. Models are looked for in their folders when the app starts and every few seconds while it is open. One whose files were deleted outside the app cannot be chosen or started, and shows nowhere as installed, until it is downloaded again. What is left of a partly deleted picture or video model is listed as leftover files, so that it can be deleted.

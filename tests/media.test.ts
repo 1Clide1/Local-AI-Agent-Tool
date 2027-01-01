@@ -57,8 +57,9 @@ function setup(changes: Partial<Settings> = {}, model = MODEL) {
     },
     create: async (prompt: string) => Buffer.from(prompt),
   };
+  const deleted = new Set<MediaModel>();
   const settings = { ...loadSettings(), lastModel: 'chatty', contexts: { chatty: 65536 }, ...changes };
-  return { log, chat, media, engines: new Engines(chat, media, async () => [MODEL], () => settings) };
+  return { log, chat, media, engines: new Engines(chat, media, async () => [MODEL], () => settings, undefined, (model) => !deleted.has(model)), deleted };
 }
 
 const make = (engines: Engines, kind: 'image' | 'video', model: MediaModel, signal = new AbortController().signal) =>
@@ -91,6 +92,16 @@ test('comes back to the video model used last', async () => {
   await engines.switchTo('image');
   await engines.switchTo('video');
   assert.equal(log.at(-1), 'soundVideo on');
+});
+
+test('does not come back to a video model whose files were deleted meanwhile', async () => {
+  const { log, engines, deleted } = setup();
+  await make(engines, 'video', 'soundVideo');
+  await engines.switchTo('chat');
+  deleted.add('soundVideo');
+  await engines.switchTo('video');
+  assert.match(log.at(-1) ?? '', / on$/);
+  assert.notEqual(log.at(-1), 'soundVideo on');
 });
 
 test('reports an engine that cannot start, and can still go back to chat', async () => {

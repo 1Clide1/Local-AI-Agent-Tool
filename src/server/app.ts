@@ -434,6 +434,8 @@ export function createApp({ chats, library, llama, helperLlama, wifi, engines, l
 
   const startModel = async (id: string) => {
     const settingsNow = loadSettings();
+    // The list can be some seconds old, and the files may have been deleted outside the app since then.
+    modelScan = undefined;
     const model = shownModels(await listModels(), settingsNow).find((m) => m.id === id);
     if (!model) throw new HttpError(404, isLowSpec(settingsNow) ? 'That model is too large for this computer' : 'That model is no longer on this computer');
     engines.isForAgents = false;

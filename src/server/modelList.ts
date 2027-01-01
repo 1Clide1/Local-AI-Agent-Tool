@@ -1,12 +1,13 @@
+import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, rmdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { ListedModel, ModelKind, ModelList } from '../shared/types.js';
 import { MEDIA_FOLDER, type Model } from './llama/models.js';
 import { writableDrives } from './library/drives.js';
 import { SYSTEM } from './platform.js';
-import type { MediaFamily } from '../shared/media.js';
+import type { MediaFamily, MediaModelId } from '../shared/media.js';
 import { RECIPES, addedModels } from './media/addedModels.js';
-import { MODEL_NAMES, kindOf, modelFiles } from './media/mediaModels.js';
+import { MODEL_NAMES, kindOf, modelFiles, partsOf } from './media/mediaModels.js';
 import { loadSettings } from './config.js';
 import { isLowSpec } from '../shared/lowSpec.js';
 import { modelDirs, modelsDirAt } from './modelFolders.js';
@@ -34,6 +35,9 @@ export interface StoredModel extends Pick<ListedModel, 'id' | 'name' | 'use' | '
   folder: string;
 }
 
+/** What is left of a model after some of its files were deleted outside the app. It cannot run, but it takes space and can still be deleted. */
+const leftover = (model: MediaModelId, name: string) => (partsOf(model).every((file) => existsSync(file)) ? {} : { name: `Leftover files of ${name}`, use: 'Cannot be used until it is downloaded again' });
+
 /** Every model of every kind with its files. */
 export function storedModels(chatModels: ChatModel[]): StoredModel[] {
   const speech = findSpeechModel();
@@ -47,11 +51,11 @@ export function storedModels(chatModels: ChatModel[]): StoredModel[] {
     })),
     // Low-spec mode cannot use these, but they take a lot of space, so they can still be moved and deleted.
     ...(Object.keys(MEDIA) as MediaFamily[]).map((m): StoredModel => ({
-      id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], ...unused, isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
+      id: `media:${m}`, name: MODEL_NAMES[m], ...MEDIA[m], ...unused, ...leftover(m, MODEL_NAMES[m]), isShared: false, folder: MEDIA_FOLDER, files: modelFiles(m),
     })),
     ...addedModels().map(({ id, name, recipe }): StoredModel => {
       const kind = kindOf(RECIPES[recipe].family);
-      return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', ...unused, isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
+      return { id: `media:${id}`, name, kind, use: kind === 'image' ? 'Pictures' : 'Video without sound', ...unused, ...leftover(id, name), isShared: false, folder: MEDIA_FOLDER, files: modelFiles(id) };
     }),
     ...(speech ? [{ id: 'voice', name: path.parse(speech).name, use: 'Voice input', kind: 'voice' as const, isShared: false, folder: SPEECH_FOLDER, files: [speech] }] : []),
   ].filter((m) => m.files.length > 0);

@@ -6,7 +6,7 @@ import { contextFor } from '../shared/types.js';
 import type { LlamaServer } from './llama/llamaServer.js';
 import { modelToUse } from './llama/describe.js';
 import type { Model } from './llama/models.js';
-import { familyOf, kindOf, nameOf, usualModel, type MediaModel } from './media/mediaModels.js';
+import { familyOf, kindOf, mediaChoices, nameOf, usualModel, type MediaModel } from './media/mediaModels.js';
 import type { MediaServer, Progress } from './media/mediaServer.js';
 
 /** The conversation and the work space of the small model. */
@@ -37,6 +37,8 @@ export class Engines {
     private readonly settings: () => Settings,
     /** Runs a small model for the sub-agents, if the user chose one. */
     readonly helper?: Chat,
+    /** Its files can be deleted outside the app while it runs. */
+    private readonly isThere: (model: MediaModel) => boolean = (model) => mediaChoices().some(({ id }) => id === model),
   ) {}
 
   /** The active engine and the model it runs. */
@@ -76,14 +78,15 @@ export class Engines {
   /** Turns off the running engine and starts another one the way it ran last time. */
   async switchTo(id: EngineId, signal?: AbortSignal): Promise<void> {
     // A picture model from before is no wish for a video.
-    if (this.picked && kindOf(familyOf(this.picked)) !== id) this.picked = undefined;
+    if (this.picked && (!this.isThere(this.picked) || kindOf(familyOf(this.picked)) !== id)) this.picked = undefined;
     const { state } = this.current;
     if (this.active === id && (state === 'ready' || state === 'starting')) return;
     if (id === 'chat') {
       const model = modelToUse(await this.installed(), this.settings());
       if (model) return this.startChat(model, signal);
     }
-    if (id !== 'chat') return this.startMedia(id, this.lastMedia[id] ?? usualModel(id) ?? (id === 'image' ? 'image' : 'silentVideo'), signal);
+    const last = id === 'chat' ? undefined : this.lastMedia[id];
+    if (id !== 'chat') return this.startMedia(id, (last && this.isThere(last) ? last : undefined) ?? usualModel(id) ?? (id === 'image' ? 'image' : 'silentVideo'), signal);
     await this.stop();
     if (!signal?.aborted) this.active = 'chat';
   }

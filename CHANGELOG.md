@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.11.1 - 2027-01-01
+
+### Fixed
+- A model that was deleted outside the app is gone everywhere. Pictures and videos no longer go back to one whose files are missing, and it cannot be started any more right after it was deleted.
+- If only some files of a picture or video model were deleted, the model list calls the rest "Leftover files" instead of showing a model that works. They can be deleted there.
+
 ## 1.11.0 - 2027-01-01
 
 ### New
