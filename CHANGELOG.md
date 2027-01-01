@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): fixes raise the last number, new features the middle one, and changes that
 need action from you the first one.
 
+## 1.11.0 - 2027-01-01
+
+### New
+- Pictures and videos that the app made open in full screen inside the app: click a picture, or use "Full screen".
+
 ## 1.10.5 - 2026-12-31
 
 ### Fixed

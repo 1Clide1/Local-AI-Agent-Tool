@@ -29,6 +29,16 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
     if (!next) document.querySelector<HTMLElement>('.composer textarea, .composer input')?.focus();
   };
   const menu = useRef<HTMLDivElement>(null);
+  const inline = useRef<HTMLVideoElement>(null);
+  const full = useRef<HTMLDialogElement>(null);
+  const [isFull, setFull] = useState(false);
+  const openFull = () => {
+    closeMenu();
+    // The large video goes on where the small one was, and only one of them is heard.
+    inline.current?.pause();
+    setFull(true);
+    full.current?.showModal();
+  };
   const openMenu = (e: MouseEvent) => {
     e.preventDefault();
     const box = menu.current;
@@ -42,19 +52,34 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
   return (
     <figure className={source ? 'creation screenshot' : 'creation'}>
       <div className={isHidden ? 'blurred' : undefined} onContextMenu={openMenu}>
-        {kind === 'image' ? <img src={url} alt={prompt} /> : <video src={url} controls={!isHidden} loop aria-label={prompt} />}
+        {kind === 'image'
+          ? <button type="button" className="zoom" title="Full screen" disabled={isHidden} onClick={openFull}><img src={url} alt={prompt} /></button>
+          : <video ref={inline} src={url} controls={!isHidden} loop aria-label={prompt} />}
         {isHidden && <Button variant="primary" onClick={() => setHidden(false)}>Show {word}</Button>}
       </div>
       <div ref={menu} popover="auto" className="menu">
         {onSave && (
           <Button onClick={() => { closeMenu(); onSave(name, true); }}>Save {word}</Button>
         )}
+        {!isHidden && <Button onClick={openFull}>Full screen</Button>}
         <a href={url} download={name} onClick={closeMenu}>Download {word}</a>
       </div>
+      {/* Made only while open, so that the chat does not load every video twice. Escape closes it too. */}
+      <dialog ref={full} className="full-view" aria-label={prompt} onClose={() => setFull(false)}>
+        {isFull && (
+          <>
+            {kind === 'image'
+              ? <img src={url} alt={prompt} />
+              : <video src={url} controls autoPlay loop aria-label={prompt} onLoadedMetadata={(e) => { e.currentTarget.currentTime = inline.current?.currentTime ?? 0; }} />}
+            <Button variant="primary" onClick={() => full.current?.close()}>Close</Button>
+          </>
+        )}
+      </dialog>
       <figcaption className="small">
         {source && <a className="muted" href={source} target="_blank" rel="noreferrer">{new URL(source).hostname}</a>}
         {madeBy && madeBy.length > 0 && <span className="muted">Made by {madeBy.join(', then ')}</span>}
         {hasSound !== undefined && <span className="muted">{hasSound ? 'With sound' : 'Without sound'}</span>}
+        {!isHidden && <Button variant="outline" className="small" onClick={openFull}>Full screen</Button>}
         {isBlurred && !isHidden && <Button variant="outline" className="small" onClick={() => setHidden(true)}>Blur</Button>}
         {hasSound && onMute && (
           <Button variant="outline" className="small" disabled={isMuting} onClick={() => { setMuting(true); void onMute(name).finally(() => setMuting(false)); }}>

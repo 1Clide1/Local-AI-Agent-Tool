@@ -402,3 +402,4 @@ What the owner asked for, in the order it was asked. Later items override earlie
 345. A model test that the end of the app interrupted does not go on by itself.
 346. Stopping a model test ends the test of every model, with all programs that it started.
 347. Rules that have to hold for every input, such as staying inside a folder, hiding keys and blocking dangerous commands, are tested with random inputs (`tests/properties.test.ts`).
+348. A made picture or video can be shown over the whole window inside the app, without saving it first. Escape or "Close" goes back.

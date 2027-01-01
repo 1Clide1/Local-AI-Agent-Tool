@@ -1,6 +1,6 @@
 {
   "name": "local-ai-agent",
-  "version": "1.10.5",
+  "version": "1.11.0",
   "description": "Local AI Agent: a private AI chat and coding agent that runs on your own PC with llama.cpp and the Claude Agent SDK",
   "private": true,
   "type": "module",

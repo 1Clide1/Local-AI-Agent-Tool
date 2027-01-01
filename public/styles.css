@@ -121,6 +121,11 @@ svg.tick path { stroke-dasharray: 16; animation-delay: .25s; animation-fill-mode
 .creation img, .creation video { display: block; max-width: min(100%, 560px); max-height: 60vh; border-radius: 12px; border: 1px solid var(--line); }
 .creation figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .creation figcaption button { white-space: nowrap; }
+.creation button.zoom { display: block; padding: 0; border: 0; background: none; box-shadow: none; cursor: zoom-in; }
+.creation button.zoom:disabled { opacity: 1; cursor: default; }
+/* A made picture or video over the whole window. */
+dialog.full-view[open] { box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.creation .full-view img, .creation .full-view video { flex: 1; min-height: 0; width: 100%; max-width: none; max-height: none; object-fit: contain; border: 0; border-radius: 0; }
 .loader progress { width: 140px; }
 .bar select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .engine { color: var(--text); }
