@@ -124,7 +124,7 @@ svg.tick path { stroke-dasharray: 16; animation-delay: .25s; animation-fill-mode
 .creation button.zoom { display: block; padding: 0; border: 0; background: none; box-shadow: none; cursor: zoom-in; }
 .creation button.zoom:disabled { opacity: 1; cursor: default; }
 /* The button for full screen, in the corner of the picture. Under a mouse it waits until the picture is pointed at, and a finger always sees it. */
-.creation .shown { position: relative; width: fit-content; max-width: 100%; }
+.creation .shown { position: relative; width: fit-content; max-width: min(100%, 560px); }
 .creation .shown > button.expand { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--text); border-radius: var(--control, 8px); background: var(--bg); color: var(--text); }
 .creation .shown > button.expand .icon { width: 22px; height: 22px; }
 @media (hover: hover) { .creation .shown:not(:hover, :focus-within) > button.expand { opacity: 0; } }
