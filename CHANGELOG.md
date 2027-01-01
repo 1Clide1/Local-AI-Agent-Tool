@@ -6,7 +6,7 @@ need action from you the first one.
 ## 1.11.0 - 2027-01-01
 
 ### New
-- Pictures and videos that the app made open in full screen inside the app: click a picture, or use "Full screen".
+- Pictures and videos that the app made open in full screen inside the app: point at it and use the button in its top right corner, or click the picture.
 
 ### Changed
 - Chat and Agents have clearer starting actions. Model choices sit side by side on wider screens. Settings, statistics, setup, login and the recycle bin now share the selected look.

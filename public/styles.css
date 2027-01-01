@@ -123,6 +123,11 @@ svg.tick path { stroke-dasharray: 16; animation-delay: .25s; animation-fill-mode
 .creation figcaption button { white-space: nowrap; }
 .creation button.zoom { display: block; padding: 0; border: 0; background: none; box-shadow: none; cursor: zoom-in; }
 .creation button.zoom:disabled { opacity: 1; cursor: default; }
+/* The button for full screen, in the corner of the picture. Under a mouse it waits until the picture is pointed at, and a finger always sees it. */
+.creation .shown { position: relative; width: fit-content; max-width: 100%; }
+.creation .shown > button.expand { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--text); border-radius: var(--control, 8px); background: var(--bg); color: var(--text); }
+.creation .shown > button.expand .icon { width: 22px; height: 22px; }
+@media (hover: hover) { .creation .shown:not(:hover, :focus-within) > button.expand { opacity: 0; } }
 /* A made picture or video over the whole window. */
 dialog.full-view[open] { box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .creation .full-view img, .creation .full-view video { flex: 1; min-height: 0; width: 100%; max-width: none; max-height: none; object-fit: contain; border: 0; border-radius: 0; }
@@ -322,7 +327,7 @@ details pre, .prompt pre, .preview pre { margin: 0; padding: 10px 12px; max-heig
 .offer > div { display: flex; justify-content: center; gap: 10px; }
 .blurred { position: relative; width: fit-content; overflow: hidden; border-radius: 12px; }
 .blurred img, .blurred video { filter: blur(36px); }
-.blurred button { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; }
+.blurred > button:not(.zoom) { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; }
 
 /* Terminal style for the chat */
 .terminal { background: var(--bg); color: var(--text); font-family: Consolas, Menlo, 'DejaVu Sans Mono', monospace; }

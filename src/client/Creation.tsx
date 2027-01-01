@@ -2,6 +2,7 @@ import { useRef, useState, type MouseEvent } from 'react';
 import { MEDIA_WORDS } from '../shared/media.js';
 import type { MessagePart } from '../shared/types.js';
 import { Button } from './ui/index.js';
+import { Icon } from './ui/Icon.js';
 import { api } from './api.js';
 
 interface Props {
@@ -51,10 +52,11 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
   const closeMenu = () => menu.current?.hidePopover();
   return (
     <figure className={source ? 'creation screenshot' : 'creation'}>
-      <div className={isHidden ? 'blurred' : undefined} onContextMenu={openMenu}>
+      <div className={isHidden ? 'shown blurred' : 'shown'} onContextMenu={openMenu}>
         {kind === 'image'
           ? <button type="button" className="zoom" title="Full screen" disabled={isHidden} onClick={openFull}><img src={url} alt={prompt} /></button>
           : <video ref={inline} src={url} controls={!isHidden} loop aria-label={prompt} />}
+        {!isHidden && <Button className="expand" title="Full screen" aria-label={`Show the ${word} in full screen`} onClick={openFull}><Icon name="expand" /></Button>}
         {isHidden && <Button variant="primary" onClick={() => setHidden(false)}>Show {word}</Button>}
       </div>
       <div ref={menu} popover="auto" className="menu">
@@ -79,7 +81,6 @@ export function Creation({ part: { kind, name, prompt, hasSound, source, isBlurr
         {source && <a className="muted" href={source} target="_blank" rel="noreferrer">{new URL(source).hostname}</a>}
         {madeBy && madeBy.length > 0 && <span className="muted">Made by {madeBy.join(', then ')}</span>}
         {hasSound !== undefined && <span className="muted">{hasSound ? 'With sound' : 'Without sound'}</span>}
-        {!isHidden && <Button variant="outline" className="small" onClick={openFull}>Full screen</Button>}
         {isBlurred && !isHidden && <Button variant="outline" className="small" onClick={() => setHidden(true)}>Blur</Button>}
         {hasSound && onMute && (
           <Button variant="outline" className="small" disabled={isMuting} onClick={() => { setMuting(true); void onMute(name).finally(() => setMuting(false)); }}>
